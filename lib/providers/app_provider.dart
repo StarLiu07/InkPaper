@@ -4,9 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http; // 添加http包
 import 'package:inkpaper/config/app_config.dart' as Config;
-import 'package:inkpaper/core/state/auth_store.dart';
 import 'package:inkpaper/core/state/cloud_verification_store.dart';
 import 'package:inkpaper/core/state/notes_store.dart';
 import 'package:inkpaper/core/state/notion_store.dart';
@@ -20,17 +18,11 @@ import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/reminder_notification_model.dart';
 import 'package:inkpaper/models/sort_order.dart';
-import 'package:inkpaper/models/user_model.dart';
 import 'package:inkpaper/models/webdav_config.dart';
 import 'package:inkpaper/models/webdav_transfer_result.dart';
 import 'package:inkpaper/models/widget_stat_note.dart';
-import 'package:inkpaper/providers/sync_store.dart';
-import 'package:inkpaper/services/api_service_factory.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/feed_snapshot_service.dart';
-import 'package:inkpaper/services/local_reference_service.dart';
-import 'package:inkpaper/services/memos_api_service_fixed.dart'; // 使用修复版API服务
-import 'package:inkpaper/services/memos_resource_service.dart'; // 图片上传服务
 import 'package:inkpaper/services/note_edit_history_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
@@ -44,22 +36,15 @@ import 'package:inkpaper/utils/error_handler.dart';
 import 'package:inkpaper/utils/home_tag_filter.dart';
 // 🚀 大厂标准：监控工具
 import 'package:inkpaper/utils/logger.dart';
-import 'package:inkpaper/utils/media_paths.dart';
 import 'package:inkpaper/utils/note_dedupe.dart';
 import 'package:inkpaper/utils/note_sorting_helper.dart';
 import 'package:inkpaper/utils/note_tags_helper.dart' as note_tags;
 import 'package:inkpaper/utils/notes_pagination_helper.dart' as paging;
 import 'package:inkpaper/utils/performance_tracker.dart';
 import 'package:inkpaper/utils/revisioned_future_cache.dart';
-import 'package:inkpaper/utils/sync_merge_helper.dart' as sync_merge;
-import 'package:inkpaper/utils/sync_status_helper.dart' as sync_status;
-import 'package:inkpaper/widgets/cached_avatar.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
-
-part 'app_provider_account.part.dart';
-part 'app_provider_sync.part.dart';
 
 const bool _screenshotMode = bool.fromEnvironment('INKPAPER_SCREENSHOT_MODE');
 
@@ -83,14 +68,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
-  // 认证域字段已迁入 AuthStore（STATE-CORE-005），此处仅保留转发
-  final AuthStore _authStore = AuthStore();
-
   // 笔记域字段已迁入 NotesStore（STATE-CORE-005），此处仅保留转发
   final NotesStore _notesStore = NotesStore();
-
-  // 🚀 大厂标准：分页加载相关（同步后回载用它换算页码）
-  static const int _pageSize = 50;
 
   /// 首页分页查询的代数号。
   ///
@@ -99,27 +78,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 回去，而且分页偏移也属于旧口径。
   int _notesQueryEpoch = 0;
 
-  /// 单条笔记连续上传失败达到这个次数后暂停自动重试。
-  ///
-  /// 内容被服务端拒绝（超长、格式不合规、权限不足）时重试多少次都不会成功，
-  /// 继续每轮同步都试一遍只是白白耗电和流量。用户编辑后计数会被重置。
-  static const int maxUploadAttempts = 3;
-
   // 🚀 大厂标准：并发控制（防止重复加载）
-
-  /// 最近一次同步中检测到的冲突条数。
-  ///
-  /// 冲突 = 本地有未上传改动、服务端内容又与之不同，合并会以服务端为准，
-  /// 本地那次编辑没有保住。只做统计与提示，不做自动合并。
-  int _lastSyncConflicts = 0;
-  int get lastSyncConflicts => _lastSyncConflicts;
-
-  /// 服务端笔记的「内容哈希 → 笔记列表」索引。
-  ///
-  /// 上传未同步笔记前先建好：本地副本若与服务端某条内容一致，就直接认领
-  /// 服务端那条而不是 POST 一条新的。Memos 与 WebDAV 双通道并存时，
-  /// 副本被重复创建是重复数据的主要来源。同步结束/失败时置空。
-  Map<String, List<Note>>? _serverContentIndex;
 
   // 🚀 大厂标准：性能监控
   /// 更新数据库总笔记数；总数变化说明笔记有增删，统计快照随之失效。
@@ -167,7 +126,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     _statisticsNotes = null;
   }
 
-  MemosResourceService? _resourceService; // 图片上传服务
   final DatabaseService _databaseService = DatabaseService();
   final PreferencesService _preferencesService = PreferencesService();
   AppConfig _appConfig = AppConfig();
@@ -185,32 +143,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   // 🚀 Notion 同步相关（字段已迁入 NotionStore，此处仅保留转发）
   final NotionStore _notionStore = NotionStore();
 
-  // 同步相关变量（同步 UI 状态已抽到 SyncStore，字段以 getter/setter 转发）
-  Timer? _syncTimer;
-  final SyncStore _syncStore = SyncStore();
-  Future<void>? _syncNotesInFlight;
-
   // 小组件域字段已迁入 WidgetStore，此处仅保留转发
   final WidgetStore _widgetStore = WidgetStore();
-
-  void _setSyncUi({bool? syncing, String? message, bool notify = true}) {
-    if (syncing != null) {
-      _syncStore.isSyncing = syncing;
-    }
-    _syncStore.message = message;
-    if (notify) {
-      notifyUiStateChanged();
-    }
-    _scheduleWidgetSnapshotUpdate();
-  }
-
-  void _setSyncMessage(String? message, {bool notify = true}) {
-    _syncStore.message = message;
-    if (notify) {
-      notifyUiStateChanged();
-    }
-    _scheduleWidgetSnapshotUpdate();
-  }
 
   /// 写入笔记后延迟多久刷新桌面小组件。
   ///
@@ -225,10 +159,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     Duration delay = const Duration(milliseconds: 350),
   }) {
     final updateId = ++_widgetStore.snapshotUpdateId;
-    final isLocalModeSnapshot = isLocalMode;
-    final isLoggedInSnapshot = isLoggedIn;
-    final isSyncingSnapshot = _syncStore.isSyncing;
-    final syncMessageSnapshot = _syncStore.message;
     final reviewRefreshIntervalMinutes =
         _appConfig.widgetReviewRefreshIntervalMinutes;
     final reviewRangeDays = _appConfig.widgetReviewRangeDays;
@@ -243,12 +173,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       _maybePersistFeedSnapshot(feedNotes);
       WidgetSnapshotService.scheduleUpdate(
         notes: statNotes,
-        isLocalMode: isLocalModeSnapshot,
-        isLoggedIn: isLoggedInSnapshot,
-        isSyncing: isSyncingSnapshot,
         reviewRefreshIntervalMinutes: reviewRefreshIntervalMinutes,
         reviewRangeDays: reviewRangeDays,
-        syncMessage: syncMessageSnapshot,
         delay: delay,
       );
     }
@@ -334,7 +260,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
   // 🚀 删除队列相关（大厂级批量处理；字段已迁入 NotesStore）
   static const Duration deleteUndoWindow = Duration(milliseconds: 3200);
-  static const Duration _deleteBatchDelay = Duration(milliseconds: 500);
 
   // 🚀 撤销删除相关变量（字段已迁入 NotesStore）
 
@@ -407,7 +332,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   }
 
   // Getters
-  User? get user => _authStore.user;
   // 🔥 过滤掉归档笔记，只返回正常笔记
   List<Note> get notes {
     final cached = _notesStore.visibleNotesCache;
@@ -576,17 +500,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   SortOrder get sortOrder => _notesStore.sortOrder;
   bool get isLoading => _notesStore.isLoading;
   bool get isInitialized => _notesStore.isInitialized;
-  bool get isLoggedIn =>
-      _authStore.user != null &&
-      _authStore.user!.token != null &&
-      _authStore.user!.token!.isNotEmpty;
-  bool get isLocalMode => _appConfig.isLocalMode;
   AppConfig get appConfig => _appConfig;
-  MemosApiServiceFixed? get memosApiService => _authStore.apiService;
-  MemosResourceService? get resourceService => _resourceService;
   DatabaseService get databaseService => _databaseService;
-  bool get isSyncing => _syncStore.isSyncing;
-  String? get syncMessage => _syncStore.message;
   bool get mounted => _mounted;
 
   /// 未读通知数量（仅统计笔记提醒）
@@ -780,7 +695,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         databaseService: _databaseService,
         onNotesChanged: applyReferenceNoteChanges,
         onError: (error) {},
-        syncReferenceToServerUnified: _syncReferenceToServerUnified,
       );
 
       // 🚀 延迟清理过期提醒（不阻塞启动）
@@ -800,9 +714,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
           _preloadedConfig ?? await _preferencesService.loadAppConfig();
       _preloadedConfig = null;
 
-      // 上次同步的冲突条数，用于服务器信息页展示
-      _lastSyncConflicts = await _preferencesService.getLastSyncConflicts();
-
       // 首页标签屏蔽名单。读不出来不影响启动，退化成「不屏蔽」。
       try {
         final hiddenTags = await _preferencesService.getHomeHiddenTags();
@@ -820,20 +731,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       // 🔧 加载 WebDAV 配置
       await loadWebDavConfig();
 
-      // 加载用户信息
-      // 加载用户信息
-      _authStore.user = await _preferencesService.getUser();
-      // 用户信息加载完成
-
-      // 检查并修复配置状态：如果用户已登录但配置是本地模式，则切换到在线模式
-      if (_authStore.user != null &&
-          _authStore.user!.token != null &&
-          _appConfig.isLocalMode &&
-          _appConfig.memosApiUrl != null) {
-        // 检测到已登录用户但配置为本地模式，切换到在线模式
-        _appConfig = _appConfig.copyWith(isLocalMode: false);
-        await _preferencesService.saveAppConfig(_appConfig);
-      }
+      // 旧版本在这里读取 Memos 用户并校验「已登录但配置是本地模式」。
+      // 账号体系退役后，启动不再读取任何账号凭据，本地库是唯一数据源。
 
       // 修正历史数据里 updatedAt 早于 createdAt 的行（时区错位一天等）。
       // 读路径已钳制，这里把库里的原始值一并写正，导出/排序才一致。
@@ -873,7 +772,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
   void _initializeScreenshotDemoState({bool notify = true}) {
     _appConfig = AppConfig(
-      isLocalMode: true,
       aiEnabled: true,
       aiApiUrl: AppConfig.DEEPSEEK_API_URL,
       useCustomPrompt: true,
@@ -953,47 +851,13 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         ),
       ];
 
-  // 后台网络操作初始化（新增方法）- 🚀 大厂级启动优化
+  // 启动后的后台网络操作：只剩云验证（公告/云端开关），与笔记数据无关。
+  //
+  // MI-01 之前这里还要初始化 Memos API 服务、延迟 3 秒拉一次远端笔记、
+  // 失败再补一次本地→远端同步。账号体系退役后整段删除：启动不再产生任何
+  // Memos 请求，本地库是唯一数据源。
   Future<void> _initializeNetworkOperationsInBackground() async {
     try {
-      // 开始后台网络操作初始化
-
-      // 异步初始化API服务
-      if (_authStore.user != null &&
-          (_authStore.user!.serverUrl != null ||
-              _appConfig.memosApiUrl != null)) {
-        // 后台初始化API服务
-        await _initializeApiServiceInBackground();
-      }
-
-      // 🚀 完全移除启动时的引用关系扫描（按需加载）
-      // 用户打开笔记详情页时才扫描该笔记的引用关系
-
-      // 🚀 大厂级优化：延迟3秒后再进行数据同步（让用户先看到界面）
-      // 微信/抖音策略：先显示本地数据，后台静默同步
-      Future.delayed(const Duration(seconds: 3), () {
-        if (!mounted) {
-          return;
-        }
-
-        // 如果API服务已初始化，尝试获取服务器数据并同步
-        if (_authStore.apiService != null && !_appConfig.isLocalMode) {
-          // 后台从服务器获取最新数据（不扫描引用关系）
-          fetchNotesFromServer().catchError((e) {
-            if (kDebugMode) {
-              debugPrint('AppProvider: 后台获取数据失败: $e');
-            }
-            // 如果获取失败，至少尝试同步本地数据
-            syncLocalDataToServer().catchError((e2) {
-              if (kDebugMode) {
-                debugPrint('AppProvider: 后台同步失败: $e2');
-              }
-              return false;
-            });
-          });
-        }
-      });
-
       // 🚀 延迟5秒加载云验证（进一步降低启动负担）
       Future.delayed(const Duration(seconds: 5), () {
         if (mounted && Config.AppConfig.enableCloudVerification) {
@@ -1009,134 +873,10 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
           });
         }
       });
-
-      if (kDebugMode) {
-        debugPrint('AppProvider: 后台网络操作初始化完成（数据同步已延迟）');
-      }
     } on Object catch (e) {
       if (kDebugMode) {
         debugPrint('AppProvider: 后台网络操作失败: $e');
       }
-    }
-  }
-
-  // 服务器端引用同步
-  Future<void> _syncReferenceToServerUnified(
-    String sourceId,
-    String targetId,
-    String action,
-  ) async {
-    if (!isLoggedIn ||
-        _authStore.apiService == null ||
-        _authStore.user?.token == null) {
-      if (kDebugMode) {
-        // 跳过服务器引用同步（未登录或API服务未初始化）
-      }
-      return;
-    }
-
-    try {
-      if (kDebugMode) {
-        // 同步引用关系到服务器
-      }
-
-      var success = false;
-
-      if (action == 'CREATE') {
-        // 创建引用关系
-        final relation = {
-          'relatedMemoId': targetId,
-          'type': 'REFERENCE',
-        };
-        success = await _syncSingleReferenceToServer(sourceId, relation);
-      } else if (action == 'DELETE') {
-        // 删除引用关系 - 先删除所有关系，然后重新创建需要保留的关系
-        success = await _deleteAllReferenceRelations(sourceId);
-
-        if (success) {
-          // 重新创建除了要删除的关系之外的所有引用关系
-          final sourceNote = _notesStore.notes.firstWhere(
-            (n) => n.id == sourceId,
-            orElse: () => Note(
-              id: '',
-              content: '',
-              createdAt: DateTime.now(),
-              updatedAt: DateTime.now(),
-            ),
-          );
-
-          if (sourceNote.id.isNotEmpty) {
-            for (final relation in sourceNote.relations) {
-              if (relation['type'] == 'REFERENCE' &&
-                  relation['memoId']?.toString() == sourceId &&
-                  relation['relatedMemoId']?.toString() != targetId) {
-                await _syncSingleReferenceToServer(sourceId, relation);
-              }
-            }
-          }
-        }
-      }
-
-      if (success) {
-        // 更新本地关系的同步状态
-        await _markRelationAsSynced(sourceId, targetId, action);
-      }
-    } on Object catch (_) {
-      // Reference sync runs in the background and should not block the UI.
-    }
-  }
-
-  // 标记引用关系为已同步
-  Future<void> _markRelationAsSynced(
-    String sourceId,
-    String targetId,
-    String action,
-  ) async {
-    try {
-      // 查找并更新源笔记的关系状态
-      final sourceNoteIndex =
-          _notesStore.notes.indexWhere((n) => n.id == sourceId);
-      if (sourceNoteIndex != -1) {
-        final sourceNote = _notesStore.notes[sourceNoteIndex];
-        final updatedRelations = sourceNote.relations.map((rel) {
-          if (rel['type'] == 'REFERENCE' &&
-              rel['memoId']?.toString() == sourceId &&
-              rel['relatedMemoId']?.toString() == targetId) {
-            return {...rel, 'synced': true};
-          }
-          return rel;
-        }).toList();
-
-        final updatedSourceNote =
-            sourceNote.copyWith(relations: updatedRelations);
-        await _databaseService.updateNote(updatedSourceNote);
-        _notesStore.notes[sourceNoteIndex] = updatedSourceNote;
-      }
-
-      // 查找并更新目标笔记的关系状态
-      final targetNoteIndex =
-          _notesStore.notes.indexWhere((n) => n.id == targetId);
-      if (targetNoteIndex != -1) {
-        final targetNote = _notesStore.notes[targetNoteIndex];
-        final updatedRelations = targetNote.relations.map((rel) {
-          if (rel['type'] == 'REFERENCED_BY' &&
-              rel['memoId']?.toString() == sourceId &&
-              rel['relatedMemoId']?.toString() == targetId) {
-            return {...rel, 'synced': true};
-          }
-          return rel;
-        }).toList();
-
-        final updatedTargetNote =
-            targetNote.copyWith(relations: updatedRelations);
-        await _databaseService.updateNote(updatedTargetNote);
-        _notesStore.notes[targetNoteIndex] = updatedTargetNote;
-      }
-
-      // 刷新UI
-      notifyListeners();
-    } on Object catch (_) {
-      // Local sync markers are best-effort; relations remain usable offline.
     }
   }
 
@@ -1554,74 +1294,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     return hasUpdates;
   }
 
-  // 计算笔记内容的哈希值
-  String _calculateNoteHash(Note note) => noteContentHash(note);
-
-  Future<Note> _prepareNoteForMemosUpload(Note note) async {
-    if (_resourceService == null) {
-      return note;
-    }
-
-    final imageRegex = RegExp(r'!\[([^\]]*)\]\((file://[^)]+)\)');
-    var updatedContent = note.content;
-    var changed = false;
-
-    for (final match in imageRegex.allMatches(note.content).toList()) {
-      final fullMatch = match.group(0);
-      final alt = match.group(1) ?? '图片';
-      final localUri = match.group(2);
-      if (fullMatch == null || localUri == null) {
-        continue;
-      }
-
-      final localPath = localUri.replaceFirst('file://', '');
-      final mediaFile = File(localPath);
-      if (!await mediaFile.exists()) {
-        debugPrint('AppProvider: 本地媒体不存在，暂不上传: $localPath');
-        continue;
-      }
-
-      // 超过上传上限的视频留在本地：正文里保留 file:// 路径，其它设备上打不开，
-      // 但比整条笔记同步失败强。用户选视频时已经提示过「仅本机」。
-      if (MediaPaths.isVideoPath(localPath) &&
-          await mediaFile.length() > MediaPaths.maxUploadBytes) {
-        debugPrint('AppProvider: 视频超过上传上限，保留本地路径: $localPath');
-        continue;
-      }
-
-      final Map<String, dynamic> uploadResult;
-      try {
-        uploadResult = await _resourceService!.uploadImage(mediaFile);
-      } on Object catch (e) {
-        // 单个媒体失败不该拖垮整条笔记的同步，保留本地路径继续处理下一个
-        debugPrint('AppProvider: 媒体上传失败，保留本地路径: $e');
-        continue;
-      }
-      final serverMarkdown = MemosResourceService.generateImageMarkdown(
-        uploadResult,
-        alt: alt.isEmpty ? '图片' : alt,
-      );
-      updatedContent = updatedContent.replaceAll(fullMatch, serverMarkdown);
-      changed = true;
-    }
-
-    if (!changed) {
-      return note;
-    }
-
-    final updatedNote = note.copyWith(
-      content: updatedContent,
-      isSynced: false,
-    );
-    await _databaseService.updateNote(updatedNote);
-    final index = _notesStore.notes.indexWhere((n) => n.id == note.id);
-    if (index != -1) {
-      _notesStore.notes[index] = updatedNote;
-      notifyListeners();
-    }
-    return updatedNote;
-  }
-
   /// 取一份全量笔记快照（只读数据库，不改动列表 / 分页状态）。
   ///
   /// 首页列表是分页的，`notes` 只包含已加载的那部分；「问笔记」这类需要
@@ -1698,134 +1370,10 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       _isVisibleNote(note) &&
       (note.content.trim().isNotEmpty || note.resourceList.isNotEmpty);
 
-  Future<int> _syncUnsyncedNotesSnapshot(List<Note> notes) async {
-    var successCount = 0;
-    for (final note in notes) {
-      if (_notesStore.pendingDeleteIds.contains(note.id) ||
-          _syncStore.syncingNoteIds.contains(note.id)) {
-        continue;
-      }
-      _syncStore.syncingNoteIds.add(note.id);
-      try {
-        await _syncUnsyncedNoteToMemos(note);
-        successCount++;
-      } finally {
-        _syncStore.syncingNoteIds.remove(note.id);
-      }
-    }
-    return successCount;
-  }
-
-  Note _mergeServerNoteWithLocalState(
-    Note serverNote,
-    Note localNote, {
-    bool preserveLocalTimeline = false,
-    bool keepLocalPendingChanges = false,
-  }) =>
-      sync_merge.mergeServerNoteWithLocalState(
-        serverNote,
-        localNote,
-        preserveLocalTimeline: preserveLocalTimeline,
-        keepLocalPendingChanges: keepLocalPendingChanges,
-      );
-
-  Future<Note> _syncUnsyncedNoteToMemos(Note note) async {
-    if (_authStore.apiService == null) {
-      throw Exception('Memos API 未初始化');
-    }
-    if (_notesStore.pendingDeleteIds.contains(note.id)) {
-      return note;
-    }
-
-    final uploadableNote = await _prepareNoteForMemosUpload(note);
-    if (_notesStore.pendingDeleteIds.contains(uploadableNote.id)) {
-      return uploadableNote;
-    }
-    final oldId = uploadableNote.id;
-    final visibility = uploadableNote.visibility.isNotEmpty
-        ? uploadableNote.visibility
-        : _appConfig.defaultNoteVisibility;
-
-    final Note serverNote;
-    // 有 remoteId 就是服务端已有这条笔记，直接更新；
-    // 没有 remoteId 说明从未成功上传过，走创建。
-    // （本方法只处理 isSynced=false 的笔记，所以不存在「旧数据 id 即 uid」的情况）
-    final remoteUid = uploadableNote.remoteId;
-    final isNewOnServer = remoteUid == null || remoteUid.isEmpty;
-    // 服务端已有同一段内容时直接认领，不再 POST 一条新的。
-    // 否则本地副本会变成服务端的第二条记录，之后两条都算「服务端存在」，
-    // 谁也删不掉谁 —— Memos + WebDAV 双通道的重复就是这么积累出来的。
-    final claimedNote = isNewOnServer
-        ? findContentDuplicate(
-            candidate: uploadableNote,
-            poolByHash: _serverContentIndex ?? const <String, List<Note>>{},
-          )
-        : null;
-    if (isNewOnServer) {
-      serverNote = claimedNote ??
-          await _authStore.apiService!.createMemo(
-            content: uploadableNote.content,
-            visibility: visibility,
-          );
-    } else {
-      serverNote = await _authStore.apiService!.updateMemo(
-        remoteUid,
-        content: uploadableNote.content,
-        visibility: visibility,
-      );
-
-      // 上传后服务端回显的内容与本地不一致：说明这条笔记在上传期间被另一台
-      // 设备改过（Memos 没有版本号，只能靠内容比对发现）。这里只计数，
-      // 合并逻辑仍以服务端为准，但会在服务器信息页提示用户。
-      if (serverNote.content != uploadableNote.content) {
-        _lastSyncConflicts++;
-        debugPrint(
-          'AppProvider: 检测到冲突 ${uploadableNote.id}：服务端内容与本地不一致',
-        );
-      }
-    }
-
-    // 新建/认领后把这条加进内容索引，同批次里还有重复内容时也能命中
-    final contentIndex = _serverContentIndex;
-    if (contentIndex != null) {
-      contentIndex
-          .putIfAbsent(noteContentHash(serverNote), () => <Note>[])
-          .add(serverNote);
-    }
-
-    final merged = _mergeServerNoteWithLocalState(
-      serverNote,
-      uploadableNote,
-      preserveLocalTimeline: true,
-    );
-    // 认领服务端已有记录时，本地 id 要换成服务端 id：内容本来就相同，
-    // 再留两个 id 只会让下一轮拉取又插一条。
-    // 正常新建时仍保留本地 id，只把 uid 记进 remoteId，
-    // 让 WebDAV 快照与 Memos 同步认的是同一条记录。
-    final syncedNote = merged.copyWith(
-      id: claimedNote != null ? serverNote.id : uploadableNote.id,
-      remoteId: serverNote.id,
-    );
-    if (oldId != syncedNote.id) {
-      await _updateReferenceIdsAfterSync(oldId, syncedNote.id);
-      await _databaseService.deleteNote(oldId);
-      _notesStore.notes.removeWhere((n) => n.id == oldId);
-    }
-
-    await _databaseService.saveNote(syncedNote);
-    final index = _notesStore.notes.indexWhere((n) => n.id == syncedNote.id);
-    if (index != -1) {
-      _notesStore.notes[index] = syncedNote;
-    } else {
-      _notesStore.notes.insert(0, syncedNote);
-    }
-    return syncedNote;
-  }
-
   /// 预览库内重复笔记：内容完全一致、创建时间相差 ≤5 分钟视为同一条。
   ///
-  /// Memos 与 WebDAV 双通道并存时，同一条笔记会拿到两个 id 各存一行，
-  /// 这里给出「保留哪些、删掉哪些」，不写库。
+  /// 历史遗留：早期 Memos 同步与 WebDAV 还原并存时，同一条笔记会拿到两个
+  /// id 各存一行，仍留在老用户库里。这里给出「保留哪些、删掉哪些」，不写库。
   Future<({DedupeResult result, int groupCount})> previewDuplicateNotes({
     bool matchContentOnly = false,
   }) async {
@@ -1858,94 +1406,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       return const DuplicateMergeReport(removed: 0);
     }
 
-    final notesById = {for (final note in notes) note.id: note};
-
-    // 先把合并后的保留条落库，后面改绑 remoteId 时不会把它覆盖回去
+    // 先把合并后的保留条落库
     for (final note in result.updatedNotes) {
       await _databaseService.saveNote(note);
     }
 
-    // 服务端 uid 快照：既要知道哪些副本能删，也要知道保留条绑的 uid 是否还活着。
-    // 拿不到完整快照就不碰远端，避免把另一台设备还在用的记录删掉。
-    Set<String>? liveRemoteIds;
-    if (!_appConfig.isLocalMode &&
-        isLoggedIn &&
-        _authStore.apiService != null) {
-      try {
-        final response = await _authStore.apiService!.getMemos();
-        if (response['isComplete'] as bool? ?? true) {
-          liveRemoteIds = (response['memos'] as List<dynamic>)
-              .map((memo) => Note.fromJson(memo as Map<String, dynamic>).id)
-              .where((uid) => uid.isNotEmpty)
-              .toSet();
-        }
-      } on Object catch (e) {
-        debugPrint('AppProvider: 合并重复时获取服务端快照失败: $e');
-      }
-    }
-
-    final byHash = groupNotesByContentHash(notes);
-    final keepUids = <String>{};
-
-    for (final survivor in result.notes) {
-      final group = byHash[noteContentHash(survivor)] ?? const <Note>[];
-      if (group.length < 2) {
-        final remoteId = survivor.remoteId;
-        if (remoteId != null && remoteId.isNotEmpty) {
-          keepUids.add(remoteId);
-        }
-        continue;
-      }
-
-      final ownRemoteId = survivor.remoteId;
-      final ownRemoteAlive = ownRemoteId != null &&
-          ownRemoteId.isNotEmpty &&
-          (liveRemoteIds == null || liveRemoteIds.contains(ownRemoteId));
-      if (ownRemoteAlive) {
-        keepUids.add(ownRemoteId);
-        continue;
-      }
-
-      // 保留条自己的服务端记录已经不存在（被删/重建过）：改绑到同组里仍然
-      // 活着的那条 uid，否则这条笔记以后编辑也同步不回服务端。
-      Note? adoptable;
-      for (final candidate in group) {
-        final remote = candidate.remoteId;
-        if (candidate.id == survivor.id ||
-            remote == null ||
-            remote.isEmpty ||
-            (liveRemoteIds != null && !liveRemoteIds.contains(remote))) {
-          continue;
-        }
-        adoptable = candidate;
-        break;
-      }
-      if (adoptable != null) {
-        keepUids.add(adoptable.remoteId!);
-        await _databaseService.saveNote(
-          survivor.copyWith(remoteId: adoptable.remoteId, isSynced: true),
-        );
-      }
-    }
-
-    var remoteDeleted = 0;
-    var remoteFailed = 0;
     for (final id in result.removedIds) {
-      final remoteId = notesById[id]?.remoteId;
-      final deletable = liveRemoteIds != null &&
-          remoteId != null &&
-          remoteId.isNotEmpty &&
-          !keepUids.contains(remoteId) &&
-          liveRemoteIds.contains(remoteId);
-      if (deletable) {
-        try {
-          await _authStore.apiService!.deleteMemo(remoteId);
-          remoteDeleted++;
-        } on Object catch (e) {
-          remoteFailed++;
-          debugPrint('AppProvider: 删除服务端重复副本失败 $remoteId: $e');
-        }
-      }
       await _databaseService.deleteNote(id);
       unawaited(NoteEditHistoryService.instance.clearForNote(id));
     }
@@ -1953,11 +1419,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     await loadNotesFromLocal();
     notifyListeners();
     _scheduleWidgetSnapshotUpdate(delay: Duration.zero);
-    return DuplicateMergeReport(
-      removed: result.removedIds.length,
-      remoteDeleted: remoteDeleted,
-      remoteFailed: remoteFailed,
-    );
+    return DuplicateMergeReport(removed: result.removedIds.length);
   }
 
   // 检测本地是否有数据
@@ -1966,28 +1428,9 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     return notes.isNotEmpty;
   }
 
-  // 检测云端是否有数据
-  Future<bool> hasServerData() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      return false;
-    }
-
-    try {
-      final response = await _authStore.apiService!.getMemos();
-      final serverNotes = response['memos'] as List<dynamic>;
-      return serverNotes.isNotEmpty;
-    } on Object catch (e) {
-      debugPrint('检查云端数据失败: $e');
-      return false;
-    }
-  }
-
   // 更新应用配置
   Future<void> updateConfig(AppConfig newConfig) async {
     // 更新配置
-
-    // 检查API URL是否变化
-    final apiUrlChanged = _appConfig.memosApiUrl != newConfig.memosApiUrl;
 
     // 检查暗黑模式是否变化
     final darkModeChanged = _appConfig.isDarkMode != newConfig.isDarkMode;
@@ -1997,19 +1440,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     await _preferencesService.saveAppConfig(newConfig);
 
     // 字体缩放通过MediaQuery.textScaleFactor全局应用
-
-    // 如果API URL变化，重新创建API服务
-    if (apiUrlChanged) {
-      // API URL已更改，重新创建API服务
-      if (newConfig.memosApiUrl != null && newConfig.lastToken != null) {
-        _authStore.apiService = await ApiServiceFactory.createApiService(
-          baseUrl: newConfig.memosApiUrl!,
-          token: newConfig.lastToken,
-        ) as MemosApiServiceFixed;
-      } else {
-        _authStore.apiService = null;
-      }
-    }
 
     // 如果暗黑模式变化，需要通知界面刷新主题
     if (darkModeChanged) {
@@ -2104,648 +1534,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   // 获取当前主题模式
   String get themeMode => _appConfig.themeMode;
 
-  // 同步本地数据到云端
-  Future<bool> syncLocalToServer() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      return false;
-    }
-
-    _setLoading(true);
-
-    try {
-      // 获取本地笔记
-      final localNotes =
-          _excludePendingDeletedNotes(await _databaseService.getNotes());
-      if (localNotes.isEmpty) {
-        return true;
-      }
-
-      // 获取服务器笔记以检查重复
-      final response = await _authStore.apiService!.getMemos();
-      final serverNotes = (response['memos'] as List<dynamic>)
-          .map((m) => Note.fromJson(m as Map<String, dynamic>))
-          .toList();
-
-      // 计算所有服务器笔记的哈希值
-      final serverHashes = serverNotes.map(_calculateNoteHash).toSet();
-
-      // 同步每个本地笔记到服务器
-      var syncedCount = 0;
-      for (final note in localNotes) {
-        // 如果笔记已经同步，跳过
-        if (note.isSynced) {
-          continue;
-        }
-
-        // 计算本地笔记的哈希值
-        final noteHash = _calculateNoteHash(note);
-
-        // 如果服务器上已有相同内容的笔记，跳过
-        if (serverHashes.contains(noteHash)) {
-          // 标记为已同步
-          note.isSynced = true;
-          await _databaseService.updateNote(note);
-          continue;
-        }
-
-        try {
-          syncedCount += await _syncUnsyncedNotesSnapshot([note]);
-        } on Object catch (e) {
-          debugPrint('同步笔记失败: ${note.id} - $e');
-        }
-      }
-
-      // 刷新内存中的列表
-      await loadNotesFromLocal();
-
-      debugPrint('成功同步 $syncedCount 条笔记到云端');
-      return true;
-    } on Object catch (e) {
-      debugPrint('同步本地数据到云端失败: $e');
-      return false;
-    } finally {
-      _setLoading(false);
-    }
-  }
-
-  // 同步云端数据到本地
-  Future<bool> syncServerToLocal() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      return false;
-    }
-
-    _setLoading(true);
-
-    try {
-      // 获取服务器笔记
-      final response = await _authStore.apiService!.getMemos();
-      final serverNotes = (response['memos'] as List<dynamic>)
-          .map((m) => Note.fromJson(m as Map<String, dynamic>))
-          .toList();
-      if (serverNotes.isEmpty) {
-        return true;
-      }
-
-      // 获取本地笔记以检查重复
-      final localNotes = await _databaseService.getNotes();
-
-      // 计算所有本地笔记的哈希值
-      final localHashes = localNotes.map(_calculateNoteHash).toSet();
-      final localNotesById = {for (final note in localNotes) note.id: note};
-
-      // 同步每个服务器笔记到本地
-      var syncedCount = 0;
-      for (final serverNote in serverNotes) {
-        // 计算服务器笔记的哈希值
-        final noteHash = _calculateNoteHash(serverNote);
-
-        // 如果本地已有相同内容的笔记，跳过
-        if (localHashes.contains(noteHash)) {
-          continue;
-        }
-
-        final localNote = localNotesById[serverNote.id];
-        final noteToSave = localNote == null
-            ? serverNote
-            : _mergeServerNoteWithLocalState(serverNote, localNote);
-        await _databaseService.saveNote(noteToSave);
-        syncedCount++;
-      }
-
-      // 刷新内存中的列表
-      await loadNotesFromLocal();
-
-      debugPrint('成功同步 $syncedCount 条笔记到本地');
-      return true;
-    } on Object catch (e) {
-      debugPrint('同步云端数据到本地失败: $e');
-      return false;
-    } finally {
-      _setLoading(false);
-    }
-  }
-
-  // 使用账号密码注册
-  Future<(bool, String?)> registerWithPassword(
-    String serverUrl,
-    String username,
-    String password, {
-    bool remember = false,
-  }) async {
-    try {
-      debugPrint('AppProvider: 尝试注册账号 - URL: $serverUrl, 用户名: $username');
-
-      // 规范化URL（确保末尾没有斜杠）
-      final normalizedUrl = serverUrl.endsWith('/')
-          ? serverUrl.substring(0, serverUrl.length - 1)
-          : serverUrl;
-
-      debugPrint('AppProvider: 规范化后的URL: $normalizedUrl');
-
-      // 调用注册API
-      final response = await http.post(
-        Uri.parse('$normalizedUrl/api/v1/auth/signup'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({
-          'username': username,
-          'password': password,
-        }),
-      );
-
-      debugPrint('AppProvider: 注册API响应状态: ${response.statusCode}');
-
-      if (response.statusCode == 200) {
-        debugPrint('AppProvider: 注册成功，尝试自动登录');
-
-        // 注册成功后自动登录
-        final loginResult = await loginWithPassword(
-          serverUrl,
-          username,
-          password,
-          remember: remember,
-        );
-
-        if (loginResult.$1) {
-          debugPrint('AppProvider: 注册并登录成功');
-          return (true, null);
-        } else {
-          debugPrint('AppProvider: 注册成功但自动登录失败: ${loginResult.$2}');
-          return (false, '注册成功，请手动登录');
-        }
-      } else {
-        final errorData = jsonDecode(response.body) as Map<String, dynamic>;
-        final serverMessage = errorData['message']?.toString() ?? '';
-        String userFriendlyMessage;
-
-        // 根据HTTP状态码和服务器消息提供用户友好的错误提示
-        switch (response.statusCode) {
-          case 400:
-            if (serverMessage.toLowerCase().contains('invalid username')) {
-              userFriendlyMessage = '用户名格式不正确\n只能包含字母、数字、下划线和连字符';
-            } else if (serverMessage.toLowerCase().contains('username') &&
-                serverMessage.toLowerCase().contains('exists')) {
-              userFriendlyMessage = '用户名已存在，请选择其他用户名';
-            } else if (serverMessage.toLowerCase().contains('password')) {
-              userFriendlyMessage = '密码不符合要求，请重新设置';
-            } else if (serverMessage
-                .toLowerCase()
-                .contains('failed to create user')) {
-              userFriendlyMessage = '创建用户失败，用户名可能已存在';
-            } else {
-              userFriendlyMessage = '注册信息有误，请检查后重试';
-            }
-            break;
-          case 401:
-            if (serverMessage.toLowerCase().contains('signup is disabled') ||
-                serverMessage.toLowerCase().contains('disallow')) {
-              userFriendlyMessage = '该服务器已禁用用户注册功能\n请联系管理员或使用现有账号登录';
-            } else if (serverMessage
-                .toLowerCase()
-                .contains('password login is deactivated')) {
-              userFriendlyMessage = '该服务器已禁用密码登录功能\n请联系管理员';
-            } else {
-              userFriendlyMessage = '注册功能已被管理员禁用，请联系管理员';
-            }
-            break;
-          case 403:
-            userFriendlyMessage = '注册功能已被管理员禁用，请联系管理员';
-            break;
-          case 409:
-            userFriendlyMessage = '用户名已被占用，请选择其他用户名';
-            break;
-          case 429:
-            userFriendlyMessage = '注册请求过于频繁，请稍后再试';
-            break;
-          case 500:
-            if (serverMessage.toLowerCase().contains('failed to create user')) {
-              userFriendlyMessage = '创建用户失败，可能是用户名已存在或服务器配置问题';
-            } else if (serverMessage
-                .toLowerCase()
-                .contains('failed to generate password hash')) {
-              userFriendlyMessage = '密码处理失败，请重新尝试';
-            } else {
-              userFriendlyMessage = '服务器内部错误，请稍后重试或联系管理员';
-            }
-            break;
-          case 503:
-            userFriendlyMessage = '服务器暂时不可用，请稍后重试';
-            break;
-          default:
-            userFriendlyMessage = '注册失败，请检查网络连接和服务器地址';
-        }
-
-        debugPrint('AppProvider: 注册失败: $serverMessage');
-        return (false, userFriendlyMessage);
-      }
-    } on Object catch (e) {
-      debugPrint('AppProvider: 注册异常: $e');
-      String userFriendlyMessage;
-
-      // 根据异常类型提供用户友好的错误提示
-      if (e.toString().contains('SocketException') ||
-          e.toString().contains('NetworkException')) {
-        userFriendlyMessage = '网络连接失败，请检查网络设置';
-      } else if (e.toString().contains('TimeoutException')) {
-        userFriendlyMessage = '连接超时，请检查网络或稍后重试';
-      } else if (e.toString().contains('FormatException') ||
-          e.toString().contains('Invalid')) {
-        userFriendlyMessage = '服务器响应格式错误，请检查服务器地址';
-      } else if (e.toString().contains('HandshakeException') ||
-          e.toString().contains('TlsException')) {
-        userFriendlyMessage = 'SSL连接失败，请检查服务器证书';
-      } else {
-        userFriendlyMessage = '注册失败，请检查服务器地址和网络连接';
-      }
-
-      return (false, userFriendlyMessage);
-    }
-  }
-
-  // 使用账号密码登录
-  Future<(bool, String?)> loginWithPassword(
-    String serverUrl,
-    String username,
-    String password, {
-    bool remember = false,
-  }) async {
-    try {
-      debugPrint('AppProvider: 尝试使用账号密码登录 - URL: $serverUrl, 用户名: $username');
-
-      // 规范化URL（确保末尾没有斜杠）
-      final normalizedUrl = serverUrl.endsWith('/')
-          ? serverUrl.substring(0, serverUrl.length - 1)
-          : serverUrl;
-
-      debugPrint('AppProvider: 规范化后的URL: $normalizedUrl');
-
-      final tokenService = MemosApiServiceFixed(baseUrl: normalizedUrl);
-      final token = await tokenService.createAccessToken(username, password);
-      final serverVersion =
-          await MemosApiServiceFixed.getServerVersion(normalizedUrl);
-      debugPrint('AppProvider: 服务器版本: 0.$serverVersion.x');
-
-      final userInfoService = MemosApiServiceFixed(
-        baseUrl: normalizedUrl,
-        token: token,
-      );
-      final apiUser = await userInfoService.getUserInfo();
-
-      final user = apiUser.copyWith(
-        token: token,
-        username: apiUser.username.isNotEmpty ? apiUser.username : username,
-        serverUrl: normalizedUrl,
-      );
-
-      // 保存用户信息到持久化存储和内存
-      await _preferencesService.saveUser(user);
-      _authStore.user = user;
-
-      // 注意：新token登录成功后，服务器端的旧token应该会自动失效
-      // 这是大多数现代认证系统的标准行为
-      // 如果服务器不支持自动撤销旧token，可以考虑：
-      // 1. 在登录前调用logout API撤销旧token（需要旧token仍有效）
-      // 2. 设置更短的token过期时间
-      // 3. 要求服务器端实现单点登录机制
-
-      // 更新应用配置
-      _appConfig = _appConfig.copyWith(
-        memosApiUrl: normalizedUrl,
-        lastToken: remember ? token : null,
-        lastUsername: remember ? username : null,
-        lastServerUrl: normalizedUrl,
-        rememberLogin: remember,
-        autoLogin: true, // 登录成功后自动开启自动登录
-        isLocalMode: false, // 登录成功后切换到在线模式
-      );
-
-      // 保存配置更新
-      await _preferencesService.saveAppConfig(_appConfig);
-
-      // 如果选择记住登录，保存到安全存储
-      if (remember) {
-        await saveLoginInfo(
-          normalizedUrl,
-          username,
-          token: token,
-          password: password,
-        );
-      }
-
-      // 初始化API服务
-      _authStore.apiService = await ApiServiceFactory.createApiService(
-        baseUrl: normalizedUrl,
-        token: token,
-      ) as MemosApiServiceFixed;
-
-      // 初始化资源服务
-      _resourceService = MemosResourceService(
-        baseUrl: normalizedUrl,
-        token: token,
-        serverVersion: serverVersion,
-      );
-
-      debugPrint('AppProvider: 账号密码登录成功');
-      notifyListeners();
-
-      // 🖼️ 预加载用户头像（提升用户体验）
-      _preloadUserAvatarAsync();
-
-      return (true, null);
-    } on Object catch (e) {
-      debugPrint('AppProvider: 账号密码登录失败: $e');
-      String userFriendlyMessage;
-      final errorText = e.toString();
-
-      // 根据异常类型给出通俗易懂的错误提示
-      if (errorText.contains('账号或密码错误') ||
-          errorText.contains('Incorrect login credentials') ||
-          errorText.contains('Invalid username or password') ||
-          errorText.contains('wrong password')) {
-        userFriendlyMessage = '账号或密码错误，请检查后重试';
-      } else if (errorText.contains('TokenExpiredException') ||
-          errorText.contains('Invalid or expired access token') ||
-          errorText.contains('Token无效或已过期')) {
-        userFriendlyMessage = '登录凭证已失效，请重新登录';
-      } else if (errorText.contains('Missing access token')) {
-        userFriendlyMessage = '服务器没有返回有效登录凭证，请稍后重试';
-      } else if (errorText.contains('登录成功但无法获取 Token')) {
-        userFriendlyMessage = '服务器登录成功但未返回有效凭证，请联系服务器管理员检查认证配置';
-      } else if (errorText.contains('获取用户信息失败')) {
-        userFriendlyMessage = '登录凭证已获取，但读取账号信息失败，请稍后重试';
-      } else if (errorText.contains('SocketException') ||
-          errorText.contains('NetworkException')) {
-        userFriendlyMessage = '网络连接失败，请检查手机网络是否正常，或切换 Wi-Fi / 移动网络后重试';
-      } else if (errorText.contains('TimeoutException')) {
-        userFriendlyMessage = '连接超时，服务器响应太慢了，请检查网络后重试';
-      } else if (errorText.contains('FormatException') ||
-          errorText.contains('Invalid URI')) {
-        userFriendlyMessage = '服务器地址可能不对，请确认地址格式正确，例如：https://demo.memos.app';
-      } else if (errorText.contains('HandshakeException') ||
-          errorText.contains('TlsException')) {
-        userFriendlyMessage = '连接服务器时安全验证失败，请检查服务器地址是否使用了 https://';
-      } else {
-        userFriendlyMessage =
-            '登录失败：${errorText.replaceFirst('Exception: ', '').split('\n').first}';
-      }
-
-      return (false, userFriendlyMessage);
-    }
-  }
-
-  // 使用Token登录
-  Future<(bool, String?)> loginWithToken(
-    String serverUrl,
-    String token, {
-    bool remember = false,
-  }) async {
-    try {
-      debugPrint('AppProvider: 尝试使用Token登录 - URL: $serverUrl');
-
-      // 规范化URL（确保末尾没有斜杠）
-      final normalizedUrl = serverUrl.endsWith('/')
-          ? serverUrl.substring(0, serverUrl.length - 1)
-          : serverUrl;
-
-      debugPrint('AppProvider: 规范化后的URL: $normalizedUrl');
-
-      // 初始化API服务
-      _authStore.apiService = await ApiServiceFactory.createApiService(
-        baseUrl: normalizedUrl,
-        token: token,
-      ) as MemosApiServiceFixed;
-
-      // 初始化资源服务
-      final serverVersion =
-          await MemosApiServiceFixed.getServerVersion(normalizedUrl);
-      _resourceService = MemosResourceService(
-        baseUrl: normalizedUrl,
-        token: token,
-        serverVersion: serverVersion,
-      );
-
-      // 验证Token并获取用户信息（版本感知，由 MemosApiServiceFixed 自动处理）
-      try {
-        debugPrint('AppProvider: 验证Token并获取用户信息');
-        final apiUser = await _authStore.apiService!.getUserInfo();
-
-        final user = User(
-          id: apiUser.id,
-          username: apiUser.username,
-          nickname: apiUser.nickname,
-          email: apiUser.email,
-          avatarUrl: apiUser.avatarUrl,
-          role: apiUser.role,
-          token: token,
-          lastSyncTime: DateTime.now(),
-        );
-
-        debugPrint('AppProvider: 用户信息解析成功: ${user.username}');
-
-        // 保存用户信息
-        await _preferencesService.saveUser(user);
-        _authStore.user = user;
-
-        // 更新配置
-        final updatedConfig = _appConfig.copyWith(
-          memosApiUrl: normalizedUrl,
-          lastToken: remember ? token : null,
-          rememberLogin: remember,
-          isLocalMode: false,
-        );
-        await updateConfig(updatedConfig);
-
-        debugPrint('AppProvider: Token登录成功');
-
-        // 🖼️ 预加载用户头像（提升用户体验）
-        _preloadUserAvatarAsync();
-
-        // 检查本地是否有未同步笔记
-        final hasLocalNotes = await hasLocalData();
-        if (hasLocalNotes) {
-          debugPrint('AppProvider: 检测到本地有笔记数据，需要同步');
-        }
-
-        return (true, null);
-      } on Object catch (e, stackTrace) {
-        debugPrint('AppProvider: 验证Token失败: $e');
-        debugPrint('AppProvider: 错误堆栈: $stackTrace');
-        throw Exception('验证Token失败: $e');
-      }
-    } on Object catch (e, stackTrace) {
-      debugPrint('AppProvider: Token登录失败: $e');
-      debugPrint('AppProvider: 错误堆栈: $stackTrace');
-      return (false, e.toString());
-    }
-  }
-
-  // 登录后检查本地数据并提示用户是否需要同步
-  Future<void> checkAndSyncOnLogin() async {
-    try {
-      debugPrint('AppProvider: 登录后检查本地数据');
-
-      // 检查本地是否有数据
-      final hasLocalData = await this.hasLocalData();
-
-      if (hasLocalData) {
-        debugPrint('AppProvider: 检测到本地有数据');
-
-        // 本地有数据，从服务器获取数据时会自动保留本地未同步的笔记
-        // fetchNotesFromServer方法已经被修改，会处理本地未同步笔记
-        await fetchNotesFromServer();
-
-        // 这里已经不需要返回状态让UI处理了，因为修改后的同步流程会自动处理
-        return;
-      } else {
-        debugPrint('AppProvider: 本地无数据，直接获取服务器数据');
-        // 直接获取服务器数据
-        await fetchNotesFromServer();
-      }
-    } on Object catch (e) {
-      debugPrint('AppProvider: 检查同步状态失败: $e');
-      // 出错时，至少确保加载了数据
-      await loadNotesFromLocal();
-    }
-  }
-
-  // 同步本地引用关系到服务器
-  Future<int> syncLocalReferencesToServer() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      if (kDebugMode) {
-        debugPrint('AppProvider: 未登录或API服务未初始化，无法同步引用关系');
-      }
-      return 0;
-    }
-
-    try {
-      final localRefService = LocalReferenceService.instance;
-      final unsyncedRefs = await localRefService.getUnsyncedReferences();
-
-      if (unsyncedRefs.isEmpty) {
-        if (kDebugMode) {
-          debugPrint('AppProvider: 没有未同步的引用关系');
-        }
-        return 0;
-      }
-
-      var syncedCount = 0;
-      for (final refData in unsyncedRefs) {
-        try {
-          final noteId = refData['noteId'] as String;
-          final relation = refData['relation'] as Map<String, dynamic>;
-
-          // 调用服务器API同步引用关系
-          final success = await _syncSingleReferenceToServer(noteId, relation);
-
-          if (success) {
-            // 标记为已同步
-            await localRefService.markReferenceAsSynced(noteId, relation);
-            syncedCount++;
-          }
-        } on Object catch (_) {
-          // Continue syncing the remaining queued references.
-        }
-      }
-
-      return syncedCount;
-    } on Object {
-      return 0;
-    }
-  }
-
-  // 同步单个引用关系到服务器 (使用v1 API)
-  Future<bool> _syncSingleReferenceToServer(
-    String noteId,
-    Map<String, dynamic> relation,
-  ) async {
-    try {
-      final relatedMemoId = relation['relatedMemoId']?.toString();
-      if (relatedMemoId == null || _authStore.apiService == null) {
-        return false;
-      }
-
-      return await _authStore.apiService!
-          .addMemoReference(noteId, relatedMemoId);
-    } on Object {
-      return false;
-    }
-  }
-
-  // 同步本地数据到服务器
-  Future<bool> syncLocalDataToServer() async {
-    // 后台静默同步，不显示状态
-
-    if (!isLoggedIn || _authStore.apiService == null) {
-      debugPrint('AppProvider: 未登录或API服务未初始化，无法同步');
-      // 后台同步失败，静默处理
-      return false;
-    }
-
-    try {
-      debugPrint('AppProvider: 开始同步本地数据到云端');
-
-      // 获取本地未同步的笔记（后台执行）
-
-      final unsyncedNotes = _excludePendingDeletedNotes(
-        await _databaseService.getUnsyncedNotes(),
-      );
-      debugPrint('AppProvider: 发现 ${unsyncedNotes.length} 条未同步的笔记');
-
-      if (unsyncedNotes.isEmpty) {
-        // 所有笔记已同步（静默处理）
-
-        return true;
-      }
-
-      var syncedCount = 0;
-      // 有限并发：每批最多 3 条，兼顾吞吐与服务器压力；单条失败不影响同批其他笔记
-      const maxConcurrency = 3;
-      for (var i = 0; i < unsyncedNotes.length; i += maxConcurrency) {
-        final batch =
-            unsyncedNotes.skip(i).take(maxConcurrency).toList(growable: false);
-        final results = await Future.wait(
-          batch.map((note) async {
-            try {
-              return await _syncUnsyncedNotesSnapshot([note]);
-            } on Object catch (e) {
-              debugPrint('AppProvider: 同步笔记失败: ${note.id}, 错误: $e');
-              return 0;
-            }
-          }),
-        );
-        for (final count in results) {
-          syncedCount += count;
-        }
-      }
-
-      debugPrint('AppProvider: 成功同步 $syncedCount 条笔记到云端');
-
-      // 同步引用关系
-      _syncStore.message = '同步引用关系...';
-      notifyListeners();
-
-      final refSyncedCount = await syncLocalReferencesToServer();
-      if (refSyncedCount > 0) {
-        debugPrint('AppProvider: 成功同步 $refSyncedCount 个引用关系到云端');
-      }
-
-      // 从服务器获取最新数据
-      // 后台刷新最新数据
-
-      await fetchNotesFromServer();
-
-      // 后台同步完成
-
-      return true;
-    } on Object catch (e) {
-      debugPrint('AppProvider: 后台同步失败: $e');
-      // 同步失败也静默处理，不影响用户体验
-      return false;
-    }
-  }
-
   // 从文本内容中提取标签（改进版，排除URL中的#）
   List<String> extractTags(String content) {
     // 使用统一的标签提取逻辑（与Note.extractTagsFromContent一致）
@@ -2795,38 +1583,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       // 立即通知UI更新
       notifyListeners();
 
-      // 如果是在线模式且已登录，尝试同步到服务器
-      if (!_appConfig.isLocalMode &&
-          isLoggedIn &&
-          _authStore.apiService != null) {
-        try {
-          // 🔥 使用专门的 memo_organizer API 来更新置顶状态
-          final serverNote = await _authStore.apiService!.updateMemoOrganizer(
-            note.id,
-            pinned: updatedNote.isPinned,
-          );
-
-          final syncedNote = _mergeServerNoteWithLocalState(
-            serverNote,
-            updatedNote,
-            preserveLocalTimeline: true,
-          ).copyWith(isPinned: updatedNote.isPinned);
-          await _databaseService.updateNote(syncedNote);
-
-          // 更新内存中的列表为服务器返回的数据
-          final serverIndex =
-              _notesStore.notes.indexWhere((n) => n.id == note.id);
-          if (serverIndex != -1) {
-            _notesStore.notes[serverIndex] = syncedNote;
-          }
-
-          debugPrint('置顶状态已同步到服务器: ${updatedNote.isPinned}');
-        } on Object catch (e) {
-          // 如果同步失败，本地状态已经更新，不需要额外处理
-          debugPrint('同步置顶状态到服务器失败（正常，本地笔记或网络问题）: $e');
-        }
-      }
-
       // 重新排序笔记列表
       final currentOrder = _getCurrentSortOrder();
       sortNotes(currentOrder);
@@ -2844,160 +1600,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   // DESC 装载」时才成立；现在 DB 会按选中字段排序，content 顺序里已经看不出
   // 是哪种排序，反推会把它认成 newest 并在置顶/编辑后整表重排错。
   SortOrder _getCurrentSortOrder() => _notesStore.sortOrder;
-
-  // 切换到本地模式
-  Future<void> switchToLocalMode() async {
-    _appConfig = _appConfig.copyWith(isLocalMode: true);
-    await _preferencesService.saveAppConfig(_appConfig);
-    notifyListeners();
-  }
-
-  // 退出登录
-  Future<(bool, String?)> logout({
-    bool force = false,
-    bool keepLocalData = true,
-  }) async {
-    if (!force) {
-      _setLoading(true);
-    } else {
-      // 设置同步状态
-      _setSyncUi(syncing: true, message: '正在处理退出登录...');
-    }
-
-    try {
-      // 检查是否有未同步的笔记
-      if (!force && !_appConfig.isLocalMode && isLoggedIn) {
-        final unsyncedNotes = _excludePendingDeletedNotes(
-          await _databaseService.getUnsyncedNotes(),
-        );
-        if (unsyncedNotes.isNotEmpty) {
-          _setLoading(false);
-          return (
-            false,
-            '有${unsyncedNotes.length}条笔记未同步到云端，退出登录后这些笔记将无法同步。确定要退出吗？'
-          );
-        }
-      }
-
-      // 如果不保留本地数据，则清空数据库
-      if (!keepLocalData) {
-        _setSyncMessage('清空本地数据库...');
-
-        debugPrint('AppProvider: 清空本地数据库');
-        await _databaseService.clearAllNotes();
-      } else {
-        _setSyncMessage('保存本地数据...');
-
-        debugPrint('AppProvider: 保留本地数据');
-      }
-
-      // 取消同步定时器
-      _syncTimer?.cancel();
-      _syncTimer = null;
-
-      // 🔐 在清除本地信息前，先撤销服务器端的token
-      if (_authStore.apiService != null && !_appConfig.isLocalMode) {
-        _setSyncMessage('撤销服务器token...');
-
-        try {
-          await _authStore.apiService!.logout();
-          if (kDebugMode) {
-            debugPrint('AppProvider: 服务器token撤销成功');
-          }
-        } on Object catch (e) {
-          if (kDebugMode) {
-            debugPrint('AppProvider: 服务器token撤销失败: $e');
-          }
-          // 继续执行，不阻塞登出流程
-        }
-      }
-
-      // 清除用户信息
-      _authStore.user = null;
-      await _preferencesService.clearUser();
-
-      _setSyncMessage('清除登录信息...');
-
-      // 🔐 总是清除 token（退出登录后不应该自动登录）
-      // 但如果之前选择了"记住密码"，保留 username 和 password
-      final rememberLogin = _appConfig.rememberLogin;
-
-      if (rememberLogin) {
-        // 只清除 token，保留 username 和 password
-        await _preferencesService.clearLoginInfo();
-        debugPrint('AppProvider: 已清除 token，保留用户名和密码');
-      } else {
-        // 清除所有登录信息（包括 username、password、token）
-        await _preferencesService.clearAllSecureData();
-        debugPrint('AppProvider: 已清除所有登录信息');
-      }
-
-      _setSyncMessage('更新配置...');
-
-      // 更新配置为本地模式，不保留 token
-      _appConfig = _appConfig.copyWith(
-        isLocalMode: true,
-        rememberLogin: rememberLogin,
-        lastServerUrl: rememberLogin ? _appConfig.lastServerUrl : null,
-      );
-      await _preferencesService.saveAppConfig(_appConfig);
-
-      // 清除API服务
-      _authStore.apiService = null;
-
-      // 重新加载本地笔记
-      if (keepLocalData) {
-        _setSyncMessage('加载本地笔记...');
-
-        await loadNotesFromLocal();
-      } else {
-        _notesStore.notes = [];
-      }
-
-      _setSyncMessage('退出登录完成');
-
-      // 延迟一点时间再清除同步状态
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted) {
-          _setSyncUi(syncing: false);
-        }
-      });
-
-      return (true, null);
-    } on Object catch (e) {
-      debugPrint('退出登录失败: $e');
-
-      _setSyncMessage('退出登录失败: ${sync_status.shortFirstLine(e)}');
-
-      // 延迟一点时间再清除同步状态
-      Future.delayed(const Duration(milliseconds: 1500), () {
-        if (mounted) {
-          _setSyncUi(syncing: false, notify: false);
-          _setLoading(false);
-          notifyListeners();
-        }
-      });
-
-      return (false, '退出登录失败: $e');
-    } finally {
-      if (!force) {
-        _setLoading(false);
-      }
-    }
-  }
-
-  // 仅获取服务器数据
-  Future<bool> fetchServerDataOnly() async {
-    debugPrint('AppProvider: 仅获取服务器数据');
-    try {
-      // 获取服务器数据
-      await fetchNotesFromServer();
-      return true;
-    } on Object catch (e) {
-      debugPrint('AppProvider: 获取服务器数据失败: $e');
-      return false;
-    }
-  }
 
   // 创建笔记（支持自定义时间戳，用于撤销删除）
   Future<Note> createNote(
@@ -3030,8 +1632,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         updatedAt: noteUpdatedAt,
       );
 
-      // 本地优先保存。在线发布由后台同步完成，避免弱网阻塞记录动作。
-      debugPrint('AppProvider: 本地优先保存');
+      // 纯本地保存：不再有「后台发布到服务端」这一步。
+      debugPrint('AppProvider: 保存到本地库');
       await _databaseService.saveNote(note);
 
       // 添加到内存列表
@@ -3047,20 +1649,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       // 🚀 自动同步到 Notion（异步执行，不阻塞UI）
       unawaited(_autoSyncToNotion());
 
-      if (!_appConfig.isLocalMode &&
-          isLoggedIn &&
-          _authStore.apiService != null) {
-        unawaited(
-          Future.microtask(() async {
-            try {
-              await syncNotesWithServer();
-            } on Object catch (e) {
-              debugPrint('AppProvider: 后台同步新笔记失败: $e');
-            }
-          }),
-        );
-      }
-
       return note;
     } on Object catch (e) {
       debugPrint('AppProvider: 创建笔记失败: $e');
@@ -3075,8 +1663,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   ///    随机 uuid 会让每次都产生副本。
   /// 2. **一次事务写完再统一通知**。几百条走 [createNote] 会触发几百次
   ///    `notifyListeners` 与几百次 Notion 自动同步，界面直接卡死。
-  /// 3. **不自动上传服务端**。导入是本地动作，Memos 同步会在下一轮自己捡走
-  ///    这些未同步笔记，没必要在这里再压一次网络。
+  /// 3. **不逐条通知**。批量写库后统一刷新一次列表与小组件。
   Future<void> createImportedNotes(List<Note> notes) async {
     final incoming = notes
         .where((note) => note.content.trim().isNotEmpty)
@@ -3164,7 +1751,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       final updatedNote = note.copyWith(
         content: normalizedContent,
         updatedAt: DateTime.now(), // 自动更新为当前时间
-        isSynced: false,
       );
 
       debugPrint(
@@ -3177,94 +1763,14 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       debugPrint('AppProvider: 提取到的标签: ${tags.join(', ')}');
       final noteWithTags = updatedNote.copyWith(tags: tags);
 
-      // 更新本地数据库
-      debugPrint('AppProvider: 更新本地数据库');
-      await _databaseService.updateNote(noteWithTags);
-      _invalidateStatisticsNotes();
+      // 落库、写内存、重建引用（正文变了）、重排、通知 UI 一次做完
+      await _commitNoteChange(noteWithTags, persist: true);
+      debugPrint('AppProvider: 笔记本地更新完成');
 
-      // 用户改了内容，之前的上传失败计数作废，让它重新进入重试队列。
-      await _databaseService.clearPendingUpsert(note.id);
+      // 🚀 自动同步到 Notion（异步执行，不阻塞UI）
+      unawaited(_autoSyncToNotion());
 
-      // ✅ 立即更新内存中的笔记
-      final memIndex = _notesStore.notes.indexWhere((n) => n.id == note.id);
-      if (memIndex != -1) {
-        _notesStore.notes[memIndex] = noteWithTags;
-      }
-
-      // 如果是在线模式且已登录，尝试同步到服务器
-      if (!_appConfig.isLocalMode &&
-          isLoggedIn &&
-          _authStore.apiService != null) {
-        try {
-          debugPrint('AppProvider: 尝试同步到服务器，笔记ID: ${noteWithTags.id}');
-          final uploadableNote = await _prepareNoteForMemosUpload(noteWithTags);
-
-          // 使用Memos API更新笔记：远端要的是服务端 uid，不是本地 uuid。
-          // 没有 remoteId 说明这条笔记还没成功上传过（例如本地新建后首次编辑），
-          // 拿本地 uuid 去 update 只会 404，必须走创建。
-          final remoteUid = uploadableNote.remoteId;
-          final serverNote = (remoteUid == null || remoteUid.isEmpty)
-              ? await _authStore.apiService!.createMemo(
-                  content: uploadableNote.content,
-                  visibility: uploadableNote.visibility,
-                )
-              : await _authStore.apiService!.updateMemo(
-                  remoteUid,
-                  content: uploadableNote.content,
-                  visibility: uploadableNote.visibility,
-                );
-
-          debugPrint('AppProvider: 服务器同步成功，更新同步状态');
-
-          // 🔧 重要修复：保护本地引用关系
-          // 获取当前内存中的笔记（包含本地引用关系）
-          final index = _notesStore.notes.indexWhere((n) => n.id == note.id);
-          var existingRelations = <Map<String, dynamic>>[];
-
-          if (index != -1) {
-            existingRelations = _notesStore.notes[index].relations;
-          }
-
-          final mergedNote = _mergeServerNoteWithLocalState(
-            serverNote,
-            uploadableNote.copyWith(
-              tags: tags,
-              relations: existingRelations,
-            ),
-          );
-          // 保留本地 id，只回写服务端 uid
-          final syncedNote = mergedNote.copyWith(
-            id: uploadableNote.id,
-            remoteId: serverNote.id,
-          );
-
-          // 落库 + 写内存 + 重建引用 + 重排 + 通知 UI 一次做完
-          await _commitNoteChange(syncedNote, persist: true);
-
-          debugPrint('AppProvider: 笔记更新完成（已同步到服务器）');
-          return true;
-        } on Object catch (e) {
-          debugPrint('AppProvider: 同步到服务器失败: $e');
-          // 如果同步失败，保持本地更新
-          await _commitNoteChange(noteWithTags);
-          debugPrint('AppProvider: 笔记更新完成（仅本地更新）');
-
-          // 🚀 自动同步到 Notion（异步执行，不阻塞UI）
-          unawaited(_autoSyncToNotion());
-
-          return true;
-        }
-      } else {
-        // 本地模式直接更新内存中的列表
-        debugPrint('AppProvider: 本地模式更新');
-        await _commitNoteChange(noteWithTags);
-        debugPrint('AppProvider: 笔记本地更新完成');
-
-        // 🚀 自动同步到 Notion（异步执行，不阻塞UI）
-        unawaited(_autoSyncToNotion());
-
-        return true;
-      }
+      return true;
     } on Object catch (e) {
       debugPrint('AppProvider: 更新笔记失败: $e');
       return false;
@@ -3293,61 +1799,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
-  Future<Note?> setNoteVisibility(Note note, String visibility) async {
-    final normalizedVisibility = visibility.toUpperCase();
-    try {
-      final uploadableNote = await _prepareNoteForMemosUpload(note);
-      final optimisticNote = uploadableNote.copyWith(
-        visibility: normalizedVisibility,
-        isSynced: false,
-      );
-      // 可见性不影响引用关系，也不影响排序，只把新值落到库里与内存
-      await _commitNoteChange(
-        optimisticNote,
-        persist: true,
-        rebuildReferences: false,
-      );
-
-      if (_appConfig.isLocalMode ||
-          !isLoggedIn ||
-          _authStore.apiService == null) {
-        return optimisticNote;
-      }
-
-      // 服务端只认 uid：本地新建、尚未上传过的笔记没有 remoteId，
-      // 保留本地可见性设置，等同步流程创建后再改远端。
-      final remoteUid = optimisticNote.remoteId;
-      if (remoteUid == null || remoteUid.isEmpty) {
-        return optimisticNote;
-      }
-
-      final serverNote = await _authStore.apiService!.updateMemoVisibility(
-        remoteUid,
-        content: optimisticNote.content,
-        visibility: normalizedVisibility,
-      );
-      final syncedNote = _mergeServerNoteWithLocalState(
-        serverNote,
-        optimisticNote,
-      ).copyWith(
-        id: optimisticNote.id,
-        remoteId: serverNote.id,
-        visibility: normalizedVisibility,
-      );
-
-      // 服务端返回后同样走收尾流程（这里会重排：标签改了 updatedAt 也变了）
-      await _commitNoteChange(
-        syncedNote,
-        persist: true,
-        rebuildReferences: false,
-      );
-      return syncedNote;
-    } on Object catch (e) {
-      debugPrint('AppProvider: 更新笔记可见性失败: $e');
-      return null;
-    }
-  }
-
   // 🏷️ 更新笔记标签（用于标签管理操作）
   Future<bool> updateNoteTags(String noteId, List<String> newTags) async {
     try {
@@ -3361,7 +1812,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       final updatedNote = note.copyWith(
         tags: newTags,
         updatedAt: DateTime.now(),
-        isSynced: false,
       );
 
       // 改标签会更新 updatedAt，必须重排，否则按时间排序时卡片位置不动
@@ -3370,17 +1820,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         persist: true,
         rebuildReferences: false,
       );
-
-      // 如果是在线模式且已登录，尝试同步到服务器
-      if (!_appConfig.isLocalMode &&
-          isLoggedIn &&
-          _authStore.apiService != null) {
-        try {
-          await _syncUnsyncedNotesSnapshot([updatedNote]);
-        } on Object catch (e) {
-          debugPrint('AppProvider: 同步标签到服务器失败: $e');
-        }
-      }
 
       return true;
     } on Object catch (e) {
@@ -3512,7 +1951,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     _scheduleWidgetSnapshotUpdate(delay: _widgetSnapshotDelayAfterWrite);
   }
 
-  /// 撤销窗口结束后提交远端删除。
+  /// 撤销窗口结束后收回撤销条（本地软删已经落库，不再有远端删除要提交）。
   void _armUndoWindow(String id) {
     _notesStore.pendingDeleteCommitTimer?.cancel();
     _notesStore.pendingDeleteCommitTimer = Timer(deleteUndoWindow, () {
@@ -3521,108 +1960,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         _notesStore.lastDeletedNote = null;
         _notesStore.lastDeletedIndex = null;
       }
-      unawaited(_performBackgroundDelete(id));
     });
-  }
-
-  /// 补交「本地已删除、服务端还没删成功」的操作。
-  ///
-  /// 失败不抛出：操作留在队列表里，下次同步或删除批处理时继续重试，
-  /// 避免离线、Token 过期时把删除请求静默丢掉。
-  Future<void> flushPendingNoteDeletes() async {
-    if (_appConfig.isLocalMode ||
-        !isLoggedIn ||
-        _authStore.apiService == null) {
-      return;
-    }
-
-    final pendingIds = await _databaseService.getPendingDeleteNoteIds();
-    if (pendingIds.isEmpty) {
-      return;
-    }
-
-    for (final noteId in pendingIds) {
-      try {
-        // 远端只认服务端 uid；未绑定的本地笔记直接跳过远端删除
-        final remoteId = await _databaseService.getRemoteIdForNote(noteId);
-        if (remoteId == null) {
-          await _databaseService.clearPendingDelete(noteId);
-          continue;
-        }
-        await _authStore.apiService!.deleteMemo(remoteId);
-        await _databaseService.clearPendingDelete(noteId);
-      } on Object catch (e) {
-        await _databaseService.markPendingDeleteAttempt(noteId, error: '$e');
-        debugPrint('AppProvider: 补交远端删除失败 $noteId: $e');
-      }
-    }
-  }
-
-  // 🔄 后台执行删除操作（大厂级批量处理）
-  Future<void> _performBackgroundDelete(String id) async {
-    // 添加到删除队列
-    _notesStore.deleteQueue.add(id);
-
-    // 取消之前的定时器
-    _notesStore.deleteDebounceTimer?.cancel();
-
-    // 设置新的定时器：500ms内的删除请求会被合并
-    _notesStore.deleteDebounceTimer = Timer(_deleteBatchDelay, () {
-      if (!_notesStore.isProcessingDelete) {
-        _processDeleteQueue();
-      }
-    });
-  }
-
-  // 📦 处理删除队列（大厂级批量删除，智能协调）
-  Future<void> _processDeleteQueue() async {
-    if (_notesStore.isProcessingDelete || _notesStore.deleteQueue.isEmpty) {
-      return;
-    }
-
-    _notesStore.isProcessingDelete = true;
-
-    // 1. 🔒 暂停自动同步，避免冲突
-    final wasSyncing = _syncTimer?.isActive ?? false;
-    _syncTimer?.cancel();
-
-    // 2. 📦 批量处理本地数据库（一次性事务）
-    try {
-      final idsToDelete = List<String>.from(_notesStore.deleteQueue);
-      _notesStore.deleteQueue.clear();
-
-      // 批量删除本地数据
-      for (final id in idsToDelete) {
-        if (_notesStore.notes.any((note) => note.id == id)) {
-          continue;
-        }
-        try {
-          await _databaseService.softDeleteNote(id);
-          await _cleanupReferencesForDeletedNote(id);
-        } on Object {
-          // 单个失败不影响其他
-        }
-      }
-
-      // 3. 🌐 补交远端删除（失败的操作留在队列里，下次同步继续重试）
-      await flushPendingNoteDeletes();
-      _notesStore.pendingDeleteIds.removeAll(idsToDelete);
-    } on Object {
-      // 批量处理失败，记录但不影响UI
-    }
-
-    // 4. ✅ 恢复自动同步
-    if (wasSyncing) {
-      startAutoSync();
-    }
-
-    _notesStore.isProcessingDelete = false;
-
-    // 5. 如果队列中又有新的删除请求，继续处理
-    if (_notesStore.deleteQueue.isNotEmpty) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      unawaited(_processDeleteQueue());
-    }
   }
 
   // 🔙 撤销删除笔记
@@ -3803,262 +2141,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
-  // 仅从服务器删除笔记
-  Future<bool> deleteNoteFromServer(String id) async {
-    debugPrint('AppProvider: 从服务器删除笔记 ID: $id');
-    try {
-      if (!isLoggedIn || _authStore.apiService == null) {
-        debugPrint('AppProvider: 未登录或API服务不可用');
-        return false;
-      }
-
-      // 从服务器删除：入参是本地 id，远端要的是 uid
-      final remoteId = await _databaseService.getRemoteIdForNote(id);
-      if (remoteId == null) {
-        debugPrint('AppProvider: 本地笔记 $id 未绑定服务端 uid，跳过远端删除');
-        return true;
-      }
-      await _authStore.apiService!.deleteMemo(remoteId);
-      return true;
-    } on Object catch (e) {
-      debugPrint('AppProvider: 从服务器删除笔记失败: $e');
-      throw Exception('从服务器删除笔记失败: $e');
-    }
-  }
-
-  // NOTE: `fetchNotesFromServer` moved to `app_provider_sync.part.dart`.
-
-  /// 从服务器刷新（HomeScreen 下拉刷新依赖这个方法）。
-  ///
-  /// 直接复用完整同步的「拉取 → 合并 → 剪枝 → 重载」链路。
-  /// 原先走 `IncrementalSyncService`：所谓增量只是本地按 updatedAt 过滤，
-  /// 实际仍然全量 GET，却少了置顶的合并保护、远端删除剪枝和统一错误处理，
-  /// 它自己维护的 lastSyncTime 还会与完整同步互相污染。收敛到一条链路后
-  /// 两处行为一致，也不会再出现"下拉刷新后已删笔记回来"的情况。
-  Future<void> refreshFromServerFast() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      return;
-    }
-    await fetchNotesFromServer();
-  }
-
-  /// 当本地临时ID笔记上传到服务器后，ID 可能发生变化。
-  /// 这里负责把所有 relations 中的旧ID替换为新ID，避免引用关系断裂。
-  Future<void> _updateReferenceIdsAfterSync(String oldId, String newId) async {
-    if (oldId == newId) {
-      return;
-    }
-
-    Future<List<Map<String, dynamic>>> rewriteRelations(
-      List<Map<String, dynamic>> relations,
-    ) async {
-      var changed = false;
-      final updated = relations.map((rel) {
-        final memoId = rel['memoId']?.toString();
-        final relatedMemoId = rel['relatedMemoId']?.toString();
-
-        final next = <String, dynamic>{...rel};
-        if (memoId == oldId) {
-          next['memoId'] = newId;
-          changed = true;
-        }
-        if (relatedMemoId == oldId) {
-          next['relatedMemoId'] = newId;
-          changed = true;
-        }
-        return next;
-      }).toList();
-      return changed ? updated : relations;
-    }
-
-    var anyChanged = false;
-    for (var i = 0; i < _notesStore.notes.length; i++) {
-      final note = _notesStore.notes[i];
-      if (note.relations.isEmpty) {
-        continue;
-      }
-
-      final nextRelations = await rewriteRelations(note.relations);
-      if (!identical(nextRelations, note.relations)) {
-        final updatedNote = note.copyWith(relations: nextRelations);
-        _notesStore.notes[i] = updatedNote;
-        await _databaseService.updateNote(updatedNote);
-        anyChanged = true;
-      }
-    }
-
-    if (anyChanged) {
-      notifyListeners();
-    }
-  }
-
-  // 同步本地未同步的笔记到服务器
-  Future<void> syncNotesWithServer() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      return;
-    }
-    if (_syncNotesInFlight != null) {
-      return _syncNotesInFlight;
-    }
-
-    final completer = Completer<void>();
-    _syncNotesInFlight = completer.future;
-
-    try {
-      // 🚀 大厂标准：性能监控
-      await PerformanceTracker().startTrace('sync_notes_to_server');
-      Log.sync.info('Starting sync to server');
-
-      // 获取未同步的笔记
-      final unsyncedNotes = _excludePendingDeletedNotes(
-        await _databaseService.getUnsyncedNotes(),
-      );
-
-      if (unsyncedNotes.isEmpty) {
-        Log.sync.debug('No unsynced notes');
-        await PerformanceTracker().stopTrace(
-          'sync_notes_to_server',
-          metrics: {'note_count': 0},
-        );
-        return;
-      }
-
-      Log.sync.info('Syncing notes', data: {'count': unsyncedNotes.length});
-
-      // 有限并发同步（每批 3 条），单条失败不影响同批其他笔记
-      var successCount = 0;
-      const maxConcurrency = 3;
-      for (var i = 0; i < unsyncedNotes.length; i += maxConcurrency) {
-        final batch =
-            unsyncedNotes.skip(i).take(maxConcurrency).toList(growable: false);
-        final results = await Future.wait(
-          batch.map((note) async {
-            try {
-              return await _syncUnsyncedNotesSnapshot([note]);
-            } on Object catch (e, stackTrace) {
-              Log.sync.error(
-                'Failed to sync note',
-                error: e,
-                stackTrace: stackTrace,
-                data: {
-                  'note_id': note.id,
-                },
-              );
-              await ErrorHandler.captureException(
-                e,
-                stackTrace: stackTrace,
-                context: {
-                  'operation': 'sync_single_note',
-                  'note_id': note.id,
-                },
-              );
-              return 0;
-            }
-          }),
-        );
-        for (final count in results) {
-          successCount += count;
-        }
-      }
-
-      // 刷新内存中的列表
-      await loadNotesFromLocal();
-
-      // 🚀 大厂标准：成功监控
-      await PerformanceTracker().stopTrace(
-        'sync_notes_to_server',
-        metrics: {
-          'total_count': unsyncedNotes.length,
-          'success_count': successCount,
-          'failure_count': unsyncedNotes.length - successCount,
-        },
-      );
-      Log.sync.info(
-        'Sync completed',
-        data: {
-          'success': successCount,
-          'failed': unsyncedNotes.length - successCount,
-        },
-      );
-    } on Object catch (e, stackTrace) {
-      // 🚀 大厂标准：错误监控
-      await PerformanceTracker()
-          .stopTrace('sync_notes_to_server', success: false);
-      Log.sync.error('Sync to server failed', error: e, stackTrace: stackTrace);
-      await ErrorHandler.captureException(
-        e,
-        stackTrace: stackTrace,
-        context: {
-          'operation': 'sync_notes_to_server',
-        },
-      );
-    } finally {
-      _syncNotesInFlight = null;
-      if (!completer.isCompleted) {
-        completer.complete();
-      }
-    }
-  }
-
-  // 同步笔记到服务器
-  Future<bool> syncNotesToServer() async {
-    if (!isLoggedIn || _authStore.apiService == null) {
-      return false;
-    }
-
-    try {
-      // 获取未同步的笔记
-      final unsyncedNotes = _excludePendingDeletedNotes(
-        await _databaseService.getUnsyncedNotes(),
-      );
-
-      // 有限并发同步（每批 3 条），单条失败不影响同批其他笔记
-      const maxConcurrency = 3;
-      for (var i = 0; i < unsyncedNotes.length; i += maxConcurrency) {
-        final batch =
-            unsyncedNotes.skip(i).take(maxConcurrency).toList(growable: false);
-        await Future.wait(
-          batch.map((note) async {
-            try {
-              await _syncUnsyncedNotesSnapshot([note]);
-            } on Object catch (e) {
-              debugPrint('同步笔记失败: ${note.id} - $e');
-            }
-          }),
-        );
-      }
-
-      // 刷新内存中的列表
-      await loadNotesFromLocal();
-      return true;
-    } on Object catch (e) {
-      debugPrint('同步笔记到服务器失败: $e');
-      return false;
-    }
-  }
-
-  // 启动自动同步
-  void startAutoSync() {
-    stopAutoSync();
-    if (!_appConfig.isLocalMode && _authStore.apiService != null) {
-      _syncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
-        syncLocalDataToServer();
-      });
-      debugPrint('AppProvider: 自动同步已启动');
-    } else {
-      debugPrint('AppProvider: 本地模式或API服务未初始化，不启动自动同步');
-    }
-  }
-
-  // 停止自动同步
-  void stopAutoSync() {
-    _syncTimer?.cancel();
-    _syncTimer = null;
-    debugPrint('AppProvider: 自动同步已停止');
-  }
-
-  // NOTE: `syncWithServer` moved to `app_provider_sync.part.dart`.
-
   // 刷新未读通知数量
   @override
   Future<void> refreshUnreadAnnouncementsCount() async {
@@ -4157,53 +2239,9 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   @override
   void dispose() {
     _mounted = false;
-    _syncTimer?.cancel();
     // ✅ dispose 时重置启动备份标志
     _stopWebDavAutoBackup(resetStartupFlag: true);
     super.dispose();
-  }
-
-  // 设置本地模式
-  Future<void> setLocalMode(bool enabled) async {
-    debugPrint('AppProvider: 设置本地模式: $enabled');
-
-    if (enabled) {
-      // 启用本地模式
-      _authStore.user = User(
-        id: 'local_user',
-        username: '本地用户',
-        email: '',
-        avatarUrl: '',
-      );
-
-      // 清除API服务连接
-      _authStore.apiService = null;
-      _resourceService = null;
-
-      // 停止同步定时器
-      _syncTimer?.cancel();
-      _syncTimer = null;
-
-      // 更新应用配置为本地模式
-      _appConfig = _appConfig.copyWith(isLocalMode: true);
-      await _preferencesService.saveAppConfig(_appConfig);
-
-      // 初始化数据库
-      await _databaseService.database;
-
-      // 加载本地数据
-      await loadNotesFromLocal();
-
-      debugPrint('AppProvider: 本地模式已启用');
-    } else {
-      // 禁用本地模式
-      _appConfig = _appConfig.copyWith(isLocalMode: false);
-      await _preferencesService.saveAppConfig(_appConfig);
-      _authStore.user = null;
-      debugPrint('AppProvider: 本地模式已禁用');
-    }
-
-    notifyListeners();
   }
 
   // 处理笔记中的引用关系
@@ -4232,18 +2270,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
           .updateReferencesFromContent(note.id, note.content);
     } on Object catch (_) {
       // Reference parsing should not block note persistence.
-    }
-  }
-
-  // 删除服务器上笔记的所有引用关系
-  Future<bool> _deleteAllReferenceRelations(String noteId) async {
-    try {
-      if (_authStore.apiService == null) {
-        return false;
-      }
-      return await _authStore.apiService!.deleteAllMemoRelations(noteId);
-    } on Object {
-      return false;
     }
   }
 
@@ -4579,10 +2605,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       _webDavStore.syncEngine = WebDavSyncEngine(
         _webDavStore.service!,
         _databaseService,
-        memosBaseUrl: _appConfig.memosApiUrl ??
-            _authStore.user?.serverUrl ??
-            _appConfig.lastServerUrl,
-        memosToken: _authStore.user?.token ?? _appConfig.lastToken,
       );
       await _webDavStore.syncEngine!.initialize();
 
@@ -4593,19 +2615,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     } on Object {
       rethrow;
     }
-  }
-
-  /// 备份/恢复前把最新的 Memos 凭据灌进 WebDAV 引擎。
-  ///
-  /// 引擎是长生命周期对象，登录、切换服务器、刷新 token 都不会重建它；
-  /// 不在每次操作前刷新，附件就永远取不回来（表现为一直「未缓存 N」）。
-  void _refreshMemosCredentialsForWebDav() {
-    _webDavStore.syncEngine?.updateMemosCredentials(
-      baseUrl: _appConfig.memosApiUrl ??
-          _authStore.user?.serverUrl ??
-          _appConfig.lastServerUrl,
-      token: _authStore.user?.token ?? _appConfig.lastToken,
-    );
   }
 
   /// 测试 WebDAV 连接
@@ -4702,7 +2711,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     if (_webDavStore.syncEngine == null) {
       await _initializeWebDavService();
     }
-    _refreshMemosCredentialsForWebDav();
 
     try {
       final stats = await _webDavStore.syncEngine!.backup(
@@ -4759,7 +2767,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     if (_webDavStore.syncEngine == null) {
       await _initializeWebDavService();
     }
-    _refreshMemosCredentialsForWebDav();
 
     try {
       final stats = await _webDavStore.syncEngine!.restore(

@@ -95,10 +95,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   int _duplicateGroupCount = 0;
 
   // 附件本地化
-  bool _isLocalizing = false;
-  double _localizeProgress = 0;
-  String? _localizeStatus;
-  AttachmentLocalizeReport? _localizeReport;
 
   // 未引用附件清理
   bool _isScanningOrphans = false;
@@ -238,9 +234,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   Widget _buildMaintenanceTab() => ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // 顺序按建议的操作顺序排：先把图片拉到本地，再合并重复，最后清孤儿
-          _buildLocalizeCard(),
-          const SizedBox(height: 16),
+          // 合并重复、清理孤儿都是纯本地维护，不需要服务器地址。
+          // 旧版这里还有「图片离线缓存」卡片，靠 Memos 地址 + 令牌拉附件；
+          // 账号退役后该能力随 MI-03B 的导入附件持久化一起重做。
           _buildDuplicateCard(),
           const SizedBox(height: 16),
           _buildOrphanCard(),
@@ -248,106 +244,18 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
         ],
       );
 
-  AttachmentMaintenanceService _maintenanceService(AppProvider provider) =>
-      AttachmentMaintenanceService(
-        baseUrl: provider.appConfig.memosApiUrl ?? '',
-        token: provider.user?.token,
-      );
-
-  // 把服务器附件缓存到本地（正文保持服务端路径，不改写）
-  Future<void> _localizeAttachments() async {
-    if (_isLocalizing) {
-      return;
-    }
-    final provider = Provider.of<AppProvider>(context, listen: false);
-    final baseUrl = provider.appConfig.memosApiUrl ?? '';
-    if (baseUrl.isEmpty) {
-      SnackBarUtils.showError(context, '未配置服务器地址，无法下载附件');
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('把附件缓存到本地'),
-        content: Text(
-          '将把笔记引用的 $baseUrl 图片下载到本机（不含头像等其它资源）。\n\n'
-          '正文不会被改写，仍与服务器保持一致：之后同步、多端编辑都不会把'
-          '本地缓存冲掉。图片渲染时优先读本地副本，读不到才走网络。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('开始'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _isLocalizing = true;
-      _localizeProgress = 0;
-      _localizeStatus = '准备中…';
-      _localizeReport = null;
-    });
-
-    try {
-      final service = _maintenanceService(provider);
-      final notes = await _databaseService.getNotes();
-      final report = await service.localize(
-        notes: notes,
-        onProgress: (done, total, message) {
-          if (!mounted) {
-            return;
-          }
-          setState(() {
-            _localizeProgress = total == 0 ? 1 : done / total;
-            _localizeStatus = message;
-          });
-        },
-      );
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _localizeReport = report;
-        _localizeStatus = '完成';
-      });
-      SnackBarUtils.showSuccess(
-        context,
-        '已缓存 ${report.cached} 张图，可直接离线查看'
-        '${report.hasFailure ? '（${report.failed.length} 张下载失败）' : ''}',
-      );
-    } on Object catch (e) {
-      if (mounted) {
-        SnackBarUtils.showError(context, '附件缓存失败: $e');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLocalizing = false;
-        });
-      }
-    }
-  }
+  /// 扫描/清理孤儿只用本地文件系统，服务器参数留空（已无账号可下载）。
+  AttachmentMaintenanceService get _maintenanceService =>
+      AttachmentMaintenanceService(baseUrl: '');
 
   // 扫描未被引用的本地图片
   Future<void> _scanOrphans() async {
-    final provider = Provider.of<AppProvider>(context, listen: false);
     setState(() {
       _isScanningOrphans = true;
     });
     try {
       final notes = await _databaseService.getNotes();
-      final report = await _maintenanceService(provider).scanOrphans(notes);
+      final report = await _maintenanceService.scanOrphans(notes);
       if (!mounted) {
         return;
       }
@@ -398,10 +306,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       return;
     }
 
-    final provider = Provider.of<AppProvider>(context, listen: false);
     try {
       final notes = await _databaseService.getNotes();
-      final deleted = await _maintenanceService(provider).deleteOrphans(notes);
+      final deleted = await _maintenanceService.deleteOrphans(notes);
       if (!mounted) {
         return;
       }
@@ -454,7 +361,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
         content: Text(
           '将删除 $_duplicateRemovable 条重复副本，每组保留创建时间最早的那条，'
           '标签 / 置顶 / 引用取并集，时间沿用保留条。\n\n'
-          '已登录时会同时删除服务端的副本，否则下次同步会把它们还回来。\n\n'
           '这个操作不可撤销，建议先导出一份备份。',
         ),
         actions: [
@@ -490,132 +396,15 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       if (!mounted) {
         return;
       }
-      final remotePart =
-          report.remoteDeleted > 0 ? '，服务端删除 ${report.remoteDeleted} 条' : '';
-      if (report.hasRemoteFailure) {
-        SnackBarUtils.showError(
-          context,
-          '已合并 ${report.removed} 条$remotePart，'
-          '${report.remoteFailed} 条服务端副本删除失败（下次同步会再出现）',
-        );
-      } else {
-        SnackBarUtils.showSuccess(
-          context,
-          '已合并 ${report.removed} 条重复笔记$remotePart',
-        );
-      }
+      SnackBarUtils.showSuccess(
+        context,
+        '已合并 ${report.removed} 条重复笔记',
+      );
     } on Object catch (e) {
       if (mounted) {
         SnackBarUtils.showError(context, '合并失败: $e');
       }
     }
-  }
-
-  // 附件本地化卡片
-  Widget _buildLocalizeCard() {
-    final report = _localizeReport;
-    final color = report == null
-        ? Colors.blue
-        : (report.hasFailure ? Colors.orange : Colors.green);
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '图片离线缓存',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '笔记里的图片引用的是服务器地址（/file/attachments/...），本机没有副本。'
-              '这里把它们下载到 images 目录缓存；正文保持不变，渲染时优先读本地副本，'
-              '所以退出登录、离开内网也能看图。',
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey[600],
-                height: 1.5,
-              ),
-            ),
-            if (_isLocalizing) ...[
-              const SizedBox(height: 16),
-              LinearProgressIndicator(value: _localizeProgress),
-              const SizedBox(height: 8),
-              Text(
-                _localizeStatus ?? '',
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              ),
-            ],
-            if (report != null && !_isLocalizing) ...[
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '已缓存 ${report.cached} 张图，可直接离线查看'
-                      '（新增 ${report.downloaded} · 之前已有 ${report.alreadyLocal}'
-                      '${report.hasFailure ? ' · 失败 ${report.failed.length}' : ''}）',
-                      style: TextStyle(fontSize: 13, color: color.shade800),
-                    ),
-                    if (report.hasFailure) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        '失败原因（前 3 条）：',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[700],
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      ...report.failed.take(3).map(
-                            (item) => Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: Text(
-                                item,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.grey[600],
-                                  height: 1.4,
-                                ),
-                              ),
-                            ),
-                          ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '401 = 登录态失效，404 = 服务端已无此文件，超时 = 网络不通。',
-                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _isLocalizing ? null : _localizeAttachments,
-                icon: const Icon(Icons.download_for_offline_outlined, size: 18),
-                label: Text(_isLocalizing ? '缓存中…' : '开始缓存'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   // 未引用附件清理卡片
@@ -635,7 +424,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
             ),
             const SizedBox(height: 12),
             Text(
-              '本机 images 目录里存在没有被任何笔记引用的图片（同步或恢复留下的残留）。'
+              '本机 images 目录里存在没有被任何笔记引用的图片（编辑或恢复留下的残留）。'
               '这里把它们找出来并删除，释放存储空间。',
               style: TextStyle(
                 fontSize: 14,
@@ -1743,18 +1532,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 _importFromLocalFile();
               },
             ),
-            const Divider(),
-            _buildImportOption(
-              icon: Icons.cloud_sync,
-              title:
-                  AppLocalizationsSimple.of(context)?.syncFromCloud ?? '从云端同步',
-              subtitle: AppLocalizationsSimple.of(context)?.syncWithCloudData ??
-                  '与云端数据同步',
-              onTap: () {
-                Navigator.pop(context);
-                _syncFromCloud();
-              },
-            ),
           ],
         ),
       ),
@@ -1956,49 +1733,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     }
   }
 
-  // 从云端同步
-  Future<void> _syncFromCloud() async {
-    setState(() {
-      _isImporting = true;
-    });
-
-    try {
-      // 检查是否已登录
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      if (!appProvider.isLoggedIn) {
-        throw Exception('请先登录账号');
-      }
-
-      // 获取云端数据
-      await appProvider.syncWithServer();
-
-      // 获取当前笔记数
-      final count = await _databaseService.getNotesCount();
-
-      // 保存导入历史
-      final now = DateTime.now();
-      final formatter = DateFormat('yyyyMMdd_HHmmss');
-      final cloudSource = 'cloud_sync_${formatter.format(now)}';
-      await _preferencesService.saveImportHistory(cloudSource, count, 'CLOUD');
-
-      // 重新加载导入历史
-      await _loadImportHistory();
-
-      // 显示同步成功对话框
-      if (mounted) {
-        _showSuccessDialog('同步成功', '已完成与云端数据同步');
-      }
-    } on Object catch (e) {
-      _showErrorDialog('同步失败: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isImporting = false;
-        });
-      }
-    }
-  }
-
   // 显示错误对话框
   void _showErrorDialog(String message) {
     final l10n = AppLocalizationsSimple.of(context);
@@ -2046,23 +1780,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   }
 
   // 显示成功对话框
-  void _showSuccessDialog(String title, String message) {
-    final l10n = AppLocalizationsSimple.of(context);
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n?.confirm ?? '确定'),
-          ),
-        ],
-      ),
-    );
-  }
-
   // 显示导出选择对话框
   Future<String?> _showExportChoiceDialog() async => showDialog<String>(
         context: context,

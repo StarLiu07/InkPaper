@@ -14,7 +14,6 @@ class MemosMarkdownRenderer extends StatelessWidget {
   const MemosMarkdownRenderer({
     required this.content,
     super.key,
-    this.serverUrl,
     this.onTagTap,
     this.onLinkTap,
     this.selectable = true,
@@ -31,7 +30,6 @@ class MemosMarkdownRenderer extends StatelessWidget {
   MemosMarkdownRenderer.fromNote({
     required Note note,
     super.key,
-    this.serverUrl,
     this.onTagTap,
     this.onLinkTap,
     this.selectable = true,
@@ -49,7 +47,6 @@ class MemosMarkdownRenderer extends StatelessWidget {
             : note.content;
 
   final String content;
-  final String? serverUrl;
   final Function(String)? onTagTap;
   final Function(String)? onLinkTap;
   final bool selectable;
@@ -70,7 +67,6 @@ class MemosMarkdownRenderer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SimpleMemoContent(
         content: content,
-        serverUrl: serverUrl,
         onTagTap: onTagTap,
         onLinkTap: onLinkTap,
         selectable: selectable,

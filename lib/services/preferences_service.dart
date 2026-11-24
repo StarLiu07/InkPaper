@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:inkpaper/config/app_config.dart' as Config;
 import 'package:inkpaper/models/app_config_model.dart';
-import 'package:inkpaper/models/user_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PreferencesService {
@@ -15,24 +14,29 @@ class PreferencesService {
 
   // 🚀 使用统一配置管理（向后兼容，值不变）
   static const String _configKey = Config.AppConfig.prefKeyAppConfig;
-  static const String _userKey = Config.AppConfig.prefKeyUserInfo;
   static const String _firstLaunchKey = Config.AppConfig.prefKeyFirstLaunch;
 
+  /// 旧版 Memos 账号留在配置里的字段。MI-01 已删除全部消费方，读配置时
+  /// 把这几项从存储里抹掉（旧 token 曾以明文/兼容键两边都写），不再迁移。
+  static const List<String> _legacyMemosConfigKeys = <String>[
+    'isLocalMode',
+    'memosApiUrl',
+    'lastToken',
+    'lastUsername',
+    'lastServerUrl',
+    'rememberLogin',
+    'autoLogin',
+    'autoSyncEnabled',
+    'syncInterval',
+    'defaultNoteVisibility',
+  ];
+
   // 安全存储相关的key
-  static const String _authTokenKey = Config.AppConfig.prefKeyAuthToken;
-  static const String _refreshTokenKey = Config.AppConfig.prefKeyRefreshToken;
-  static const String _serverUrlKey = Config.AppConfig.prefKeyServerUrl;
-  static const String _usernameKey = Config.AppConfig.prefKeyUsername;
-  static const String _passwordKey = Config.AppConfig.prefKeyPassword;
   static const String _aiApiKeySecureKey = 'ai_api_key';
   static const String _iflytekApiKeySecureKey = 'iflytek_api_key';
   static const String _iflytekApiSecretSecureKey = 'iflytek_api_secret';
   static const String _webDavPasswordSecureKey = 'webdav_password';
   static const String _wereadApiKeySecureKey = 'weread_api_key';
-
-  // 🎯 大厂标准：服务器选择偏好（登录/注册页共享）
-  static const String _useCustomServerKey = 'use_custom_server';
-  static const String _customServerUrlKey = 'custom_server_url';
 
   // 侧边栏置顶标签（标签路径数组，JSON 存储）
   static const String _pinnedTagsKey = 'sidebar_pinned_tags';
@@ -80,13 +84,6 @@ class PreferencesService {
 
     // 回退到使用单独的键
     final fallbackConfig = AppConfig(
-      isLocalMode: prefs.getBool('isLocalMode') ?? false,
-      memosApiUrl: prefs.getString('memosApiUrl'),
-      lastToken: await getSavedToken() ?? prefs.getString('lastToken'),
-      lastServerUrl: prefs.getString('lastServerUrl'),
-      rememberLogin: prefs.getBool('rememberLogin') ?? false,
-      autoSyncEnabled: prefs.getBool('autoSyncEnabled') ?? false,
-      syncInterval: prefs.getInt('syncInterval') ?? 300,
       isDarkMode: prefs.getBool('isDarkMode') ?? false,
       themeMode: prefs.getString('themeMode') ?? 'default',
     );
@@ -96,19 +93,16 @@ class PreferencesService {
 
   Map<String, dynamic> _sanitizedAppConfigJson(AppConfig config) {
     final json = config.toJson();
-    json['lastToken'] = null;
     json['aiApiKey'] = null;
     json['iflytekApiKey'] = null;
     json['iflytekApiSecret'] = null;
+    for (final legacyKey in _legacyMemosConfigKeys) {
+      json.remove(legacyKey);
+    }
     return json;
   }
 
   Future<void> _persistSensitiveAppConfigFields(AppConfig config) async {
-    final token = config.lastToken?.trim();
-    if (token != null && token.isNotEmpty) {
-      await _storage.write(key: _authTokenKey, value: token);
-    }
-
     final aiApiKey = config.aiApiKey?.trim();
     if (aiApiKey != null && aiApiKey.isNotEmpty) {
       await _storage.write(key: _aiApiKeySecureKey, value: aiApiKey);
@@ -139,22 +133,18 @@ class PreferencesService {
 
   Future<AppConfig> _withSecureAppConfigFields(AppConfig config) async {
     final results = await Future.wait([
-      _storage.read(key: _authTokenKey),
       _storage.read(key: _aiApiKeySecureKey),
       _storage.read(key: _iflytekApiKeySecureKey),
       _storage.read(key: _iflytekApiSecretSecureKey),
     ]);
 
-    final token = results[0];
-    final aiApiKey = results[1];
-    final iflytekApiKey = results[2];
-    final iflytekApiSecret = results[3];
-    final hasToken = token?.isNotEmpty ?? false;
+    final aiApiKey = results[0];
+    final iflytekApiKey = results[1];
+    final iflytekApiSecret = results[2];
     final hasAiApiKey = aiApiKey?.isNotEmpty ?? false;
     final hasIflytekApiKey = iflytekApiKey?.isNotEmpty ?? false;
     final hasIflytekApiSecret = iflytekApiSecret?.isNotEmpty ?? false;
     return config.copyWith(
-      lastToken: hasToken ? token : config.lastToken,
       aiApiKey: hasAiApiKey ? aiApiKey : config.aiApiKey,
       updateAiApiKey: hasAiApiKey,
       iflytekApiKey: hasIflytekApiKey ? iflytekApiKey : config.iflytekApiKey,
@@ -169,7 +159,9 @@ class PreferencesService {
     Map<String, dynamic> rawJson,
     AppConfig resolvedConfig,
   ) async {
-    if (rawJson['lastToken'] == null &&
+    final hasLegacyMemosFields =
+        _legacyMemosConfigKeys.any(rawJson.containsKey);
+    if (!hasLegacyMemosFields &&
         rawJson['aiApiKey'] == null &&
         rawJson['iflytekApiKey'] == null &&
         rawJson['iflytekApiSecret'] == null) {
@@ -182,55 +174,6 @@ class PreferencesService {
       _configKey,
       jsonEncode(_sanitizedAppConfigJson(resolvedConfig)),
     );
-  }
-
-  // 保存用户信息
-  Future<void> saveUser(User user) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = user.token?.trim();
-    if (token != null && token.isNotEmpty) {
-      await _storage.write(key: _authTokenKey, value: token);
-    }
-    final userJson = jsonEncode(user.toJson());
-    await prefs.setString(_userKey, userJson);
-  }
-
-  // 获取用户信息
-  Future<User?> getUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    final userJson = prefs.getString(_userKey);
-
-    if (userJson != null) {
-      final decoded = jsonDecode(userJson);
-      if (decoded is Map<String, dynamic>) {
-        var user = User.fromJson(decoded);
-        final legacyToken = decoded['token']?.toString();
-        final storedToken = await _storage.read(key: _authTokenKey);
-        final token = (storedToken != null && storedToken.isNotEmpty)
-            ? storedToken
-            : legacyToken;
-        if (legacyToken != null && legacyToken.isNotEmpty) {
-          await _storage.write(key: _authTokenKey, value: legacyToken);
-          await prefs.setString(_userKey, jsonEncode(user.toJson()));
-        }
-        if (token != null && token.isNotEmpty) {
-          user = user.copyWith(token: token);
-        }
-        return user;
-      }
-    }
-
-    return null;
-  }
-
-  // 清除用户信息（退出登录时使用）
-  Future<void> clearUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    await Future.wait([
-      prefs.remove(_userKey),
-      _storage.delete(key: _authTokenKey),
-      _storage.delete(key: _refreshTokenKey),
-    ]);
   }
 
   // 检查是否是第一次启动应用
@@ -252,110 +195,6 @@ class PreferencesService {
     config = config.copyWith(isDarkMode: isDarkMode);
     await saveAppConfig(config);
   }
-
-  // 更新使用模式（本地/云端）
-  Future<void> updateUseMode(bool isLocalMode) async {
-    var config =
-        await loadAppConfig(); // Changed from getAppConfig to loadAppConfig
-    config = config.copyWith(isLocalMode: isLocalMode);
-    await saveAppConfig(config);
-  }
-
-  // 更新API URL
-  Future<void> updateApiUrl(String apiUrl) async {
-    var config =
-        await loadAppConfig(); // Changed from getAppConfig to loadAppConfig
-    config = config.copyWith(memosApiUrl: apiUrl);
-    await saveAppConfig(config);
-  }
-
-  // 更新自动同步设置
-  Future<void> updateAutoSync(bool enabled, [int? interval]) async {
-    final config = await loadAppConfig();
-    final updatedConfig = config.copyWith(
-      autoSyncEnabled: enabled,
-      syncInterval: interval ?? config.syncInterval,
-    );
-    await saveAppConfig(updatedConfig);
-  }
-
-  // 保存登录信息
-  Future<void> saveLoginInfo({
-    required String token,
-    required String refreshToken,
-    required String serverUrl,
-    String? username,
-    String? password,
-  }) async {
-    final futures = [
-      _storage.write(key: _authTokenKey, value: token),
-      _storage.write(key: _refreshTokenKey, value: refreshToken),
-      _storage.write(key: _serverUrlKey, value: serverUrl),
-    ];
-
-    if (username != null) {
-      futures.add(_storage.write(key: _usernameKey, value: username));
-    }
-
-    if (password != null) {
-      futures.add(_storage.write(key: _passwordKey, value: password));
-    }
-
-    await Future.wait(futures);
-  }
-
-  // 获取保存的登录信息
-  Future<Map<String, String?>> getLoginInfo() async {
-    final results = await Future.wait([
-      _storage.read(key: _authTokenKey),
-      _storage.read(key: _refreshTokenKey),
-      _storage.read(key: _serverUrlKey),
-    ]);
-
-    return {
-      'token': results[0],
-      'refreshToken': results[1],
-      'serverUrl': results[2],
-    };
-  }
-
-  // 清除登录信息
-  Future<void> clearLoginInfo() async {
-    await Future.wait([
-      _storage.delete(key: _authTokenKey),
-      _storage.delete(key: _refreshTokenKey),
-      _storage.delete(key: _serverUrlKey),
-    ]);
-  }
-
-  // 🔥 清除所有敏感数据（包括密码）- 用于退出登录或首次启动清理
-  Future<void> clearAllSecureData() async {
-    try {
-      await _storage.deleteAll();
-      debugPrint('🗑️ [Security] 已清除所有 Keychain 数据');
-    } on Object catch (e) {
-      debugPrint('⚠️  [Security] 清除 Keychain 数据失败: $e');
-    }
-  }
-
-  // 检查是否有保存的登录信息
-  Future<bool> hasLoginInfo() async {
-    final token = await _storage.read(key: _authTokenKey);
-    final refreshToken = await _storage.read(key: _refreshTokenKey);
-    return token != null && refreshToken != null;
-  }
-
-  // 获取保存的服务器地址
-  Future<String?> getSavedServer() async => _storage.read(key: _serverUrlKey);
-
-  // 获取保存的Token
-  Future<String?> getSavedToken() async => _storage.read(key: _authTokenKey);
-
-  // 获取保存的用户名
-  Future<String?> getSavedUsername() async => _storage.read(key: _usernameKey);
-
-  // 获取保存的密码
-  Future<String?> getSavedPassword() async => _storage.read(key: _passwordKey);
 
   Future<void> saveWebDavPassword(String password) async {
     if (password.trim().isEmpty) {
@@ -386,34 +225,6 @@ class PreferencesService {
 
   Future<void> deleteWeReadApiKey() async =>
       _storage.delete(key: _wereadApiKeySecureKey);
-
-  // ========================================
-  // 🎯 大厂标准：服务器选择偏好管理（登录/注册页共享）
-  // ========================================
-
-  /// 保存是否使用自定义服务器的偏好
-  Future<void> saveUseCustomServer(bool useCustom) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_useCustomServerKey, useCustom);
-  }
-
-  /// 获取是否使用自定义服务器的偏好
-  Future<bool> getUseCustomServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_useCustomServerKey) ?? false;
-  }
-
-  /// 保存自定义服务器地址
-  Future<void> saveCustomServerUrl(String url) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_customServerUrlKey, url);
-  }
-
-  /// 获取自定义服务器地址
-  Future<String?> getCustomServerUrl() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_customServerUrlKey);
-  }
 
   // ========================================
   // 🎯 侧边栏置顶标签
@@ -670,47 +481,25 @@ class PreferencesService {
     await prefs.remove('last_backup_time');
   }
 
-  // 清除所有应用设置（保留登录信息）
-  Future<void> clearAllSettings({bool keepLoginInfo = true}) async {
+  // 清除所有应用设置（首次启动标记保留）
+  //
+  // 旧版这里还要「先存登录凭据、清完再写回」；账号体系退役后不必再为
+  // Memos 凭据做保护，但也不能顺手 `deleteAll()` 安全存储——那会连
+  // WebDAV 密码、AI Key 一起抹掉，损坏的是别的功能。
+  Future<void> clearAllSettings() async {
     final prefs = await SharedPreferences.getInstance();
-
-    // 如果需要保留登录信息，先保存它们
-    String? token;
-    String? refreshToken;
-    String? serverUrl;
-    if (keepLoginInfo) {
-      token = await getSavedToken();
-      refreshToken = prefs.getString('refresh_token');
-      serverUrl = await getSavedServer();
-    }
 
     // 获取所有键
     final keys = prefs.getKeys();
 
     // 保留的键列表（不清除这些键）
-    final reservedKeys = [
-      'first_launch',
-      if (keepLoginInfo) ...[
-        'auth_token',
-        'refresh_token',
-        'server_url',
-      ],
-    ];
+    const reservedKeys = ['first_launch'];
 
     // 清除所有不在保留列表中的键
     for (final key in keys) {
       if (!reservedKeys.contains(key)) {
         await prefs.remove(key);
       }
-    }
-
-    // 如果需要保留登录信息，恢复它们
-    if (keepLoginInfo && token != null && serverUrl != null) {
-      await saveLoginInfo(
-        token: token,
-        refreshToken: refreshToken ?? '',
-        serverUrl: serverUrl,
-      );
     }
   }
 }

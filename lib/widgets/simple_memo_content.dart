@@ -9,7 +9,6 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/image_viewer_screen.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
@@ -31,7 +30,6 @@ class SimpleMemoContent extends StatefulWidget {
   const SimpleMemoContent({
     required this.content,
     super.key,
-    this.serverUrl,
     this.onTagTap,
     this.onLinkTap,
     this.selectable = true,
@@ -45,7 +43,6 @@ class SimpleMemoContent extends StatefulWidget {
     this.imagePaths,
   });
   final String content;
-  final String? serverUrl;
   final Function(String)? onTagTap;
   final Function(String)? onLinkTap;
   final bool selectable;
@@ -69,21 +66,17 @@ class SimpleMemoContent extends StatefulWidget {
 class _SimpleMemoContentState extends State<SimpleMemoContent> {
   int _checkboxCounter = 0; // 用于追踪当前是第几个复选框
 
-  // Markdown 转换要跑好几遍全文正则，按「源文本 + 服务端地址」缓存结果，
-  // 避免父级每次 setState（例如图片加载完成、动画帧）都重跑一遍。
+  // Markdown 转换要跑好几遍全文正则，按源文本缓存结果，避免父级每次
+  // setState（例如图片加载完成、动画帧）都重跑一遍。
   String? _convertedSource;
-  String? _convertedServerUrl;
   String _convertedValue = '';
 
   String _convertCached(String source) {
-    if (_convertedSource == source && _convertedServerUrl == widget.serverUrl) {
+    if (_convertedSource == source) {
       return _convertedValue;
     }
-    final converted = MemosMarkdownConverter(
-      serverUrl: widget.serverUrl,
-    ).convert(source);
+    final converted = MemosMarkdownConverter().convert(source);
     _convertedSource = source;
-    _convertedServerUrl = widget.serverUrl;
     _convertedValue = converted;
     return converted;
   }
@@ -595,7 +588,6 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
               const SizedBox(height: 10),
               NoteImageGrid(
                 imagePaths: gridImagePaths,
-                serverUrl: widget.serverUrl,
                 onLongPress: (path) => _saveGridImage(context, path),
               ),
             ],
@@ -607,25 +599,12 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
     );
   }
 
-  /// 九宫格长按：服务端资源要补全 URL 和鉴权头再交给保存流程。
+  /// 九宫格长按保存。
+  ///
+  /// 旧版对 Memos 服务器资源要补全 URL 和鉴权头再保存；账号退役后这类
+  /// 路径只能落到本地副本上（缓存命中时上面已经换成 `file://`），
+  /// 因此统一按本地路径处理。
   void _saveGridImage(BuildContext context, String path) {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    if (MemosResourceService.isServerResourcePath(path)) {
-      final service = appProvider.resourceService;
-      final baseUrl = widget.serverUrl ??
-          appProvider.appConfig.memosApiUrl ??
-          appProvider.appConfig.lastServerUrl ??
-          '';
-      final fullUrl =
-          service != null ? service.buildImageUrl(path) : '$baseUrl$path';
-      final token = appProvider.user?.token;
-      _showImageSaveDialog(
-        context,
-        fullUrl,
-        headers: token != null ? {'Authorization': 'Bearer $token'} : null,
-      );
-      return;
-    }
     _showImageSaveDialog(context, path);
   }
 
@@ -643,9 +622,7 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final decodeWidth = ((size?.width ?? 400) * dpr).clamp(320, 1440).round();
 
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-
-    // 数据维护里缓存过的服务端附件：直接读本地副本，离线也能看
+    // 旧版服务端附件只剩缓存过的本地副本：读到就能看，读不到走占位。
     final cachedAttachment = AttachmentCache.instance.fileFor(imagePath);
     if (cachedAttachment != null) {
       return Padding(
@@ -759,113 +736,9 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
       );
     }
 
-    // 处理Memos服务器资源路径
-    if (MemosResourceService.isServerResourcePath(imagePath)) {
-      String fullUrl;
-      if (appProvider.resourceService != null) {
-        fullUrl = appProvider.resourceService!.buildImageUrl(imagePath);
-      } else {
-        final baseUrl =
-            widget.serverUrl ?? appProvider.appConfig.memosApiUrl ?? '';
-        fullUrl = baseUrl.isNotEmpty ? '$baseUrl$imagePath' : imagePath;
-      }
-
-      final token = appProvider.user?.token;
-      if (kDebugMode) {
-        debugPrint(
-          '🖼️ Memos图片: $imagePath -> $fullUrl, token=${token != null}',
-        );
-      }
-
-      final headers = token != null
-          ? {'Authorization': 'Bearer $token'}
-          : <String, String>{};
-
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: GestureDetector(
-          onTap: () => _openImageViewer(context, imagePath),
-          onLongPress: () {
-            // 长按保存图片
-            _showImageSaveDialog(context, fullUrl, headers: headers);
-          },
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: CachedNetworkImage(
-              imageUrl: fullUrl,
-              cacheManager: ImageCacheManager.authImageCache,
-              httpHeaders: headers,
-              fit: BoxFit.contain,
-              // 解码宽度按屏宽封顶：多图笔记不再按原图像素解码
-              memCacheWidth: decodeWidth,
-              fadeInDuration: const Duration(milliseconds: 180),
-              fadeOutDuration: const Duration(milliseconds: 80),
-              // 磁盘已有缓存时先用 240px 缩略图顶上，原图解码完再淡入
-              placeholder: (context, url) => _RemoteImagePreview(
-                url: fullUrl,
-                isDarkMode: isDarkMode,
-              ),
-              errorWidget: (context, url, error) {
-                if (kDebugMode) {
-                  debugPrint('🖼️ 图片加载错误: $error');
-                }
-                // 离线模式fallback
-                return FutureBuilder<File?>(
-                  future: ImageCacheManager.authImageCache
-                      .getFileFromCache(fullUrl)
-                      .then((info) => info?.file),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData && snapshot.data != null) {
-                      return Image.file(
-                        snapshot.data!,
-                        fit: BoxFit.contain,
-                        cacheWidth: decodeWidth,
-                      );
-                    }
-                    return Container(
-                      height: 200,
-                      padding: const EdgeInsets.all(16),
-                      color: (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.broken_image,
-                            color: Colors.grey[600],
-                            size: 48,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            AppLocalizationsSimple.of(context)
-                                    ?.imageLoadError ??
-                                '图片加载失败',
-                            style: AppTextStyles.bodySmall(
-                              context,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                          if (fullUrl.length < 100)
-                            Text(
-                              fullUrl,
-                              style: AppTextStyles.custom(
-                                context,
-                                10,
-                                color: Colors.grey[500],
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ),
-      );
-    }
+    // 旧版正文里的服务器资源路径：上面的附件缓存查询已覆盖「本机有副本」
+    // 的情况，走到这里说明没有本地文件。账号退役后无法再带令牌取图，
+    // 统一落到下面的本地分支显示失效占位，历史附件搬运交给 MI-03B。
 
     // 处理本地文件（绝对路径）
     if (imagePath.startsWith('file://')) {

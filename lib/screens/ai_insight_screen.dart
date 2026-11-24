@@ -233,7 +233,6 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
         text: source.text,
         truncated: source.truncated,
         imagePaths: source.imagePaths,
-        serverUrl: context.read<AppProvider>().appConfig.memosApiUrl,
       ),
     );
   }

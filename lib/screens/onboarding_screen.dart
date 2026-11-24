@@ -1,14 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
-import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
-import 'package:provider/provider.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -105,11 +101,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     await _preferencesService.setNotFirstLaunch();
   }
 
-  void _navigateToLogin() {
-    unawaited(_markOnboardingComplete());
-    context.go('/login');
-  }
-
   Future<void> _continueToLocalMode() async {
     if (_isLoading) {
       return;
@@ -119,9 +110,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       _isLoading = true;
     });
 
-    unawaited(_markOnboardingComplete());
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    await appProvider.setLocalMode(true);
+    await _markOnboardingComplete();
     if (!mounted) {
       return;
     }
@@ -451,79 +440,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ),
           ),
         ),
-
-        // 仅在最后一页显示次要操作按钮
-        if (isLastPage) ...[
-          SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 12)),
-
-          // 次要操作按钮行
-          Row(
-            children: [
-              Expanded(
-                child: _buildModernSecondaryButton(
-                  icon: Icons.cloud_outlined,
-                  label: AppLocalizationsSimple.of(context)?.connectServer ??
-                      '接入服务器',
-                  onPressed: _navigateToLogin,
-                  isDarkMode: isDarkMode,
-                ),
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
 
   // 现代化次要按钮
-  Widget _buildModernSecondaryButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-    required bool isDarkMode,
-  }) =>
-      SizedBox(
-        height: ResponsiveUtils.responsive<double>(
-          context,
-          mobile: 44,
-          tablet: 48,
-          desktop: 52,
-        ),
-        child: OutlinedButton(
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            foregroundColor:
-                isDarkMode ? Colors.white : AppTheme.textPrimaryColor,
-            side: BorderSide(
-              color: isDarkMode ? Colors.white30 : Colors.black26,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: ResponsiveUtils.responsiveIconSize(context, 16),
-              ),
-              SizedBox(width: ResponsiveUtils.responsiveSpacing(context, 4)),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: ResponsiveUtils.responsiveFontSize(context, 13),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
   // 平板布局
   Widget _buildTabletLayout(bool isDarkMode) => ResponsiveContainer(
         maxWidth: 600,
@@ -687,34 +608,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       ),
                     ),
             ),
-          ),
-
-          SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 16)),
-
-          // 次要按钮
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: TextButton.icon(
-                  onPressed: _navigateToLogin,
-                  icon: const Icon(Icons.cloud_outlined, size: 18),
-                  label: Text(
-                    AppLocalizationsSimple.of(context)?.connectServer ??
-                        '接入服务器',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  style: TextButton.styleFrom(
-                    foregroundColor:
-                        isDarkMode ? Colors.white70 : Colors.black54,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       );

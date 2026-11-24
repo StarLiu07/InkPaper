@@ -104,7 +104,7 @@ class AboutScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizationsSimple.of(context)?.securityCommitment ??
-                        '笔记优先保存在本机。登录、同步、WebDAV 和 AI 相关配置由你主动设置；自部署服务中的数据由对应服务器保存和管理。',
+                        '笔记、标签和附件都保存在这台手机上，卸载或清除数据会一并删除；WebDAV 备份与 AI 相关配置由你主动设置，只有你自己打开的联网功能才会发请求。',
                     style: const TextStyle(
                       fontSize: 15,
                       height: 1.6,
@@ -159,14 +159,12 @@ class AboutScreen extends StatelessWidget {
                     children: [
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)
-                                ?.memosExclusiveVersion ??
-                            'Memos 多版本适配',
+                        '本地优先存储',
                         Icons.verified_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        '自部署 Memos',
+                        'WebDAV 备份',
                         Icons.cloud_queue_outlined,
                       ),
                       _buildFeatureTag(
@@ -204,7 +202,7 @@ class AboutScreen extends StatelessWidget {
                       _buildFeatureTag(
                         context,
                         AppLocalizationsSimple.of(context)?.realtimeSync ??
-                            '实时同步',
+                            '本地优先',
                         Icons.sync_outlined,
                       ),
                       _buildFeatureTag(

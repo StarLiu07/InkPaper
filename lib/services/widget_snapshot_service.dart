@@ -21,12 +21,8 @@ abstract final class WidgetSnapshotService {
 
   static void scheduleUpdate({
     required List<WidgetStatNote> notes,
-    required bool isLocalMode,
-    required bool isLoggedIn,
-    required bool isSyncing,
     int reviewRefreshIntervalMinutes = 60,
     int reviewRangeDays = 0,
-    String? syncMessage,
     Duration delay = const Duration(milliseconds: 350),
   }) {
     _debounceTimer?.cancel();
@@ -35,12 +31,8 @@ abstract final class WidgetSnapshotService {
       unawaited(
         update(
           notes: snapshotNotes,
-          isLocalMode: isLocalMode,
-          isLoggedIn: isLoggedIn,
-          isSyncing: isSyncing,
           reviewRefreshIntervalMinutes: reviewRefreshIntervalMinutes,
           reviewRangeDays: reviewRangeDays,
-          syncMessage: syncMessage,
         ),
       );
     });
@@ -48,23 +40,15 @@ abstract final class WidgetSnapshotService {
 
   static Future<void> update({
     required List<WidgetStatNote> notes,
-    required bool isLocalMode,
-    required bool isLoggedIn,
-    required bool isSyncing,
     int reviewRefreshIntervalMinutes = 60,
     int reviewRangeDays = 0,
-    String? syncMessage,
   }) async {
     try {
       final json = jsonEncode(
         _buildSnapshot(
           notes: notes,
-          isLocalMode: isLocalMode,
-          isLoggedIn: isLoggedIn,
-          isSyncing: isSyncing,
           reviewRefreshIntervalMinutes: reviewRefreshIntervalMinutes,
           reviewRangeDays: reviewRangeDays,
-          syncMessage: syncMessage,
         ),
       );
 
@@ -95,55 +79,35 @@ abstract final class WidgetSnapshotService {
   @visibleForTesting
   static Map<String, Object?> debugBuildSnapshot({
     required List<Note> notes,
-    required bool isLocalMode,
-    required bool isLoggedIn,
-    required bool isSyncing,
     int reviewRefreshIntervalMinutes = 60,
     int reviewRangeDays = 0,
-    String? syncMessage,
     Random? random,
   }) =>
       _buildSnapshot(
         notes: notes.map(WidgetStatNote.fromNote).toList(),
-        isLocalMode: isLocalMode,
-        isLoggedIn: isLoggedIn,
-        isSyncing: isSyncing,
         reviewRefreshIntervalMinutes: reviewRefreshIntervalMinutes,
         reviewRangeDays: reviewRangeDays,
-        syncMessage: syncMessage,
         random: random,
       );
 
   @visibleForTesting
   static Map<String, Object?> debugBuildSnapshotFromRows({
     required List<WidgetStatNote> notes,
-    required bool isLocalMode,
-    required bool isLoggedIn,
-    required bool isSyncing,
     int reviewRefreshIntervalMinutes = 60,
     int reviewRangeDays = 0,
-    String? syncMessage,
     Random? random,
   }) =>
       _buildSnapshot(
         notes: notes,
-        isLocalMode: isLocalMode,
-        isLoggedIn: isLoggedIn,
-        isSyncing: isSyncing,
         reviewRefreshIntervalMinutes: reviewRefreshIntervalMinutes,
         reviewRangeDays: reviewRangeDays,
-        syncMessage: syncMessage,
         random: random,
       );
 
   static Map<String, Object?> _buildSnapshot({
     required List<WidgetStatNote> notes,
-    required bool isLocalMode,
-    required bool isLoggedIn,
-    required bool isSyncing,
     required int reviewRefreshIntervalMinutes,
     required int reviewRangeDays,
-    String? syncMessage,
     Random? random,
   }) {
     final visibleNotes = notes.where(_isWidgetVisibleNote).toList()
@@ -179,8 +143,6 @@ abstract final class WidgetSnapshotService {
       reviewRangeDays: reviewRangeDays,
       random: random,
     );
-    final unsyncedCount = visibleNotes.where((note) => !note.isSynced).length;
-
     // 统计小组件（周/月）要的是「每天各记了几条」。按 displayTime 的字段值
     // 取日期，和首页热力图、时间标签同一口径——不 toLocal。
     final dayCounts = <String, int>{};
@@ -215,15 +177,13 @@ abstract final class WidgetSnapshotService {
         'tags': todayNotes.expand((note) => note.tags).toSet().length,
         'pendingTodos': pendingTodos,
       },
+      // 账号与同步退役后不再有「待同步」概念；这个块保留为固定值，
+      // 老版本原生代码读到的仍是「本地、空闲、无待同步」。
       'sync': <String, Object?>{
-        'mode': isLocalMode
-            ? 'local'
-            : isLoggedIn
-                ? 'memos'
-                : 'local',
-        'status': isSyncing ? 'syncing' : 'idle',
-        'message': syncMessage,
-        'unsyncedCount': unsyncedCount,
+        'mode': 'local',
+        'status': 'idle',
+        'message': null,
+        'unsyncedCount': 0,
       },
       'quickTags': quickTags.take(5).toList(),
       'reviewConfig': <String, Object?>{

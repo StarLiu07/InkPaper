@@ -38,12 +38,4 @@ class NoteActionsService {
   /// 置顶 / 取消置顶。
   static Future<bool> togglePin(AppProvider provider, Note note) =>
       provider.togglePinStatus(note);
-
-  /// 设置笔记可见性（PUBLIC / PRIVATE）。
-  static Future<Note?> setVisibility(
-    AppProvider provider,
-    Note note,
-    String visibility,
-  ) =>
-      provider.setNoteVisibility(note, visibility);
 }

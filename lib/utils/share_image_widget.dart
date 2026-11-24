@@ -5,14 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:inkpaper/config/app_config.dart';
-import 'package:inkpaper/providers/app_provider.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/memos_markdown_converter.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
 
 /// 🎨 分享模板枚举
 enum ShareTemplateStyle {
@@ -524,92 +521,15 @@ class CustomizableMemoContent extends StatelessWidget {
       );
     }
 
-    // 处理Memos服务器资源路径
-    if (MemosResourceService.isServerResourcePath(imagePath)) {
-      // 🔥 直接使用传入的 baseUrl 和 token（不依赖 Provider）
-      final baseUrl = serverUrl ?? '';
-      final fullUrl = baseUrl.isNotEmpty
-          ? MemosResourceService(baseUrl: baseUrl).buildImageUrl(imagePath)
-          : imagePath;
-
-      if (kDebugMode) {
-        debugPrint('📦 ShareImage: Memos 资源图片 $imagePath -> $fullUrl');
-      }
-
-      // 🔥 从外部获取 token（通过 context 查找，但要安全处理）
-      String? token;
-      try {
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
-        token = appProvider.user?.token;
-        if (kDebugMode) {
-          debugPrint('🔑 ShareImage: 获取到 token: ${token != null}');
-        }
-      } on Object catch (e) {
-        if (kDebugMode) {
-          debugPrint('⚠️ ShareImage: 无法获取 AppProvider，可能在 Overlay 中: $e');
-        }
-        // 在 Overlay 中无法访问 Provider，但图片可能已经缓存
-        token = null;
-      }
-
+    // 旧版正文里的服务器资源路径：分享图在独立的 Overlay 里渲染，
+    // 账号退役后也拿不到令牌，只有本机缓存副本可用。
+    final cachedLegacy = AttachmentCache.instance.fileFor(imagePath);
+    if (cachedLegacy != null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: CachedNetworkImage(
-            imageUrl: fullUrl,
-            cacheManager: ImageCacheManager.authImageCache,
-            httpHeaders:
-                token != null ? {'Authorization': 'Bearer $token'} : {},
-            fit: BoxFit.contain,
-            fadeInDuration: const Duration(milliseconds: 200),
-            placeholder: (context, url) {
-              if (kDebugMode) {
-                debugPrint('🖼️ ShareImage: 正在加载图片 $url');
-              }
-              return Container(
-                height: 200,
-                color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
-                child: const Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              );
-            },
-            imageBuilder: (context, imageProvider) {
-              if (kDebugMode) {
-                debugPrint('✅ ShareImage: 图片加载成功 $fullUrl');
-              }
-              return Image(image: imageProvider, fit: BoxFit.contain);
-            },
-            errorWidget: (context, url, error) {
-              if (kDebugMode) {
-                debugPrint('❌ ShareImage: 图片加载失败 $url - 错误: $error');
-              }
-              return Container(
-                height: 200,
-                padding: const EdgeInsets.all(16),
-                color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.broken_image, color: Colors.grey[600], size: 48),
-                    const SizedBox(height: 8),
-                    Text(
-                      '图片加载失败',
-                      style: TextStyle(
-                        fontSize: fontSize - 3,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+          child: Image.file(cachedLegacy, fit: BoxFit.contain),
         ),
       );
     }

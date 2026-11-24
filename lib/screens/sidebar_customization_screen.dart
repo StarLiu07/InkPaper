@@ -25,7 +25,6 @@ class _SidebarCustomizationScreenState
   late List<SidebarMenuItem> _items;
   late Set<String> _visibleIds;
   late bool _showHeatmap;
-  late bool _showProfile; // 是否显示个人中心
   bool _hasChanges = false;
 
   @override
@@ -36,7 +35,6 @@ class _SidebarCustomizationScreenState
 
     // 初始化状态
     _showHeatmap = config.showHeatmap;
-    _showProfile = config.showProfile;
     _visibleIds = Set<String>.from(config.visibleItems);
     _items = config.getOrderedVisibleItems();
 
@@ -50,9 +48,8 @@ class _SidebarCustomizationScreenState
 
   /// 保存配置
   Future<void> _saveConfig() async {
-    // 🎯 验证：个人中心和设置菜单至少显示一个
-    final settingsVisible = _visibleIds.contains('settings');
-    if (!_showProfile && !settingsVisible) {
+    // 设置是回到这个页面（以及备份、AI 等入口）的唯一入口，不能全部隐藏
+    if (!_visibleIds.contains('settings')) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Row(
@@ -61,7 +58,7 @@ class _SidebarCustomizationScreenState
               const SizedBox(width: 12),
               Text(
                 AppLocalizationsSimple.of(context)?.profileOrSettingsRequired ??
-                    '个人中心和设置至少保留一个',
+                    '设置菜单需要保留，否则无法再进入设置页',
               ),
             ],
           ),
@@ -79,7 +76,6 @@ class _SidebarCustomizationScreenState
 
     final newConfig = appProvider.appConfig.sidebarConfig.copyWith(
       showHeatmap: _showHeatmap,
-      showProfile: _showProfile,
       visibleItems: _visibleIds.toList(),
       itemOrder: _items.map((item) => item.id).toList(),
     );
@@ -176,53 +172,6 @@ class _SidebarCustomizationScreenState
                         AppLocalizationsSimple.of(context)?.headerComponents ??
                             '头部组件',
                     children: [
-                      _buildSwitchTile(
-                        icon: Icons.account_circle_outlined,
-                        title: AppLocalizationsSimple.of(context)
-                                ?.showProfileCenter ??
-                            '显示个人中心',
-                        subtitle: AppLocalizationsSimple.of(context)
-                                ?.avatarUsernameLogin ??
-                            '头像、用户名和登录按钮',
-                        value: _showProfile,
-                        onChanged: (value) {
-                          // 🎯 验证：如果关闭个人中心，设置菜单必须显示
-                          if (!value && !_visibleIds.contains('settings')) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.warning,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      AppLocalizationsSimple.of(context)
-                                              ?.profileOrSettingsRequired ??
-                                          '个人中心和设置至少保留一个',
-                                    ),
-                                  ],
-                                ),
-                                duration: const Duration(seconds: 2),
-                                behavior: SnackBarBehavior.floating,
-                                backgroundColor: Colors.orange,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-                          setState(() {
-                            _showProfile = value;
-                            _hasChanges = true;
-                          });
-                        },
-                        isDarkMode: isDarkMode,
-                      ),
-                      const SizedBox(height: 12),
                       _buildSwitchTile(
                         icon: Icons.calendar_today_rounded,
                         title: AppLocalizationsSimple.of(context)
@@ -420,7 +369,6 @@ class _SidebarCustomizationScreenState
     // 更新本地状态
     setState(() {
       _showHeatmap = defaultConfig.showHeatmap;
-      _showProfile = defaultConfig.showProfile;
       _visibleIds = Set<String>.from(defaultConfig.visibleItems);
       _items = defaultConfig.getOrderedVisibleItems();
 
@@ -689,8 +637,8 @@ class _SidebarCustomizationScreenState
               ? Switch(
                   value: isVisible,
                   onChanged: (value) {
-                    // 🎯 验证：如果是设置菜单，关闭时个人中心必须显示
-                    if (item.id == 'settings' && !value && !_showProfile) {
+                    // 设置菜单必须保留：挡掉后就没有别的入口能回到设置页
+                    if (item.id == 'settings' && !value) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Row(
@@ -704,7 +652,7 @@ class _SidebarCustomizationScreenState
                               Text(
                                 AppLocalizationsSimple.of(context)
                                         ?.profileOrSettingsRequired ??
-                                    '个人中心和设置至少保留一个',
+                                    '设置菜单需要保留，否则无法再进入设置页',
                               ),
                             ],
                           ),

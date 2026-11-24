@@ -539,7 +539,7 @@ class AppLocalizationsSimple {
   String get quickFeedback => _t('quickFeedback', fallback: '快速反馈');
   String get uiBeautiful => _t('uiBeautiful', fallback: '界面很漂亮，体验很棒！');
   String get moreTemplates => _t('moreTemplates', fallback: '希望增加更多笔记模板');
-  String get fasterSync => _t('fasterSync', fallback: '同步速度可以更快一些');
+  String get fasterSync => _t('fasterSync', fallback: '备份速度可以更快一些');
   String get moreFormats => _t('moreFormats', fallback: '希望支持更多文件格式');
   String get problemReport => _t('problemReport', fallback: '问题反馈');
   String get feedbackTypeRequired =>
@@ -762,7 +762,7 @@ class AppLocalizationsSimple {
   String get securityCommitment => _t(
         'securityCommitment',
         fallback:
-            '笔记优先保存在本机。登录、同步、WebDAV 和 AI 相关配置由你主动设置；自部署服务中的数据由对应服务器保存和管理。',
+            '笔记、标签和附件都保存在这台手机上，卸载或清除数据会一并删除；WebDAV 备份与 AI 相关配置由你主动设置，只有你自己打开的联网功能才会发请求。',
       );
   String get coreFeaturesTitle => _t('coreFeaturesTitle', fallback: '核心功能');
   String get contactMessage =>
@@ -775,7 +775,7 @@ class AppLocalizationsSimple {
   String get intelligentTagSystem =>
       _t('intelligentTagSystem', fallback: '层级标签');
   String get randomReviewFeature => _t('randomReviewFeature', fallback: '随机回顾');
-  String get realtimeSync => _t('realtimeSync', fallback: '实时同步');
+  String get realtimeSync => _t('realtimeSync', fallback: '本地优先');
   String get localEncryption => _t('localEncryption', fallback: '本地加密');
   String get multiTheme => _t('multiTheme', fallback: '多主题切换');
   String get offlineUse => _t('offlineUse', fallback: '离线使用');
@@ -1681,8 +1681,10 @@ class AppLocalizationsSimple {
       _t('allNotesIsDefaultHome', fallback: '💡 "全部笔记"是默认首页，无法隐藏或移动');
   String get restoreDefaultSettings =>
       _t('restoreDefaultSettings', fallback: '恢复默认设置');
-  String get profileOrSettingsRequired =>
-      _t('profileOrSettingsRequired', fallback: '个人中心和设置至少保留一个');
+  String get profileOrSettingsRequired => _t(
+        'profileOrSettingsRequired',
+        fallback: '设置菜单需要保留，否则无法再进入设置页',
+      );
   String get defaultSettingsRestored =>
       _t('defaultSettingsRestored', fallback: '已恢复默认设置');
   String get sidebarConfigSaved =>

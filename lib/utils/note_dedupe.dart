@@ -62,22 +62,10 @@ Note? findContentDuplicate({
 
 /// 合并重复笔记的结果。
 class DuplicateMergeReport {
-  const DuplicateMergeReport({
-    required this.removed,
-    this.remoteDeleted = 0,
-    this.remoteFailed = 0,
-  });
+  const DuplicateMergeReport({required this.removed});
 
   /// 本地删除的副本条数。
   final int removed;
-
-  /// 服务端同时删除的副本条数。
-  final int remoteDeleted;
-
-  /// 服务端删除失败的条数（失败的下次同步会再冒出来）。
-  final int remoteFailed;
-
-  bool get hasRemoteFailure => remoteFailed > 0;
 }
 
 /// 库内自去重的结果：保留的笔记 + 需要删除的副本 id + 被合并改动过的保留条。

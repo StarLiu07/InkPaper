@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,11 +13,11 @@ import 'package:inkpaper/screens/image_viewer_screen.dart';
 import 'package:inkpaper/services/ai_enhanced_service.dart';
 import 'package:inkpaper/services/draft_service.dart';
 import 'package:inkpaper/services/local_reference_service.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/services/note_edit_history_service.dart';
 import 'package:inkpaper/services/speech_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
+import 'package:inkpaper/utils/legacy_remote_media.dart';
 import 'package:inkpaper/utils/live_photo_utils.dart';
 import 'package:inkpaper/utils/media_paths.dart';
 import 'package:inkpaper/utils/note_image_anchor.dart';
@@ -651,7 +650,6 @@ class _NoteEditorState extends State<NoteEditor>
       }
 
       if (pickedFiles.isNotEmpty) {
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
         final newImages = <_ImageItem>[];
         final newMdCodes = <String>[];
 
@@ -671,13 +669,6 @@ class _NoteEditorState extends State<NoteEditor>
         });
 
         // 移除成功通知，减少干扰用户体验
-
-        // 3. 如果已登录且不是本地模式，启动后台上传
-        if (appProvider.isLoggedIn &&
-            !appProvider.isLocalMode &&
-            appProvider.resourceService != null) {
-          unawaited(_uploadImagesInBackground(pickedFiles, newImages));
-        }
       }
     } on Object catch (e) {
       if (kDebugMode) {
@@ -722,26 +713,6 @@ class _NoteEditorState extends State<NoteEditor>
         _mdCodes.addAll(newMdCodes);
         _imageAnchors.addAll(List<int?>.filled(newItems.length, null));
       });
-
-      final item = newItems.first;
-      if (item.tooLargeToUpload) {
-        // 超过 Memos 的上传上限：硬传必然被拒，不如当场说清楚只存本机。
-        // 但 WebDAV 备份不受这个上限约束（走本地文件流式上传），要一并讲明，
-        // 否则用户会以为这段视频换机就没了。
-        SnackBarUtils.showInfo(
-          context,
-          '视频 ${_formatBytes(item.sizeBytes)}，超过服务器上传上限，只保存在本机；'
-          'WebDAV 备份不受影响',
-        );
-        return;
-      }
-
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      if (appProvider.isLoggedIn &&
-          !appProvider.isLocalMode &&
-          appProvider.resourceService != null) {
-        unawaited(_uploadImagesInBackground(<XFile>[picked], newItems));
-      }
     } on Object catch (e) {
       if (kDebugMode) {
         debugPrint('选择视频失败: $e');
@@ -799,245 +770,6 @@ class _NoteEditorState extends State<NoteEditor>
       return '${(bytes / 1024).round()}KB';
     }
     return '$bytes B';
-  }
-
-  // 后台上传图片到服务器
-  Future<void> _uploadImagesInBackground(
-    List<XFile> pickedFiles,
-    List<_ImageItem> localImages,
-  ) async {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-
-    try {
-      // if (kDebugMode) debugPrint('NoteEditor: 开始后台上传 ${pickedFiles.length} 张图片');
-
-      // 标记图片为上传中状态
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        for (var i = 0; i < localImages.length; i++) {
-          final index = _imageList.indexOf(localImages[i]);
-          if (index != -1) {
-            _imageList[index] =
-                localImages[i].copyWith(uploadStatus: UploadStatus.uploading);
-          }
-        }
-      });
-
-      final imageFiles = <File>[];
-      for (final xfile in pickedFiles) {
-        imageFiles.add(File(xfile.path));
-      }
-
-      final uploadResults =
-          await appProvider.resourceService!.uploadImages(imageFiles);
-      if (!mounted) {
-        return;
-      }
-      debugPrint('NoteEditor: 获得上传结果，共 ${uploadResults.length} 个结果');
-      var successCount = 0;
-
-      for (var i = 0; i < uploadResults.length; i++) {
-        final result = uploadResults[i];
-        final localImage = localImages[i];
-
-        debugPrint('NoteEditor: 处理第$i张图片结果: $result');
-        debugPrint('NoteEditor: 寻找本地图片: ${localImage.path}');
-
-        // 通过路径找到对应的图片索引，而不是通过对象引用
-        var localImageIndex = -1;
-        for (var j = 0; j < _imageList.length; j++) {
-          if (_imageList[j].path == localImage.path) {
-            localImageIndex = j;
-            break;
-          }
-        }
-
-        debugPrint('NoteEditor: 本地图片索引: $localImageIndex');
-
-        if (localImageIndex == -1) {
-          debugPrint('NoteEditor: 在_imageList中未找到对应图片，尝试按文件名匹配');
-          // 如果按完整路径找不到，尝试按文件名匹配
-          final localFileName = path.basename(localImage.path);
-          for (var j = 0; j < _imageList.length; j++) {
-            final fileName = path.basename(_imageList[j].path);
-            if (fileName == localFileName) {
-              localImageIndex = j;
-              debugPrint('NoteEditor: 通过文件名找到匹配图片，索引: $localImageIndex');
-              break;
-            }
-          }
-        }
-
-        if (localImageIndex == -1) {
-          debugPrint('NoteEditor: 完全找不到对应的本地图片，跳过');
-          continue; // 图片已被删除
-        }
-
-        if (result['success'] == true) {
-          final serverPath = result['serverPath']?.toString();
-          if (serverPath == null || serverPath.isEmpty) {
-            debugPrint('NoteEditor: 上传成功但缺少服务器路径，跳过');
-            continue;
-          }
-          final localPath = localImage.path;
-
-          debugPrint('NoteEditor: 准备更新图片路径: $localPath -> $serverPath');
-
-          // 更新图片项为服务器路径
-          if (!mounted) {
-            return;
-          }
-          setState(() {
-            _imageList[localImageIndex] = localImage.copyWith(
-              path: serverPath,
-              uploadStatus: UploadStatus.success,
-            );
-          });
-
-          // 按「路径」找对应的 markdown，不靠整串精确匹配：视频的 alt 可能是
-          // 历史内容里的任意写法，而服务端资源路径又没有扩展名，唯一可靠的
-          // 锚点就是撞上同一个本地路径。替换后的 alt 对视频强制写成「视频」，
-          // 否则重新打开时路径无扩展名、alt 又是「图片」，会被当成图片解码。
-          final mdIndex = _mdCodes.indexWhere(
-            (code) => code.contains('($localPath)'),
-          );
-          if (mdIndex != -1) {
-            final alt =
-                localImage.isVideo ? MediaPaths.videoAlt : localImage.alt;
-            final serverMdPattern = '![$alt]($serverPath)';
-            debugPrint(
-              'NoteEditor: Markdown替换: 索引 $mdIndex -> $serverMdPattern',
-            );
-            if (!mounted) {
-              return;
-            }
-            setState(() {
-              _mdCodes[mdIndex] = serverMdPattern;
-            });
-          }
-
-          // 清除缓存以确保显示最新图片
-          _clearImageCache(serverPath);
-
-          // 注意：不更新文本编辑器内容，保持图片Markdown隐藏
-
-          successCount++;
-          debugPrint('NoteEditor: 图片 $i 上传成功，路径: $serverPath');
-        } else {
-          // 上传失败，保持本地路径，标记失败状态
-          if (!mounted) {
-            return;
-          }
-          setState(() {
-            _imageList[localImageIndex] =
-                localImage.copyWith(uploadStatus: UploadStatus.failed);
-          });
-          debugPrint('NoteEditor: 图片 $i 上传失败: ${result['error']}');
-        }
-      }
-
-      // 删除上传成功提示，提升用户体验
-      // if (successCount > 0) {
-      //   SnackBarUtils.showSuccess(context, '成功上传 $successCount 张图片到服务器');
-      // }
-
-      if (successCount < pickedFiles.length) {
-        if (!mounted) {
-          return;
-        }
-        SnackBarUtils.showError(
-          context,
-          '${pickedFiles.length - successCount} 个媒体上传失败',
-        );
-      }
-    } on Object catch (e, stackTrace) {
-      debugPrint('NoteEditor: 后台上传异常: $e');
-      debugPrint('NoteEditor: 异常堆栈: $stackTrace');
-      // 标记所有图片为上传失败
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        for (var i = 0; i < localImages.length; i++) {
-          final index = _imageList.indexOf(localImages[i]);
-          if (index != -1) {
-            _imageList[index] =
-                localImages[i].copyWith(uploadStatus: UploadStatus.failed);
-          }
-        }
-      });
-    }
-  }
-
-  // 清除图片缓存
-  void _clearImageCache(String imagePath) {
-    try {
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      if (appProvider.resourceService != null &&
-          MemosResourceService.isServerResourcePath(imagePath)) {
-        final fullUrl = appProvider.resourceService!.buildImageUrl(imagePath);
-        // 清除CachedNetworkImage的缓存
-        CachedNetworkImage.evictFromCache(fullUrl);
-        debugPrint('NoteEditor: 已清除图片缓存 - $fullUrl');
-      }
-    } on Object catch (e) {
-      debugPrint('NoteEditor: 清除缓存失败: $e');
-    }
-  }
-
-  // 构建上传状态指示器
-  Widget _buildUploadStatusIcon(UploadStatus status) {
-    switch (status) {
-      case UploadStatus.uploading:
-        return Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: Colors.blue.withValues(alpha: 0.8),
-            shape: BoxShape.circle,
-          ),
-          child: const SizedBox(
-            width: 12,
-            height: 12,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-            ),
-          ),
-        );
-      case UploadStatus.success:
-        return Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: Colors.green.withValues(alpha: 0.8),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.cloud_done,
-            color: Colors.white,
-            size: 12,
-          ),
-        );
-      case UploadStatus.failed:
-        return Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: Colors.red.withValues(alpha: 0.8),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.cloud_off,
-            color: Colors.white,
-            size: 12,
-          ),
-        );
-      case UploadStatus.none:
-        return const SizedBox.shrink(); // 不显示任何图标
-    }
   }
 
   // 保存图片到本地的辅助方法
@@ -2732,8 +2464,7 @@ class _NoteEditorState extends State<NoteEditor>
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[700];
     final item = _imageList.first;
-    final sizeLabel = _formatBytes(item.sizeBytes);
-    final label = item.tooLargeToUpload ? '$sizeLabel · 仅本机' : sizeLabel;
+    final label = _formatBytes(item.sizeBytes);
 
     return Container(
       key: const ValueKey('note-editor-video-section'),
@@ -3064,11 +2795,6 @@ class _NoteEditorState extends State<NoteEditor>
             fit: StackFit.expand,
             children: [
               _buildImageWidget(image.path),
-              Positioned(
-                top: 4,
-                left: 4,
-                child: _buildUploadStatusIcon(image.uploadStatus),
-              ),
               if (showDelete)
                 Positioned(
                   top: 4,
@@ -3324,46 +3050,12 @@ class _NoteEditorState extends State<NoteEditor>
       );
     }
 
-    if (MemosResourceService.isServerResourcePath(uriString)) {
-      // Memos服务器资源路径，需要认证
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      if (appProvider.resourceService != null) {
-        final fullUrl = appProvider.resourceService!.buildImageUrl(uriString);
-        final token = appProvider.user?.token;
-
-        return CachedNetworkImage(
-          imageUrl: fullUrl,
-          fit: BoxFit.cover,
-          // 编辑器里只显示 90~110px 的小格子，按缩略尺寸解码即可
-          memCacheWidth: _imageDecodeWidth,
-          httpHeaders: token != null ? {'Authorization': 'Bearer $token'} : {},
-          placeholder: (context, url) => Container(
-            color: Colors.grey[200],
-            child: const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-          errorWidget: (context, url, error) {
-            // 只在真出错时打一条，正常的 build 路径不能有 log：拖动排序时每帧
-            // 都会重建这九个格子，debugPrint 的字符串拼接 + logcat 写入足够把
-            // 60fps 拖到掉帧。
-            debugPrint('NoteEditor: CachedNetworkImage 加载失败 - $url');
-            return Container(
-              color: Colors.grey[200],
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.broken_image, color: Colors.grey),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.loadFailed ?? '加载失败',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 10),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      }
+    if (isLegacyRemoteMediaPath(uriString)) {
+      // 旧版服务器资源路径：账号已退役，没有再联网解析的入口。
+      return Container(
+        color: Colors.grey[200],
+        child: const Icon(Icons.broken_image, color: Colors.grey),
+      );
     }
 
     // 其他情况使用常规Image
@@ -3390,38 +3082,8 @@ class _NoteEditorState extends State<NoteEditor>
       if (uriString.startsWith('http://') || uriString.startsWith('https://')) {
         // 网络图片
         return NetworkImage(uriString);
-      } else if (MemosResourceService.isServerResourcePath(uriString)) {
-        // Memos服务器资源路径，构建完整URL并添加认证头
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
-        if (appProvider.resourceService != null) {
-          final fullUrl = appProvider.resourceService!.buildImageUrl(uriString);
-          final token = appProvider.user?.token;
-          if (token != null) {
-            return CachedNetworkImageProvider(
-              fullUrl,
-              headers: {'Authorization': 'Bearer $token'},
-            );
-          } else {
-            return CachedNetworkImageProvider(fullUrl);
-          }
-        } else {
-          // 如果没有资源服务，尝试使用基础URL
-          final baseUrl = appProvider.user?.serverUrl ??
-              appProvider.appConfig.memosApiUrl ??
-              '';
-          if (baseUrl.isNotEmpty) {
-            final token = appProvider.user?.token;
-            final fullUrl = '$baseUrl$uriString';
-            if (token != null) {
-              return CachedNetworkImageProvider(
-                fullUrl,
-                headers: {'Authorization': 'Bearer $token'},
-              );
-            } else {
-              return CachedNetworkImageProvider(fullUrl);
-            }
-          }
-        }
+      } else if (isLegacyRemoteMediaPath(uriString)) {
+        // 旧版服务器资源路径已无在线来源，交回调用方的 errorBuilder 兜底。
         return const AssetImage('assets/images/logo.png');
       } else if (uriString.startsWith('resource:')) {
         // 资源图片
@@ -3516,13 +3178,6 @@ class _NoteEditorState extends State<NoteEditor>
           context,
           AppLocalizationsSimple.of(context)?.referenceCreated ?? '引用关系已创建',
         );
-
-        // 如果是在线模式，尝试后台同步到服务器
-        if (appProvider.isLoggedIn && !appProvider.isLocalMode) {
-          unawaited(
-            _syncReferenceToServer(widget.currentNoteId!, relatedMemoId),
-          );
-        }
       } else {
         SnackBarUtils.showError(
           context,
@@ -3538,24 +3193,6 @@ class _NoteEditorState extends State<NoteEditor>
         context,
         '${AppLocalizationsSimple.of(context)?.referenceFailed ?? '引用失败'}：$e',
       );
-    }
-  }
-
-  // 同步引用关系到服务器（后台执行，不阻塞UI）
-  Future<void> _syncReferenceToServer(
-    String fromNoteId,
-    String toNoteId,
-  ) async {
-    try {
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      if (!appProvider.isLoggedIn || appProvider.memosApiService == null) {
-        return;
-      }
-
-      // 调用AppProvider的引用关系处理方法
-      // 这会在保存笔记时自动处理引用关系同步
-    } on Object {
-      // 不显示错误信息，因为本地引用关系已经创建成功
     }
   }
 
@@ -4369,47 +4006,33 @@ Offset? gridSwapSteps({
   return Offset(colDelta.toDouble(), rowDelta.toDouble());
 }
 
-// 上传状态枚举
-enum UploadStatus {
-  none, // 无状态（本地图片）
-  uploading, // 上传中
-  success, // 上传成功
-  failed, // 上传失败
-}
-
 // 媒体项：图片或视频。一条笔记只允许其中一种（见 [_pickVideo]）。
 class _ImageItem {
   _ImageItem({
     required this.path,
     required this.alt,
-    this.uploadStatus = UploadStatus.none,
     this.isVideo = false,
     this.sizeBytes = 0,
   });
   final String path;
   final String alt;
-  final UploadStatus uploadStatus;
 
-  /// 视频与图片走同一套插入 / 上传 / 锚点机制，只在渲染和上传分流上不同。
+  /// 视频与图片走同一套插入 / 锚点机制，只在渲染上分流。
   final bool isVideo;
 
-  /// 视频体积。超过 [MediaPaths.maxUploadBytes] 时只留本地，不上传服务器。
+  /// 视频体积（用于卡片上的体积标签）。
   final int sizeBytes;
-
-  bool get tooLargeToUpload => isVideo && sizeBytes > MediaPaths.maxUploadBytes;
 
   // 复制方法，用于更新状态
   _ImageItem copyWith({
     String? path,
     String? alt,
-    UploadStatus? uploadStatus,
     bool? isVideo,
     int? sizeBytes,
   }) =>
       _ImageItem(
         path: path ?? this.path,
         alt: alt ?? this.alt,
-        uploadStatus: uploadStatus ?? this.uploadStatus,
         isVideo: isVideo ?? this.isVideo,
         sizeBytes: sizeBytes ?? this.sizeBytes,
       );

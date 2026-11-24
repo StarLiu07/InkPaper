@@ -139,8 +139,6 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
     final l10n = AppLocalizationsSimple.of(context);
-    final serverUrl =
-        Provider.of<AppProvider>(context, listen: false).appConfig.memosApiUrl;
 
     showModalBottomSheet<void>(
       context: context,
@@ -182,7 +180,6 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                     accentColor: isDarkMode
                         ? AppTheme.primaryLightColor
                         : AppTheme.primaryColor,
-                    serverUrl: serverUrl,
                   ),
                 ),
               ),
@@ -369,7 +366,6 @@ class NoteHistorySnapshotView extends StatelessWidget {
     required this.content,
     required this.textColor,
     required this.accentColor,
-    required this.serverUrl,
     this.selectable = true,
     super.key,
   });
@@ -377,7 +373,6 @@ class NoteHistorySnapshotView extends StatelessWidget {
   final String content;
   final Color textColor;
   final Color accentColor;
-  final String? serverUrl;
 
   /// 快照正文保留长按选择/复制（这里没有「点进编辑态」的冲突）。
   final bool selectable;
@@ -404,7 +399,7 @@ class NoteHistorySnapshotView extends StatelessWidget {
           NoteVideoCard(videoPath: videoPaths.first),
         ] else if (imagePaths.isNotEmpty) ...[
           const SizedBox(height: 16),
-          NoteImageGrid(imagePaths: imagePaths, serverUrl: serverUrl),
+          NoteImageGrid(imagePaths: imagePaths),
         ],
       ],
     );

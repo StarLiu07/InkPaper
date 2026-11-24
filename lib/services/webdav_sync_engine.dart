@@ -268,9 +268,10 @@ class WebDavSyncEngine {
 
   /// Memos 服务器地址与 token，用于把服务端附件取回来一起备份。
   ///
-  /// 不能只在构造时快照：登录发生在 WebDAV 引擎初始化之后是常态
-  /// （启动顺序是 appConfig → loadWebDavConfig → loadUser），快照到空值
-  /// 就会一直「未缓存 N」，直到重启 App 才可能恢复。备份/恢复前刷新一次。
+  /// MI-01 起账号体系退役，这两个值恒为 null：`_memosResourceUrl` 一律返回
+  /// null，只有服务器一份的旧附件在备份里按「未缓存」跳过，本地已有的附件
+  /// （`AttachmentCache` / 离线副本）照旧备份，行为与无账号时完全一致。
+  /// 真正的历史附件搬迁由 MI-03B 的导入链路负责，届时一并删掉这条死路径。
   String? _memosBaseUrl;
   String? _memosToken;
 

@@ -488,22 +488,10 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         return;
       }
 
-      // 重置应用配置（但保留登录信息）
+      // 重置应用配置。账号体系退役后配置里不再有登录信息要保留，
+      // 直接回到默认值（主题、字体、AI 等偏好都会一起复位）。
       final appProvider = Provider.of<AppProvider>(context, listen: false);
-      final currentConfig = appProvider.appConfig;
-
-      // 保留这些信息
-      final memosApiUrl = currentConfig.memosApiUrl;
-      final lastToken = currentConfig.lastToken;
-      final rememberLogin = currentConfig.rememberLogin;
-
-      // 创建默认配置但保留登录信息
-      final newConfig = AppConfig().copyWith(
-        memosApiUrl: memosApiUrl,
-        lastToken: lastToken,
-        rememberLogin: rememberLogin,
-        isLocalMode: currentConfig.isLocalMode,
-      );
+      final newConfig = AppConfig();
 
       // 更新配置
       await _preferencesService.saveAppConfig(newConfig);

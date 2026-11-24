@@ -192,7 +192,10 @@ class SidebarConfig {
   }
 
   final bool showHeatmap; // 是否显示活动记录
-  final bool showProfile; // 是否显示个人中心
+
+  /// 历史字段：侧边栏个人中心卡片已随账号体系退役删除（MI-01）。
+  /// 保留读写只为让老用户的侧边栏配置原样往返，不再有消费方。
+  final bool showProfile;
   final List<String> visibleItems; // 可见的菜单项ID列表
   final List<String> itemOrder; // 菜单项排序（ID列表）
 

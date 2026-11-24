@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
@@ -23,11 +22,11 @@ import 'package:share_plus/share_plus.dart';
 ///
 /// 负责笔记操作的**界面**部分：底部弹窗、对话框、页面跳转、SnackBar 反馈：
 /// - 编辑、删除、置顶
-/// - 分享（文本/图片/链接）
+/// - 分享（文本/图片）
 /// - 提醒设置
 /// - 引用查看
 ///
-/// 数据层操作（更新/删除/置顶/可见性）在 `services/note_actions_service.dart`，
+/// 数据层操作（更新/删除/置顶）在 `services/note_actions_service.dart`，
 /// 这里不再直接调用 `AppProvider` 的写接口，避免 UI 层与数据层耦合。
 class NoteActionsUi {
   /// 编辑笔记
@@ -344,178 +343,6 @@ class NoteActionsUi {
         ),
       ),
     );
-  }
-
-  /// 复制分享链接（需要先设为公开）
-  static Future<void> copyShareLink({
-    required BuildContext context,
-    required Note note,
-    required VoidCallback onUpdated,
-  }) async {
-    if (note.isPublic) {
-      // 已经是公开状态，直接复制链接
-      _copyShareLinkDirectly(context, note);
-    } else {
-      // 显示权限确认对话框
-      _showPublicPermissionDialog(context, note, onUpdated);
-    }
-  }
-
-  /// 直接复制分享链接
-  static void _copyShareLinkDirectly(BuildContext context, Note note) {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    final serverUrl = appProvider.appConfig.memosApiUrl;
-    final shareUrl = '$serverUrl/m/${note.id}';
-
-    Clipboard.setData(ClipboardData(text: shareUrl));
-    SnackBarUtils.showSuccess(
-      context,
-      AppLocalizationsSimple.of(context)?.linkCopied ?? '链接已复制到剪贴板',
-    );
-  }
-
-  /// 显示公开权限确认对话框
-  static void _showPublicPermissionDialog(
-    BuildContext context,
-    Note note,
-    VoidCallback onUpdated,
-  ) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.orange.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.public_rounded, color: Colors.orange),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                AppLocalizationsSimple.of(context)
-                        ?.sharePermissionConfirmation ??
-                    '分享权限确认',
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          AppLocalizationsSimple.of(context)?.sharePermissionMessage ??
-              '要分享此笔记，需要将其设置为公开状态。\n任何拥有链接的人都可以查看该笔记的内容。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(AppLocalizationsSimple.of(context)?.cancel ?? '取消'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              await _proceedWithSharing(context, note, onUpdated);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-            ),
-            child: Text(
-              AppLocalizationsSimple.of(context)?.confirmAndShare ?? '确定并分享',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 执行分享操作（将笔记设为公开并复制链接）
-  static Future<void> _proceedWithSharing(
-    BuildContext context,
-    Note note,
-    VoidCallback onUpdated,
-  ) async {
-    try {
-      // 显示加载对话框
-      unawaited(
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            content: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(width: 16),
-                Text(
-                  AppLocalizationsSimple.of(context)?.generatingShareLink ??
-                      '正在生成分享链接...',
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      final serverUrl =
-          appProvider.appConfig.memosApiUrl ?? appProvider.user?.serverUrl;
-
-      if (serverUrl == null || serverUrl.isEmpty) {
-        if (context.mounted) {
-          Navigator.of(context).pop();
-        }
-        if (context.mounted) {
-          SnackBarUtils.showError(
-            context,
-            AppLocalizationsSimple.of(context)?.serverConfigMissing ??
-                '未登录或服务器配置错误',
-          );
-        }
-        return;
-      }
-
-      final updatedNote =
-          await NoteActionsService.setVisibility(appProvider, note, 'PUBLIC');
-
-      if (context.mounted) {
-        Navigator.of(context).pop();
-      }
-
-      if (updatedNote != null) {
-        onUpdated();
-        final shareUrl = '$serverUrl/m/${updatedNote.id}';
-        unawaited(Clipboard.setData(ClipboardData(text: shareUrl)));
-
-        if (context.mounted) {
-          SnackBarUtils.showSuccess(
-            context,
-            AppLocalizationsSimple.of(context)?.linkCopied ?? '链接已复制到剪贴板',
-          );
-        }
-      } else {
-        if (context.mounted) {
-          SnackBarUtils.showError(
-            context,
-            AppLocalizationsSimple.of(context)?.generateShareLinkFailed ??
-                '生成分享链接失败',
-          );
-        }
-      }
-    } on Object catch (e) {
-      if (context.mounted) {
-        Navigator.of(context).pop();
-      }
-      if (context.mounted) {
-        SnackBarUtils.showError(
-          context,
-          '${AppLocalizationsSimple.of(context)?.operationFailed ?? '操作失败'}: $e',
-        );
-      }
-    }
   }
 
   /// 查找并展示与当前笔记相关的笔记。

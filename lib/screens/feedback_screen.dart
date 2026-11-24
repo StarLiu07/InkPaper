@@ -54,7 +54,7 @@ class _FeedbackScreenState extends State<FeedbackScreen>
         'color': Colors.blue,
       },
       {
-        'text': l10n?.fasterSync ?? '同步速度可以更快一些',
+        'text': l10n?.fasterSync ?? '备份速度可以更快一些',
         'icon': Icons.speed_rounded,
         'color': Colors.orange,
       },

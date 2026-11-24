@@ -3,10 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:inkpaper/providers/app_provider.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
-import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
 /// 全屏视频播放页。
@@ -85,7 +82,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    // 首帧之后再建 controller：要读 Provider 拿服务端地址和 token
+    // 首帧之后再建 controller：初始化要读文件、探测首帧，别和转场抢时间线
     WidgetsBinding.instance.addPostFrameCallback((_) => _initController());
   }
 
@@ -137,22 +134,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       return VideoPlayerController.networkUrl(Uri.parse(path));
     }
 
-    if (MemosResourceService.isServerResourcePath(path)) {
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      final service = appProvider.resourceService;
-      final baseUrl = appProvider.appConfig.lastServerUrl ??
-          appProvider.user?.serverUrl ??
-          appProvider.appConfig.memosApiUrl ??
-          '';
-      final url = service?.buildImageUrl(path) ?? '$baseUrl$path';
-      final token = appProvider.user?.token;
-      return VideoPlayerController.networkUrl(
-        Uri.parse(url),
-        httpHeaders: token == null
-            ? const <String, String>{}
-            : <String, String>{'Authorization': 'Bearer $token'},
-      );
-    }
+    // 旧版正文里的服务器资源路径：账号退役后无法再带令牌取流，
+    // 只有本机缓存的副本可播（下面统一按本地文件处理）。
 
     // 本地：先看附件缓存有没有离线副本，再退回原路径
     final plain =

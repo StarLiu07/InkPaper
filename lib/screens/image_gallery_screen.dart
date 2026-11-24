@@ -7,16 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
-import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/database_service.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
-import 'package:provider/provider.dart';
 
 /// 「有图片」画册：宫格浏览所有带图笔记（参考 flomo 画廊视图）。
 ///
@@ -227,8 +224,6 @@ class _GalleryTile extends StatelessWidget {
       );
     }
 
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-
     if (path.startsWith('http://') || path.startsWith('https://')) {
       return CachedNetworkImage(
         imageUrl: path,
@@ -241,28 +236,8 @@ class _GalleryTile extends StatelessWidget {
       );
     }
 
-    if (MemosResourceService.isServerResourcePath(path)) {
-      final service = appProvider.resourceService;
-      final baseUrl = appProvider.appConfig.memosApiUrl ??
-          appProvider.appConfig.lastServerUrl ??
-          '';
-      final fullUrl = service != null
-          ? service.buildImageUrl(path)
-          : (baseUrl.isEmpty ? path : '$baseUrl$path');
-      final token = appProvider.user?.token;
-
-      return CachedNetworkImage(
-        imageUrl: fullUrl,
-        cacheManager: ImageCacheManager.authImageCache,
-        httpHeaders: token != null ? {'Authorization': 'Bearer $token'} : null,
-        fit: BoxFit.cover,
-        memCacheWidth: decodeWidth,
-        fadeInDuration: const Duration(milliseconds: 150),
-        placeholder: (context, url) => placeholder(),
-        errorWidget: (context, url, error) => broken(),
-      );
-    }
-
+    // 旧版正文里的服务器资源路径：上面已经查过附件缓存，走到这里说明
+    // 本机没有副本。账号退役后无法再联网取图，只能显示占位。
     return broken();
   }
 }

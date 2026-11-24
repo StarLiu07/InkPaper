@@ -734,8 +734,8 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
             const SizedBox(height: 6),
             Text(
               '这 ${result.resourcesUnavailable} 张附件本机从来没有缓存过，也没有可取回'
-              '的服务器来源，本次只备份了笔记正文里的引用。登录服务器或联网后'
-              '重新备份即可补上。',
+              '的来源，本次只备份了笔记正文里的引用。需要这些文件时，请从原来的'
+              '服务器另行导出。',
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.35,

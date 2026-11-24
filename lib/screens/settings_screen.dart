@@ -12,9 +12,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _isZh(BuildContext context) =>
-      Localizations.localeOf(context).languageCode == 'zh';
-
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
@@ -85,20 +82,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     height: 1.3,
                   ),
                 ),
-              ),
-
-              // 账户与连接
-              _buildSectionHeader(
-                context,
-                l10n?.settingsAccountAndConnection ?? '账户与连接',
-                isDarkMode,
-                textColor,
-              ),
-              _buildSettingsItem(
-                context,
-                icon: Icons.account_circle,
-                title: _isZh(context) ? '账号与同步' : 'Account & Sync',
-                onTap: () => context.push('/account-info'),
               ),
 
               // 通用设置

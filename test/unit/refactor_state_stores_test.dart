@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:inkpaper/core/state/auth_store.dart';
 import 'package:inkpaper/core/state/notes_store.dart';
 import 'package:inkpaper/core/state/notion_store.dart';
 import 'package:inkpaper/core/state/reminder_store.dart';
@@ -8,17 +7,6 @@ import 'package:inkpaper/models/sort_order.dart';
 
 void main() {
   group('STATE-CORE-005 各域 Store 初始状态', () {
-    test('ST-01 AuthStore：未登录时 isLoggedIn 为 false，clear 幂等', () {
-      final store = AuthStore();
-
-      expect(store.user, isNull);
-      expect(store.apiService, isNull);
-      expect(store.isLoggedIn, isFalse);
-
-      store.clear();
-      expect(store.isLoggedIn, isFalse);
-    });
-
     test('ST-02 NotesStore：集合/加载/分页/删除队列均为空默认值', () {
       final store = NotesStore();
 

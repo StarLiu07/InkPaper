@@ -8,8 +8,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
-import 'package:inkpaper/providers/app_provider.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
@@ -18,7 +16,6 @@ import 'package:inkpaper/utils/live_photo_utils.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
 import 'package:inkpaper/widgets/note_thumbnail.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
-import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
 /// 查看器悬浮件的统一玻璃层：照片背景不可控，一律走深色口径。
@@ -267,21 +264,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
         );
       }
 
-      if (_isServerResourcePath(uriString)) {
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
-        final token = appProvider.user?.token;
-        final fullUrl = _buildFullResourceUrl(appProvider, uriString);
-        if (fullUrl == null) {
-          return const AssetImage('assets/images/logo.png');
-        }
-
-        return CachedNetworkImageProvider(
-          fullUrl,
-          headers: token != null ? {'Authorization': 'Bearer $token'} : null,
-          cacheManager: ImageCacheManager.authImageCache,
-          maxWidth: maxWidth,
-        );
-      }
+      // 旧版服务器资源路径没有本地副本：无法再带令牌取图，落到末尾占位。
 
       if (uriString.startsWith('file://')) {
         final fileImage = FileImage(
@@ -309,21 +292,6 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
     }
   }
 
-  static bool _isServerResourcePath(String path) =>
-      MemosResourceService.isServerResourcePath(path);
-
-  static String? _buildFullResourceUrl(AppProvider appProvider, String path) {
-    if (appProvider.resourceService != null) {
-      return appProvider.resourceService!.buildImageUrl(path);
-    }
-
-    final baseUrl = appProvider.appConfig.lastServerUrl ??
-        appProvider.user?.serverUrl ??
-        appProvider.appConfig.memosApiUrl ??
-        '';
-    return baseUrl.isEmpty ? null : '$baseUrl$path';
-  }
-
   String _getFullImageUrl(BuildContext context) {
     // 保存图片时优先用本地缓存，离线也能保存
     final cachedAttachment =
@@ -337,23 +305,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
       return _currentImagePath;
     }
 
-    if (_isServerResourcePath(_currentImagePath)) {
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      return _buildFullResourceUrl(appProvider, _currentImagePath) ??
-          _currentImagePath;
-    }
-
     return _currentImagePath;
-  }
-
-  Map<String, String>? _getHeaders(BuildContext context) {
-    if (!_isServerResourcePath(_currentImagePath)) {
-      return null;
-    }
-
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    final token = appProvider.user?.token;
-    return token != null ? {'Authorization': 'Bearer $token'} : null;
   }
 
   @override
@@ -531,18 +483,13 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
   }
 
   Future<void> _handleShare() async {
-    await ImageUtils.shareImage(
-      context,
-      _getFullImageUrl(context),
-      headers: _getHeaders(context),
-    );
+    await ImageUtils.shareImage(context, _getFullImageUrl(context));
   }
 
   Future<void> _handleSave() async {
     await ImageUtils.saveImageToGallery(
       context,
       _getFullImageUrl(context),
-      headers: _getHeaders(context),
     );
   }
 

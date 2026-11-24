@@ -417,7 +417,7 @@ class Translations {
       'zh': '希望增加更多笔记模板',
       'en': 'Hope to add more note templates',
     },
-    'fasterSync': {'zh': '同步速度可以更快一些', 'en': 'Sync speed can be faster'},
+    'fasterSync': {'zh': '备份速度可以更快一些', 'en': 'Backup speed can be faster'},
     'moreFormats': {
       'zh': '希望支持更多文件格式',
       'en': 'Hope to support more file formats',
@@ -654,9 +654,10 @@ class Translations {
           'InkPaper ships for Android only. It includes rich-text-style editing, Markdown rendering, images, tags, search, reminders, random review, WebDAV backup, import/export, and optional AI features.',
     },
     'securityCommitment': {
-      'zh': '笔记优先保存在本机。登录、同步、WebDAV 和 AI 相关配置由你主动设置；自部署服务中的数据由对应服务器保存和管理。',
+      'zh':
+          '笔记、标签和附件都保存在这台手机上，卸载或清除数据会一并删除；WebDAV 备份与 AI 相关配置由你主动设置，只有你自己打开的联网功能才会发请求。',
       'en':
-          'Notes are stored locally first. Login, sync, WebDAV, and AI settings are configured by you; data on self-hosted services is stored and managed by those servers.',
+          'Notes, tags, and attachments are stored on this phone only and are deleted when the app is uninstalled or its data cleared. WebDAV backup and AI settings are configured by you, and only the network features you enable make requests.',
     },
     'coreFeaturesTitle': {'zh': '核心功能', 'en': 'Core Features'},
     'contactUs': {'zh': '联系我们', 'en': 'Contact Us'},
@@ -677,7 +678,7 @@ class Translations {
     'fullTextSearch': {'zh': '全文搜索', 'en': 'Full-Text Search'},
     'randomReviewFeature': {'zh': '随机回顾', 'en': 'Random Review'},
     'dataStatistics': {'zh': '数据统计', 'en': 'Data Statistics'},
-    'realtimeSync': {'zh': '实时同步', 'en': 'Real-time Sync'},
+    'realtimeSync': {'zh': '本地优先', 'en': 'Local-first'},
     'localEncryption': {'zh': '本地加密', 'en': 'Local Encryption'},
     'multiTheme': {'zh': '多主题切换', 'en': 'Multi-Theme'},
     'offlineUse': {'zh': '离线使用', 'en': 'Offline Use'},
@@ -1665,8 +1666,9 @@ class Translations {
       'en': 'Restore Default Settings',
     },
     'profileOrSettingsRequired': {
-      'zh': '个人中心和设置至少保留一个',
-      'en': 'Keep at least Profile or Settings visible',
+      'zh': '设置菜单需要保留，否则无法再进入设置页',
+      'en':
+          'Keep the Settings menu visible, or you cannot reach settings again.',
     },
     'defaultSettingsRestored': {
       'zh': '已恢复默认设置',

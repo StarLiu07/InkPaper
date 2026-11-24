@@ -416,9 +416,6 @@ void main() {
             updatedAt: now,
           ),
         ],
-        isLocalMode: true,
-        isLoggedIn: false,
-        isSyncing: false,
       );
 
       final reviewNotes = snapshot['reviewNotes']! as List;
@@ -438,9 +435,6 @@ void main() {
             rowStatus: 'ROW_STATUS_UNSPECIFIED',
           ),
         ],
-        isLocalMode: true,
-        isLoggedIn: false,
-        isSyncing: false,
       );
 
       final reviewNotes = snapshot['reviewNotes']! as List;
@@ -459,9 +453,6 @@ void main() {
             rowStatus: 'ARCHIVED',
           ),
         ],
-        isLocalMode: true,
-        isLoggedIn: false,
-        isSyncing: false,
       );
 
       final reviewNotes = snapshot['reviewNotes']! as List;

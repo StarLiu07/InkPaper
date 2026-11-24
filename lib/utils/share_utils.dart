@@ -1918,19 +1918,10 @@ class ShareUtils {
         if (response.statusCode == 200) {
           return await decodeImageFromList(response.bodyBytes);
         }
-      } else if (MemosResourceService.isServerResourcePath(imagePath) &&
-          baseUrl != null) {
-        // Memos服务器资源路径
-        final fullUrl =
-            MemosResourceService(baseUrl: baseUrl).buildImageUrl(imagePath);
-        final headers = <String, String>{};
-        if (token != null) {
-          headers['Authorization'] = 'Bearer $token';
-        }
-        final response = await http.get(Uri.parse(fullUrl), headers: headers);
-        if (response.statusCode == 200) {
-          return await decodeImageFromList(response.bodyBytes);
-        }
+      } else if (MemosResourceService.isServerResourcePath(imagePath)) {
+        // 旧版服务器资源路径：账号退役后没有可用的服务器地址与令牌，
+        // 只有上面查过的本地缓存副本能参与合成。
+        return null;
       }
       // 其他情况暂时不处理，返回null
       return null;

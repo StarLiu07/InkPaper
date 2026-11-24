@@ -67,8 +67,8 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
 
     try {
       final provider = Provider.of<AppProvider>(context, listen: false);
-      final baseUrl =
-          provider.user?.serverUrl ?? provider.appConfig.memosApiUrl;
+      // 分享卡片不再有账号/服务器身份：卡片按通用 Markdown 渲染图片，
+      // 历史服务器资源只走本机缓存副本。
 
       // 🔥 修复：从resourceList中提取图片并添加到content（和详情页一样）
       var contentWithImages = widget.content;
@@ -137,8 +137,6 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
         context: context,
         content: contentWithImages, // ← 使用包含图片的content
         timestamp: widget.timestamp,
-        username: provider.user?.nickname ?? provider.user?.username,
-        baseUrl: baseUrl,
         template: _currentTemplate, // 🎨 传递模板参数
         fontSize: _fontSize, // 🎨 传递字体大小
       );

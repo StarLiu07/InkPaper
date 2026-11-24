@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/about_screen.dart';
-import 'package:inkpaper/screens/account_info_screen.dart';
 import 'package:inkpaper/screens/ai_insight_screen.dart';
 import 'package:inkpaper/screens/ai_settings_screen.dart';
 import 'package:inkpaper/screens/data_cleanup_screen.dart';
@@ -18,7 +17,6 @@ import 'package:inkpaper/screens/image_gallery_screen.dart';
 import 'package:inkpaper/screens/import_export_main_screen.dart';
 import 'package:inkpaper/screens/laboratory_screen.dart';
 import 'package:inkpaper/screens/local_backup_restore_screen.dart';
-import 'package:inkpaper/screens/login_screen.dart';
 import 'package:inkpaper/screens/note_chat_screen.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
 import 'package:inkpaper/screens/note_edit_history_screen.dart';
@@ -32,7 +30,6 @@ import 'package:inkpaper/screens/preferences_screen.dart';
 import 'package:inkpaper/screens/random_review_screen.dart';
 import 'package:inkpaper/screens/random_walk_screen.dart';
 import 'package:inkpaper/screens/recently_deleted_screen.dart';
-import 'package:inkpaper/screens/register_screen.dart';
 import 'package:inkpaper/screens/settings_screen.dart';
 import 'package:inkpaper/screens/sidebar_customization_screen.dart';
 import 'package:inkpaper/screens/tag_notes_screen.dart';
@@ -298,16 +295,6 @@ class AppRouter {
         routes: [
           // 🔥 子功能页面（需要返回的）
           GoRoute(
-            path: 'account-info',
-            name: 'accountInfo',
-            pageBuilder: (context, state) => buildSlideTransition(
-              context: context,
-              state: state,
-              child: const AccountInfoScreen(),
-            ),
-          ),
-
-          GoRoute(
             path: 'data-cleanup',
             name: 'dataCleanup',
             pageBuilder: (context, state) => buildSlideTransition(
@@ -397,26 +384,6 @@ class AppRouter {
               context: context,
               state: state,
               child: const WebDavSettingsScreen(),
-            ),
-          ),
-
-          GoRoute(
-            path: 'login',
-            name: 'login',
-            pageBuilder: (context, state) => buildSlideTransition(
-              context: context,
-              state: state,
-              child: const LoginScreen(showBackButton: true),
-            ),
-          ),
-
-          GoRoute(
-            path: 'register',
-            name: 'register',
-            pageBuilder: (context, state) => buildSlideTransition(
-              context: context,
-              state: state,
-              child: const RegisterScreen(),
             ),
           ),
 

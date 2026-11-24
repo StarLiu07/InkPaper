@@ -13,7 +13,6 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/image_viewer_screen.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/services/user_behavior_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart'; // 🔥 添加长期缓存管理器
@@ -642,95 +641,6 @@ class _NoteCardState extends State<NoteCard>
             },
           ),
         );
-      } else if (MemosResourceService.isServerResourcePath(imagePath)) {
-        // Memos服务器资源路径
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
-
-        // 🔥 构建完整URL（即使退出登录也能访问缓存）
-        String fullUrl;
-        if (appProvider.resourceService != null) {
-          fullUrl = appProvider.resourceService!.buildImageUrl(imagePath);
-        } else {
-          // 退出登录后，尝试从缓存的服务器URL构建
-          final serverUrl = appProvider.appConfig.lastServerUrl ??
-              appProvider.appConfig.memosApiUrl ??
-              '';
-          if (serverUrl.isNotEmpty) {
-            fullUrl = '$serverUrl$imagePath';
-          } else {
-            // 无法构建URL，尝试直接从缓存加载
-            return FutureBuilder<File?>(
-              future: _findImageInCache(imagePath),
-              builder: (context, snapshot) {
-                if (snapshot.hasData && snapshot.data != null) {
-                  return Image.file(
-                    snapshot.data!,
-                    fit: BoxFit.cover,
-                    cacheWidth: memWidth,
-                  );
-                }
-                return Container(
-                  color: Colors.grey[300],
-                  child: Icon(
-                    Icons.broken_image,
-                    color: Colors.grey[600],
-                    size: 20,
-                  ),
-                );
-              },
-            );
-          }
-        }
-
-        final token = appProvider.user?.token;
-        final headers = <String, String>{};
-        if (token != null) {
-          headers['Authorization'] = 'Bearer $token';
-        }
-
-        // 🚀 使用90天长期缓存，支持长按保存
-        return SaveableImage(
-          imageUrl: fullUrl,
-          headers: headers,
-          child: CachedNetworkImage(
-            imageUrl: fullUrl,
-            cacheManager: ImageCacheManager.authImageCache, // 🔥 90天缓存
-            httpHeaders: headers,
-            fit: BoxFit.cover,
-            memCacheWidth: memWidth,
-            fadeInDuration: const Duration(milliseconds: 150),
-            fadeOutDuration: const Duration(milliseconds: 50),
-            placeholder: (context, url) => Container(
-              color: Colors.grey[300],
-              child: const SizedBox(),
-            ),
-            errorWidget: (context, url, error) {
-              // 🔥 离线模式：即使网络失败，也尝试从缓存加载
-              return FutureBuilder<File?>(
-                future: _getCachedImageFile(fullUrl),
-                builder: (context, snapshot) {
-                  if (snapshot.hasData && snapshot.data != null) {
-                    return Image.file(
-                      snapshot.data!,
-                      fit: BoxFit.cover,
-                      cacheWidth: memWidth,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.low,
-                    );
-                  }
-                  return Container(
-                    color: Colors.grey[300],
-                    child: Icon(
-                      Icons.broken_image,
-                      color: Colors.grey[600],
-                      size: 20,
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        );
       }
 
       // 默认情况
@@ -753,38 +663,6 @@ class _NoteCardState extends State<NoteCard>
     } on Object catch (e) {
       if (kDebugMode) {
         debugPrint('获取缓存图片失败: $e');
-      }
-      return null;
-    }
-  }
-
-  // 🔥 在缓存中查找图片（通过路径片段匹配）
-  Future<File?> _findImageInCache(String imagePath) async {
-    try {
-      // 使用当前配置的服务器地址构建缓存键，兼容历史缓存
-      final appConfig =
-          Provider.of<AppProvider>(context, listen: false).appConfig;
-      final serverUrl =
-          (appConfig.lastServerUrl ?? appConfig.memosApiUrl ?? '').trim();
-      final possibleUrls = <String>[
-        if (serverUrl.isNotEmpty) '$serverUrl$imagePath',
-        'http://localhost$imagePath',
-      ];
-
-      for (final url in possibleUrls) {
-        final fileInfo =
-            await ImageCacheManager.authImageCache.getFileFromCache(url);
-        if (fileInfo != null) {
-          if (kDebugMode) {
-            debugPrint('找到缓存图片: $url');
-          }
-          return fileInfo.file;
-        }
-      }
-      return null;
-    } on Object catch (e) {
-      if (kDebugMode) {
-        debugPrint('查找缓存图片失败: $e');
       }
       return null;
     }

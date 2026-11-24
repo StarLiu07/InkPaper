@@ -8,7 +8,6 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/ai_enhanced_service.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/services/user_behavior_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_utils.dart';
@@ -136,25 +135,8 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     });
   }
 
-  /// 九宫格长按：服务端资源要补全 URL 和鉴权头再交给保存流程。
+  /// 九宫格长按：保存本地图片文件（旧服务器资源只剩本地缓存副本可存）。
   void _showGridImageSaveDialog(String path) {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    if (MemosResourceService.isServerResourcePath(path)) {
-      final service = appProvider.resourceService;
-      final baseUrl = appProvider.appConfig.memosApiUrl ??
-          appProvider.appConfig.lastServerUrl ??
-          '';
-      final fullUrl = service != null
-          ? service.buildImageUrl(path)
-          : (baseUrl.isEmpty ? path : '$baseUrl$path');
-      final token = appProvider.user?.token;
-      ImageUtils.showImageSaveDialog(
-        context,
-        fullUrl,
-        headers: token != null ? {'Authorization': 'Bearer $token'} : null,
-      );
-      return;
-    }
     ImageUtils.showImageSaveDialog(context, path);
   }
 
@@ -579,11 +561,6 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                       // 轻量渲染），图片单独走九宫格
                       Builder(
                         builder: (context) {
-                          final serverUrl = Provider.of<AppProvider>(
-                            context,
-                            listen: false,
-                          ).appConfig.memosApiUrl;
-
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -646,7 +623,6 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                 const SizedBox(height: 24),
                                 NoteImageGrid(
                                   imagePaths: _renderImagePaths,
-                                  serverUrl: serverUrl,
                                   onLongPress: _showGridImageSaveDialog,
                                 ),
                               ],

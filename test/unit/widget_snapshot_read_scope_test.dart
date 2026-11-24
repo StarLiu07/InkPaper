@@ -74,9 +74,6 @@ Map<String, Object?> _snapshot(
 }) =>
     WidgetSnapshotService.debugBuildSnapshot(
       notes: notes,
-      isLocalMode: true,
-      isLoggedIn: false,
-      isSyncing: false,
       reviewRangeDays: reviewRangeDays,
       random: Random(seed),
     );
@@ -88,9 +85,6 @@ Map<String, Object?> _snapshotFromRows(
 }) =>
     WidgetSnapshotService.debugBuildSnapshotFromRows(
       notes: notes,
-      isLocalMode: true,
-      isLoggedIn: false,
-      isSyncing: false,
       reviewRangeDays: reviewRangeDays,
       random: Random(seed),
     );

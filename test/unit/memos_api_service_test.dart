@@ -911,28 +911,26 @@ void main() {
     });
   });
 
-  group('MemosApiServiceFixed — updateMemoVisibility', () {
-    test('API-21 v0.27 使用 /api/v1/memos/{id} 和 updateMask=content,visibility',
-        () async {
+  group('MemosApiServiceFixed — listMemoRelations', () {
+    test('API-24 v0.24 读取引用关系走 GET /memos/{id}/relations', () async {
       await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
       String? calledPath;
-      String? updateMask;
-      Map<String, dynamic>? body;
       final mock = MockClient((req) async {
         if (req.url.path.endsWith('/api/v1/workspace/profile')) {
-          return http.Response(jsonEncode({'version': 'v0.27.0'}), 200);
+          return http.Response(jsonEncode({'version': 'v0.24.0'}), 200);
         }
-        if (req.url.path.endsWith('/api/v1/memos/42')) {
+        if (req.method == 'GET' &&
+            req.url.path.endsWith('/api/v1/memos/42/relations')) {
           calledPath = req.url.path;
-          updateMask = req.url.queryParameters['updateMask'];
-          body = jsonDecode(req.body) as Map<String, dynamic>;
           return http.Response(
             jsonEncode({
-              'name': 'memos/42',
-              'content': body!['content'],
-              'visibility': body!['visibility'],
-              'createTime': '2024-05-01T10:00:00Z',
-              'updateTime': '2024-05-01T10:00:00Z',
+              'relations': [
+                {
+                  'memo': {'name': 'memos/42'},
+                  'relatedMemo': {'name': 'memos/99'},
+                  'type': 'REFERENCE',
+                },
+              ],
             }),
             200,
           );
@@ -941,171 +939,38 @@ void main() {
       });
 
       final svc = MemosApiServiceFixed(baseUrl: baseUrl, token: 'tok');
-      final note = await http.runWithClient(
-        () => svc.updateMemoVisibility(
-          '42',
-          content: 'hello',
-          visibility: 'PUBLIC',
-        ),
+      final relations = await http.runWithClient(
+        () => svc.listMemoRelations('42'),
         () => mock,
       );
 
-      expect(calledPath, endsWith('/api/v1/memos/42'));
-      expect(updateMask, 'content,visibility');
-      expect(body?['name'], 'memos/42');
-      expect(body?['visibility'], 'PUBLIC');
-      expect(note.visibility, 'PUBLIC');
-    });
-  });
-
-  group('MemosApiServiceFixed — deleteMemo', () {
-    test('API-22 删除接口把 200/204/404 视为成功', () async {
-      for (final status in [200, 204, 404]) {
-        await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
-        final mock = MockClient((req) async {
-          if (req.url.path.endsWith('/api/v1/workspace/profile')) {
-            return http.Response(jsonEncode({'version': 'v0.28.0'}), 200);
-          }
-          if (req.method == 'DELETE' &&
-              req.url.path.endsWith('/api/v1/memos/42')) {
-            return http.Response('', status);
-          }
-          return http.Response('{}', 404);
-        });
-
-        final svc = MemosApiServiceFixed(baseUrl: baseUrl, token: 'tok');
-        await http.runWithClient(() => svc.deleteMemo('42'), () => mock);
-      }
-    });
-
-    test('API-23 删除接口非幂等错误保留服务端错误信息', () async {
-      await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
-      final mock = MockClient((req) async {
-        if (req.url.path.endsWith('/api/v1/workspace/profile')) {
-          return http.Response(jsonEncode({'version': 'v0.28.0'}), 200);
-        }
-        if (req.method == 'DELETE' &&
-            req.url.path.endsWith('/api/v1/memos/42')) {
-          return http.Response(
-            jsonEncode({'message': 'permission denied'}),
-            500,
-          );
-        }
-        return http.Response('{}', 404);
-      });
-
-      final svc = MemosApiServiceFixed(baseUrl: baseUrl, token: 'tok');
-      await expectLater(
-        http.runWithClient(() => svc.deleteMemo('42'), () => mock),
-        throwsA(
-          isA<Exception>().having(
-            (error) => error.toString(),
-            'message',
-            contains('permission denied'),
-          ),
-        ),
-      );
-    });
-  });
-
-  group('MemosApiServiceFixed — relations', () {
-    test('API-24 v0.24 新增引用使用 List + Set relations', () async {
-      await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
-      final called = <String>[];
-      Map<String, dynamic>? patchBody;
-
-      final mock = MockClient((req) async {
-        called.add('${req.method} ${req.url.path}');
-        if (req.url.path.endsWith('/api/v1/workspace/profile')) {
-          return http.Response(jsonEncode({'version': 'v0.24.0'}), 200);
-        }
-        if (req.method == 'GET' &&
-            req.url.path.endsWith('/api/v1/memos/42/relations')) {
-          return http.Response(jsonEncode({'relations': []}), 200);
-        }
-        if (req.method == 'PATCH' &&
-            req.url.path.endsWith('/api/v1/memos/42/relations')) {
-          patchBody = jsonDecode(req.body) as Map<String, dynamic>;
-          return http.Response('{}', 200);
-        }
-        return http.Response('{}', 404);
-      });
-
-      final svc = MemosApiServiceFixed(baseUrl: baseUrl, token: 'tok');
-      final ok = await http.runWithClient(
-        () => svc.addMemoReference('42', '99'),
-        () => mock,
-      );
-
-      expect(ok, isTrue);
-      expect(called, contains('GET /api/v1/memos/42/relations'));
-      expect(called, contains('PATCH /api/v1/memos/42/relations'));
-      expect(patchBody?['name'], 'memos/42');
-      final relations = patchBody?['relations'] as List<dynamic>;
+      expect(calledPath, endsWith('/api/v1/memos/42/relations'));
       expect(relations, hasLength(1));
-      expect((relations.first as Map<String, dynamic>)['type'], 'REFERENCE');
       expect(
-        ((relations.first as Map<String, dynamic>)['relatedMemo']
-            as Map<String, dynamic>)['name'],
+        (relations.first['relatedMemo'] as Map<String, dynamic>)['name'],
         'memos/99',
       );
     });
 
-    test('API-25 v0.27 删除全部引用使用 Set relations 空列表', () async {
+    test('API-25 v0.21 无 relations 接口时返回空列表且不发请求', () async {
       await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
-      Map<String, dynamic>? patchBody;
-
-      final mock = MockClient((req) async {
-        if (req.url.path.endsWith('/api/v1/workspace/profile')) {
-          return http.Response(jsonEncode({'version': 'v0.27.0'}), 200);
-        }
-        if (req.method == 'PATCH' &&
-            req.url.path.endsWith('/api/v1/memos/42/relations')) {
-          patchBody = jsonDecode(req.body) as Map<String, dynamic>;
-          return http.Response('', 204);
-        }
-        return http.Response('{}', 404);
-      });
-
-      final svc = MemosApiServiceFixed(baseUrl: baseUrl, token: 'tok');
-      final ok = await http.runWithClient(
-        () => svc.deleteAllMemoRelations('42'),
-        () => mock,
-      );
-
-      expect(ok, isTrue);
-      expect(patchBody?['name'], 'memos/42');
-      expect(patchBody?['relations'], isEmpty);
-    });
-
-    test('API-26 v0.21 新增引用保留 legacy relation 接口', () async {
-      await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
-      String? calledPath;
-      Map<String, dynamic>? body;
-
+      var relationCalls = 0;
       final mock = MockClient((req) async {
         if (req.url.path.endsWith('/api/v1/workspace/profile')) {
           return http.Response(jsonEncode({'version': 'v0.21.0'}), 200);
         }
-        if (req.method == 'POST' &&
-            req.url.path.endsWith('/api/v1/memo/42/relation')) {
-          calledPath = req.url.path;
-          body = jsonDecode(req.body) as Map<String, dynamic>;
-          return http.Response('{}', 200);
-        }
+        relationCalls++;
         return http.Response('{}', 404);
       });
 
       final svc = MemosApiServiceFixed(baseUrl: baseUrl, token: 'tok');
-      final ok = await http.runWithClient(
-        () => svc.addMemoReference('42', '99'),
+      final relations = await http.runWithClient(
+        () => svc.listMemoRelations('42'),
         () => mock,
       );
 
-      expect(ok, isTrue);
-      expect(calledPath, endsWith('/api/v1/memo/42/relation'));
-      expect(body?['relatedMemoId'], 99);
-      expect(body?['type'], 'REFERENCE');
+      expect(relations, isEmpty);
+      expect(relationCalls, 0);
     });
   });
 }

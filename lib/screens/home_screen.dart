@@ -156,10 +156,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   ///
   /// 只在「本地一条笔记都没有」时作为列表唯一的一条展示，
   /// 不写入数据库：用户创建第一条真实笔记后它自然消失，
-  /// 也不会被同步到 Memos / WebDAV，避免污染真实数据。
-  static const String _welcomeNoteContent = '小纸是一款面向个人知识记录的 Android 笔记应用。'
-      '它可以本地优先使用，也可以连接自托管 Memos 服务进行同步。'
-      '应用提供 Memos 兼容 Markdown、图片、标签、提醒、搜索、WebDAV 备份、'
+  /// 也不会被写进备份，避免污染真实数据。
+  static const String _welcomeNoteContent = '小纸是一款本地优先的 Android 笔记应用。'
+      '笔记、标签和附件都存在这台手机上，不需要账号，也不会自己联网。'
+      '应用提供 Markdown 编辑、图片与视频、层级标签、提醒、搜索、WebDAV 备份、'
       '导入导出、系统分享、小组件和可选 AI 辅助等能力。'
       '（本条笔记在您正式使用后会自动删除）';
 
@@ -579,8 +579,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final isFirstLaunch =
         !_screenshotMode && await preferencesService.isFirstLaunch();
     if (isFirstLaunch) {
-      // 🔒 首次启动时清理所有旧数据（防止卸载后重装时残留 Keychain 数据）
-      await preferencesService.clearAllSecureData();
+      // 首次启动直接进引导页。旧版这里还会 `deleteAll()` 清空安全存储，
+      // 但那会连 WebDAV 密码、AI Key 一起抹掉；账号体系退役后已经没有
+      // 「卸载重装残留登录态」这个问题，不再做整块清理。
 
       if (mounted) {
         // 跳转到引导页（路由应该已经处理了，这里是兜底）
@@ -589,13 +590,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
     }
 
-    // 初始化应用
+    // 初始化应用（纯本地：读库、建首页窗口、刷小组件快照）
     if (!appProvider.isInitialized) {
       await appProvider.initializeApp();
     }
-
-    // 后台数据同步现在已经在AppProvider.initializeApp中自动处理
-    // 无需在UI层再次触发
   }
 
   /// 下拉分两层，这里只负责第一层的跟手与第二层的判定。
@@ -716,38 +714,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
 
-      // 🚀 使用增量同步：速度快10倍以上！
-      if (appProvider.isLoggedIn && !appProvider.isLocalMode) {
-        if (kDebugMode) {
-          // 🚀 执行增量同步（静默）
-        }
-        await appProvider.refreshFromServerFast();
+      // 下拉刷新只重读本地库：账号与远端同步已退役，这里不再有任何
+      // Memos 请求。WebDAV 同步仍只在设置页手动触发或定时执行，
+      // 不再让「有 WebDAV 就跳过本地刷新」这种分支把刷新变成空操作。
+      await appProvider.loadNotesFromLocal();
 
-        // 显示同步成功提示
-        if (mounted) {
-          SnackBarUtils.showSuccess(
-            context,
-            AppLocalizationsSimple.of(context)?.syncSuccess ?? '同步成功',
-          );
-        }
-      }
-
-      // 🔧 移除自动 WebDAV 同步，避免干扰 UI
-      // WebDAV 同步改为在设置页面手动触发或定时自动执行
-      if (!appProvider.isWebDavEnabled) {
-        // 本地模式下重新加载本地数据
-        if (kDebugMode) {
-          // 🚀 加载本地数据（静默）
-        }
-        await appProvider.loadNotesFromLocal();
-
-        // 显示刷新成功提示
-        if (mounted) {
-          SnackBarUtils.showSuccess(
-            context,
-            AppLocalizationsSimple.of(context)?.refreshSuccess ?? '刷新成功',
-          );
-        }
+      if (mounted) {
+        SnackBarUtils.showSuccess(
+          context,
+          AppLocalizationsSimple.of(context)?.refreshSuccess ?? '刷新成功',
+        );
       }
 
       // 🚀 下拉刷新时同步到 Notion（异步执行，不阻塞UI）

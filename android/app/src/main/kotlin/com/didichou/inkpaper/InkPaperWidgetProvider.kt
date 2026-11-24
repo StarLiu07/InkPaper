@@ -139,14 +139,12 @@ class InkPaperQuickNoteWidgetProvider : BaseInkPaperWidgetProvider() {
         val views = RemoteViews(context.packageName, R.layout.inkpaper_quick_note_widget)
         val noteCount = snapshot?.optJSONObject("today")?.optInt("notes", 0) ?: 0
         val pendingTodos = snapshot?.optJSONObject("today")?.optInt("pendingTodos", 0) ?: 0
-        val unsynced = snapshot?.optJSONObject("sync")?.optInt("unsyncedCount", 0) ?: 0
         val quickTags = snapshot?.optJSONArray("quickTags")
 
         views.setTextViewText(R.id.inkpaper_widget_subtitle, "今日 $noteCount 条")
         views.setTextViewText(
             R.id.inkpaper_widget_status,
             when {
-                unsynced > 0 -> "$unsynced 条待同步"
                 pendingTodos > 0 -> "$pendingTodos 个待办"
                 else -> "静待沉淀，蓄势而鸣"
             }

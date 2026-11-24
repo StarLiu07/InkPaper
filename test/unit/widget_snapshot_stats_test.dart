@@ -31,18 +31,12 @@ void main() {
   Map<String, Object?> build(List<Note> notes) =>
       WidgetSnapshotService.debugBuildSnapshot(
         notes: notes,
-        isLocalMode: true,
-        isLoggedIn: false,
-        isSyncing: false,
       );
 
   /// 直接喂「库里的原始 ISO 串」，模拟本地写法与 Memos 伪 UTC 混存。
   Map<String, Object?> buildFromRows(List<WidgetStatNote> rows) =>
       WidgetSnapshotService.debugBuildSnapshotFromRows(
         notes: rows,
-        isLocalMode: true,
-        isLoggedIn: false,
-        isSyncing: false,
       );
 
   group('WidgetSnapshotService 统计', () {

@@ -17,7 +17,6 @@ Future<void> showInsightSourceSheet(
   String? text,
   bool truncated = false,
   List<String> imagePaths = const <String>[],
-  String? serverUrl,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -111,10 +110,7 @@ Future<void> showInsightSourceSheet(
                 // 和一条纯文字，分量完全不同。
                 if (imagePaths.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  NoteImageGrid(
-                    imagePaths: imagePaths,
-                    serverUrl: serverUrl,
-                  ),
+                  NoteImageGrid(imagePaths: imagePaths),
                 ],
               ],
             ),

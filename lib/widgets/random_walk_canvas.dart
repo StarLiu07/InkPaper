@@ -3,10 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
-import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
 import 'package:inkpaper/widgets/memos_markdown_renderer.dart';
-import 'package:provider/provider.dart';
 
 typedef _WalkReason = ({String label, String evidence});
 
@@ -566,10 +564,6 @@ class _WalkCard extends StatelessWidget {
                           primary: false,
                           child: MemosMarkdownRenderer.fromNote(
                             note: fullNote!,
-                            serverUrl: context
-                                .read<AppProvider>()
-                                .appConfig
-                                .memosApiUrl,
                             gridImages: true,
                           ),
                         ),

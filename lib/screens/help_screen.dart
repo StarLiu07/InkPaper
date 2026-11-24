@@ -373,15 +373,15 @@ class _HelpScreenState extends State<HelpScreen> {
       case 3:
         return _buildHelpTopic(
           icon: Icons.sync,
-          header: _helpText(zh: '数据同步', en: 'Data Sync'),
+          header: _helpText(zh: '数据与备份', en: 'Data and Backup'),
           description: _helpText(
-            zh: 'Memos 同步、本地离线和 WebDAV 备份的边界',
-            en: 'How Memos sync, offline notes, and WebDAV backup differ.',
+            zh: '笔记存在哪里、怎么备份、怎么换设备',
+            en: 'Where notes live, how to back them up, and how to move devices.',
           ),
           sections: [
             _HelpSection(
-              title: _helpText(zh: 'Memos 同步', en: 'Memos Sync'),
-              content: _memosSyncGuide(),
+              title: _helpText(zh: '本机存储', en: 'Local Storage'),
+              content: _localStorageGuide(),
             ),
             _HelpSection(
               title: _helpText(zh: 'WebDAV 备份', en: 'WebDAV Backup'),
@@ -398,8 +398,8 @@ class _HelpScreenState extends State<HelpScreen> {
           icon: Icons.edit_note,
           header: _helpText(zh: '格式编辑', en: 'Formatting'),
           description: _helpText(
-            zh: '普通用户用按钮编辑，底层兼容 Memos Markdown',
-            en: 'Edit visually while staying compatible with Memos Markdown.',
+            zh: '普通用户用按钮编辑，底层是通用 Markdown',
+            en: 'Edit visually while staying compatible with plain Markdown.',
           ),
           sections: [
             _HelpSection(
@@ -422,12 +422,8 @@ class _HelpScreenState extends State<HelpScreen> {
           ),
           sections: [
             _HelpSection(
-              title: _helpText(zh: 'Memos 版本兼容', en: 'Memos Compatibility'),
-              content: _memosCompatibilityFaq(),
-            ),
-            _HelpSection(
-              title: _helpText(zh: '连接和同步', en: 'Connection and Sync'),
-              content: _connectionSyncFaq(),
+              title: _helpText(zh: '备份与迁移', en: 'Backup and Migration'),
+              content: _backupMigrationFaq(),
             ),
             _HelpSection(
               title: _helpText(zh: 'AI 设置', en: 'AI Settings'),
@@ -469,26 +465,24 @@ class _HelpScreenState extends State<HelpScreen> {
 
   String _gettingStartedOverview() => _helpText(
         zh: '''
-InkPaper 是一款面向 Memos 用户的 Android 笔记应用。它保留 Memos 的开放数据结构，同时强化移动端记录、离线发布、图片查看、标签整理、WebDAV 备份和 AI 辅助能力。
+InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签、引用都存在你自己的手机上，不依赖任何笔记服务器；需要带走时再导出本地备份或同步到 WebDAV。
 
 ### 当前核心能力
 - **快速记录**：主页直接创建、编辑、删除和搜索笔记
 - **富文本化编辑**：常用样式通过按钮写入，用户不需要记 Markdown 语法
-- **Memos 兼容**：适配旧版和新版 Memos API，按服务器版本自动选择接口
-- **离线可用**：网络不可用时先保存在本地，恢复网络后再同步
+- **本地优先**：全部数据存在本机数据库，启动、刷新、编辑都不联网
 - **图片体验**：支持多图浏览、原图查看、保存图片和单击退出预览
 - **标签整理**：支持普通标签和多级标签，侧边栏和标签页可快速筛选
 - **数据备份**：支持本地备份与 WebDAV 备份/恢复，图片与视频附件均可选备份
 - **AI 辅助**：可配置兼容 OpenAI 格式的服务，用于点评、续写和周期回顾
         ''',
         en: '''
-InkPaper is an Android note app for Memos users. It keeps the open Memos data model while improving mobile capture, offline posting, image viewing, tag organization, WebDAV backup, and AI-assisted workflows.
+InkPaper is a local-first Android note app. Notes, tags, and references live on your own phone without a notes server; when you want to move them, export a local backup or sync to WebDAV.
 
 ### Core capabilities
 - **Fast capture**: create, edit, delete, and search notes from the home screen
 - **Visual formatting**: apply common styles from the toolbar without memorizing Markdown
-- **Memos compatible**: detects the server version and selects the matching API
-- **Offline ready**: saves notes locally first when the network is unavailable
+- **Local-first**: all data lives in the local database; launch, refresh, and editing stay offline
 - **Image experience**: browse multiple images, view originals, save images, and tap once to exit preview
 - **Tag organization**: supports normal and nested tags for fast filtering
 - **Data backup**: supports local backup and WebDAV backup/restore, with optional image and video attachments
@@ -497,49 +491,31 @@ InkPaper is an Android note app for Memos users. It keeps the open Memos data mo
       );
 
   String _firstTimeUseGuide() => _helpText(
-        zh: r'''
+        zh: '''
 ### 推荐流程
-1. **连接服务器**：在服务器页面填写 Memos 地址和登录信息
-2. **同步笔记**：首次登录后应用会拉取服务器笔记
-3. **创建笔记**：点击主页“+”或启用“启动进入编辑”快速记录
-4. **添加标签**：直接输入 `#标签` 或 `#父标签/子标签`
-5. **备份数据**：重要资料建议开启 WebDAV 或定期本地备份
-
-### Memos 服务器部署参考
-```bash
-docker run -d \
-  --name memos \
-  --publish 5230:5230 \
-  --volume ~/.memos/:/var/opt/memos \
-  neosmemo/memos:stable
-```
+1. **创建工作区**：首次启动直接进入主页，没有账号也没有服务器要填
+2. **创建笔记**：点击主页“+”或启用“启动进入编辑”快速记录
+3. **添加标签**：直接输入 `#标签` 或 `#父标签/子标签`
+4. **整理回顾**：标签页、热力图、那年今日和随机回顾都在本地计算
+5. **备份数据**：重要资料建议开启 WebDAV 或定期导出本地备份
 
 ### 注意
-- 推荐使用 HTTPS，避免账号和内容明文传输
-- 不同 Memos 版本 API 有差异，遇到异常时先确认服务器版本和登录方式
-- 离线发布会先保存在本地，图片资源能否同步成功取决于后续上传是否完成
+- 数据只在这台手机上：卸载应用、清除数据都会删掉笔记，请先备份
+- 照片、视频、语音存在应用私有目录，WebDAV 备份可一并带走
+- 只有你自己配置的 AI、Notion、微信读书功能会联网
         ''',
-        en: r'''
+        en: '''
 ### Recommended flow
-1. **Connect a server**: enter your Memos server address and login information
-2. **Sync notes**: the app pulls server notes after the first login
-3. **Create notes**: tap “+” on the home screen or enable “open editor on launch”
-4. **Add tags**: type `#tag` or `#parent/child`
+1. **Start a workspace**: the first launch drops you straight on the home screen, with no account or server to configure
+2. **Create notes**: tap “+” on the home screen or enable “open editor on launch”
+3. **Add tags**: type `#tag` or `#parent/child`
+4. **Review**: the tag page, heatmap, on-this-day, and random review are all computed locally
 5. **Back up data**: enable WebDAV or export local backups for important notes
 
-### Memos deployment reference
-```bash
-docker run -d \
-  --name memos \
-  --publish 5230:5230 \
-  --volume ~/.memos/:/var/opt/memos \
-  neosmemo/memos:stable
-```
-
 ### Notes
-- HTTPS is recommended to avoid transmitting accounts and content in plain text
-- Memos APIs differ by version; check the server version and login method first when sync fails
-- Offline posts are saved locally first; image sync depends on whether later upload succeeds
+- Your data lives on this phone only: uninstalling the app or clearing data deletes it, so back up first
+- Photos, videos, and audio live in the app's private directory and are included in WebDAV backups
+- Only the AI, Notion, and WeRead features you configure yourself use the network
         ''',
       );
 
@@ -682,30 +658,26 @@ docker run -d \
         ''',
       );
 
-  String _memosSyncGuide() => _helpText(
+  String _localStorageGuide() => _helpText(
         zh: '''
-### 服务器连接
-- 应用会探测 Memos 服务器版本，并按旧版/新版 API 选择接口
-- 连接时需要正确的服务器地址、账号密码或 Token
-- 升级 Memos 后如果同步异常，建议重新登录
+### 笔记存在哪里
+- 笔记、标签、引用关系都在本机数据库里，卸载应用会一起删掉，请定期备份
+- 图片、视频、语音存在应用私有目录，WebDAV 备份会把它们一并带走
+- 删除先进回收站，可以随时还原
 
-### 同步行为
-- 网络正常时发布到 Memos
-- 网络不可用时先保存在本地
-- 网络恢复后可手动或自动同步
-- 图片资源能否显示，取决于资源上传和服务器资源接口是否成功
+### 不需要服务器
+- 应用不再连接任何笔记服务器：启动、下拉刷新、新建、编辑、删除都不会发同步请求
+- 只有你自己打开的 AI 洞察、Notion、微信读书等功能才会联网，它们各自需要独立的 API Key
         ''',
         en: '''
-### Server connection
-- The app detects the Memos server version and selects the matching API
-- A correct server address, account/password, or token is required
-- If sync fails after upgrading Memos, log in again
+### Where notes live
+- Notes, tags, and references live in the local database; uninstalling the app deletes them, so back up regularly
+- Images, videos, and audio live in the app's private directory and are included in WebDAV backups
+- Deleted notes go to the recycle bin first and can be restored at any time
 
-### Sync behavior
-- Posts to Memos when the network is available
-- Saves locally first when offline
-- Sync can run manually or automatically after the network recovers
-- Image visibility depends on resource upload and server resource APIs
+### No server required
+- The app no longer connects to any notes server: launch, pull-to-refresh, create, edit, and delete make no sync requests
+- Only the features you enable yourself (AI insight, Notion, WeRead) use the network, each with its own API key
         ''',
       );
 
@@ -714,7 +686,7 @@ docker run -d \
 ### 能做什么
 - **立即备份**：单向上传本地笔记到 WebDAV
 - **从 WebDAV 恢复**：单向下载云端备份并覆盖本地
-- **图片附件**：可选备份可读取的本地图片和 Memos 图片
+- **图片附件**：可选备份本地图片，以及已下载到本机的旧版服务器图片
 - **自动备份**：可选择每次启动或定时备份
 
 ### 注意
@@ -726,7 +698,7 @@ docker run -d \
 ### What it does
 - **Backup now**: one-way upload of local notes to WebDAV
 - **Restore from WebDAV**: downloads the cloud backup and merges it into local notes
-- **Image attachments**: optionally backs up readable local and Memos images
+- **Image attachments**: optionally backs up local images plus legacy server images already cached on this device
 - **Automatic backup**: run on app launch or at scheduled intervals
 
 ### Notes
@@ -748,9 +720,9 @@ docker run -d \
 - 新导出的加密备份使用 AES 加密和完整性校验
 - 旧版加密备份仍可导入
 
-### 第三方同步
-- Obsidian / 思源等同步能力通常依赖 Memos 生态插件
-- 页面里如出现“双向同步”字样，应以具体页面说明为准
+### 换设备
+- 导出加密 zip，在新设备上用「本地备份与恢复」导入
+- 或者配置 WebDAV：先备份，再在新设备恢复
         ''',
         en: '''
 ### Current entry points
@@ -763,9 +735,9 @@ docker run -d \
 - Newly exported encrypted backups use AES encryption with integrity checks
 - Legacy encrypted backups can still be imported
 
-### Third-party sync
-- Obsidian, SiYuan, and similar workflows usually rely on Memos ecosystem plugins
-- If a page mentions “two-way sync,” follow the detailed explanation on that page
+### Moving to a new device
+- Export an encrypted zip and import it on the new device via Local Backup and Restore
+- Or configure WebDAV: back up first, then restore on the new device
         ''',
       );
 
@@ -774,22 +746,22 @@ docker run -d \
 ### 面向普通用户
 - 使用工具栏按钮加粗、插入链接、创建列表和待办
 - 编辑区尽量显示最终效果，而不是让用户面对一堆符号
-- 保存时会转换为 Memos 可识别的 Markdown
+- 保存时会转换为通用 Markdown
 
 ### 为什么底层还是 Markdown
-- Memos 的内容格式本身基于 Markdown
-- 使用 Markdown 存储可以兼容网页端、Memos API 和导入导出
+- Markdown 是纯文本，任何编辑器、脚本都能读
+- 用 Markdown 存储可以兼容网页端、导入导出和 AI 处理
 - 应用负责把常用语法包装成更像 WPS / Office 的编辑体验
         ''',
         en: '''
 ### For regular users
 - Use toolbar buttons for bold text, links, lists, and todos
 - The editor aims to show the final visual result instead of raw symbols
-- On save, content is converted into Memos-compatible Markdown
+- On save, content is converted into plain Markdown
 
 ### Why Markdown still exists underneath
-- Memos content is Markdown-based
-- Markdown storage keeps compatibility with the web app, API, and import/export
+- Markdown is plain text that any editor or script can read
+- Storing Markdown keeps compatibility with web clients, import/export, and AI processing
 - The app wraps common syntax in an editing experience closer to WPS or Office
         ''',
       );
@@ -845,55 +817,26 @@ docker run -d \
         ''',
       );
 
-  String _memosCompatibilityFaq() => _helpText(
+  String _backupMigrationFaq() => _helpText(
         zh: '''
-### 支持哪些版本？
-- 应用会探测 Memos 服务器版本，并兼容旧版和新版常用接口
-- 旧版本和新版本的登录、资源、引用接口可能不同
-- 如果升级 Memos 后同步异常，建议重新登录并重新拉取数据
+### 换手机怎么迁移
+- 用「本地备份与恢复」导出 zip（可加密），在新手机上导入
+- 或者配置 WebDAV：先备份，再在新设备恢复；恢复是合并，不会覆盖本地独有笔记
 
-### 为什么有些新功能不可用？
-- Memos 新版本新增的能力并非所有旧版本都有
-- 例如链接聚合、资源路径、引用关系等能力会受服务器版本影响
-- 应用会尽量降级处理，但不能保证所有服务器版本行为完全一致
+### 图片为什么显示不出来
+- 旧版本连接过 Memos 服务器，有些图片只存在服务器上
+- 这些图片现在只按本机已有缓存显示，没有缓存的位置显示占位图
+- 已经随 WebDAV 备份保存过的图片，恢复后会正常显示
         ''',
         en: '''
-### Which versions are supported?
-- The app detects the Memos server version and supports common old and new APIs
-- Login, resource, and reference APIs may differ between versions
-- If sync fails after upgrading Memos, log in again and pull data once
+### Moving to a new phone
+- Export a zip (optionally encrypted) from Local Backup and Restore, then import it on the new phone
+- Or configure WebDAV: back up first, then restore on the new device; restore merges notes and keeps local-only ones
 
-### Why are some new features unavailable?
-- Newer Memos capabilities do not exist in every old version
-- Link aggregation, resource paths, and references depend on the server version
-- The app degrades gracefully where possible, but behavior cannot be identical across all server versions
-        ''',
-      );
-
-  String _connectionSyncFaq() => _helpText(
-        zh: '''
-### 无法连接到服务器
-- 检查服务器地址是否包含 `http://` 或 `https://`
-- 检查服务器是否能在浏览器打开
-- 检查账号、密码或 Token 是否正确
-- 自签名证书或内网地址可能受系统网络策略影响
-
-### 离线发布图片不显示
-- 文字可以先保存在本地
-- 图片还需要后续成功上传到 Memos 或被 WebDAV 备份
-- 如果资源上传失败，服务器端可能看不到图片
-        ''',
-        en: '''
-### Cannot connect to the server
-- Check whether the server address includes `http://` or `https://`
-- Verify the server opens in a browser
-- Check account, password, or token
-- Self-signed certificates or local-network addresses may be affected by system network policies
-
-### Offline image posts do not appear
-- Text can be saved locally first
-- Images still need to upload to Memos or be backed up by WebDAV later
-- If resource upload fails, the server may not show the images
+### Why some images do not show
+- Earlier versions connected to a Memos server, so some images only exist there
+- Those images now display only if a copy is cached on this device; otherwise a placeholder appears
+- Images already saved in a WebDAV backup show up normally after restoring
         ''',
       );
 
@@ -927,9 +870,8 @@ docker run -d \
 ### 反馈时建议提供
 - 设备型号和系统版本
 - InkPaper 应用版本
-- Memos 服务器版本
 - 问题截图和复现步骤
-- 是否使用了 WebDAV、AI 或离线发布
+- 是否用了 WebDAV 备份、AI 洞察或导入功能
 
 ### 联系方式
 - 应用内反馈：设置 → 反馈建议
@@ -941,9 +883,8 @@ docker run -d \
 ### What to include
 - Device model and system version
 - InkPaper app version
-- Memos server version
 - Screenshots and reproduction steps
-- Whether WebDAV, AI, or offline posting was involved
+- Whether WebDAV backup, AI insight, or import was involved
 
 ### Contact
 - In-app feedback: Settings → Feedback

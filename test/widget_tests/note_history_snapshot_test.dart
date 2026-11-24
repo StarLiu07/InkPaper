@@ -21,7 +21,6 @@ Widget _wrap(String content) => ChangeNotifierProvider<AppProvider>(
               content: content,
               textColor: Colors.black87,
               accentColor: Colors.teal,
-              serverUrl: null,
             ),
           ),
         ),

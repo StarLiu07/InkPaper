@@ -2,14 +2,11 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/image_viewer_screen.dart';
-import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
 import 'package:inkpaper/widgets/live_photo_badge.dart';
 import 'package:inkpaper/widgets/note_thumbnail.dart';
-import 'package:provider/provider.dart';
 
 /// 笔记图片九宫格。
 ///
@@ -19,7 +16,6 @@ class NoteImageGrid extends StatefulWidget {
   const NoteImageGrid({
     required this.imagePaths,
     super.key,
-    this.serverUrl,
     this.crossAxisCount = 3,
     this.spacing = 6,
     this.borderRadius = 8,
@@ -27,7 +23,6 @@ class NoteImageGrid extends StatefulWidget {
   });
 
   final List<String> imagePaths;
-  final String? serverUrl;
   final int crossAxisCount;
   final double spacing;
   final double borderRadius;
@@ -41,14 +36,9 @@ class NoteImageGrid extends StatefulWidget {
   /// 点击卡片进详情前预取图片（实现见 State，与网格渲染共用同一套解码宽度）。
   static void precacheNoteImages(
     BuildContext context,
-    List<String> imagePaths, {
-    String? serverUrl,
-  }) =>
-      _NoteImageGridState.precacheNoteImages(
-        context,
-        imagePaths,
-        serverUrl: serverUrl,
-      );
+    List<String> imagePaths,
+  ) =>
+      _NoteImageGridState.precacheNoteImages(context, imagePaths);
 }
 
 class _NoteImageGridState extends State<NoteImageGrid> {
@@ -63,7 +53,6 @@ class _NoteImageGridState extends State<NoteImageGrid> {
   bool _imagesReady = false;
 
   List<String> get imagePaths => widget.imagePaths;
-  String? get serverUrl => widget.serverUrl;
   int get crossAxisCount => widget.crossAxisCount;
   double get spacing => widget.spacing;
   double get borderRadius => widget.borderRadius;
@@ -112,12 +101,7 @@ class _NoteImageGridState extends State<NoteImageGrid> {
           final tileWidth = (contentWidth - spacing * (columns - 1)) / columns;
           decodeWidth = gridTileDecodeWidth(tileWidth, dpr);
         }
-        final provider = _providerFor(
-          context,
-          path,
-          decodeWidth,
-          serverUrl: serverUrl,
-        );
+        final provider = _providerFor(context, path, decodeWidth);
         if (provider == null) {
           return; // 未知图片来源，走延迟兜底
         }
@@ -344,8 +328,6 @@ class _NoteImageGridState extends State<NoteImageGrid> {
       );
     }
 
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-
     if (path.startsWith('http://') || path.startsWith('https://')) {
       return CachedNetworkImage(
         imageUrl: path,
@@ -359,30 +341,10 @@ class _NoteImageGridState extends State<NoteImageGrid> {
       );
     }
 
-    if (MemosResourceService.isServerResourcePath(path)) {
-      final service = appProvider.resourceService;
-      final baseUrl = serverUrl ??
-          appProvider.appConfig.memosApiUrl ??
-          appProvider.appConfig.lastServerUrl ??
-          '';
-      final fullUrl = service != null
-          ? service.buildImageUrl(path)
-          : (baseUrl.isEmpty ? path : '$baseUrl$path');
-      final token = appProvider.user?.token;
-
-      return CachedNetworkImage(
-        imageUrl: fullUrl,
-        cacheManager: ImageCacheManager.authImageCache,
-        httpHeaders: token != null ? {'Authorization': 'Bearer $token'} : null,
-        fit: fit,
-        memCacheWidth: decodeWidth,
-        fadeInDuration: const Duration(milliseconds: 150),
-        placeholder: (context, url) =>
-            _placeholder(context, height: placeholderHeight),
-        errorWidget: (context, url, error) => _broken(context),
-      );
-    }
-
+    // 旧版正文里的服务器资源路径（`/o/r/<uid>` 等）：上面
+    // `NoteThumbnail.localSource` 已经按附件缓存查过本地副本，走到这里
+    // 说明本机没有这份文件。账号体系退役后无法再带令牌联网取图，
+    // 只能显示占位；真正把历史附件搬进应用目录由 MI-03B 负责。
     return _broken(context);
   }
 
@@ -432,9 +394,8 @@ class _NoteImageGridState extends State<NoteImageGrid> {
 
   static void precacheNoteImages(
     BuildContext context,
-    List<String> imagePaths, {
-    String? serverUrl,
-  }) {
+    List<String> imagePaths,
+  ) {
     if (imagePaths.isEmpty) {
       return;
     }
@@ -454,12 +415,7 @@ class _NoteImageGridState extends State<NoteImageGrid> {
     }
 
     for (final path in imagePaths.take(_maxPrecacheCount)) {
-      final provider = _providerFor(
-        context,
-        path,
-        decodeWidth,
-        serverUrl: serverUrl,
-      );
+      final provider = _providerFor(context, path, decodeWidth);
       if (provider == null) {
         continue;
       }
@@ -475,16 +431,13 @@ class _NoteImageGridState extends State<NoteImageGrid> {
   static ImageProvider? _providerFor(
     BuildContext context,
     String path,
-    int decodeWidth, {
-    String? serverUrl,
-  }) {
+    int decodeWidth,
+  ) {
     final localSource = NoteThumbnail.localSource(path);
     if (localSource != null) {
       final thumb = NoteThumbnail.peek(localSource, decodeWidth);
       return thumb == null ? null : FileImage(thumb);
     }
-
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
 
     if (path.startsWith('http://') || path.startsWith('https://')) {
       return ResizeImage.resizeIfNeeded(
@@ -497,28 +450,7 @@ class _NoteImageGridState extends State<NoteImageGrid> {
       );
     }
 
-    if (MemosResourceService.isServerResourcePath(path)) {
-      final service = appProvider.resourceService;
-      final baseUrl = serverUrl ??
-          appProvider.appConfig.memosApiUrl ??
-          appProvider.appConfig.lastServerUrl ??
-          '';
-      final fullUrl = service != null
-          ? service.buildImageUrl(path)
-          : (baseUrl.isEmpty ? path : '$baseUrl$path');
-      final token = appProvider.user?.token;
-
-      return ResizeImage.resizeIfNeeded(
-        decodeWidth,
-        null,
-        CachedNetworkImageProvider(
-          fullUrl,
-          cacheManager: ImageCacheManager.authImageCache,
-          headers: token != null ? {'Authorization': 'Bearer $token'} : null,
-        ),
-      );
-    }
-
+    // 服务端资源路径没有本地副本：无法再联网解析，交回调用方显示占位。
     return null;
   }
 }
