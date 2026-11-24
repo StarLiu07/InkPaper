@@ -459,9 +459,11 @@ class AppLocalizationsSimple {
   String get onboardingTitle2 => _t('onboardingTitle2', fallback: '用标签整理');
   String get onboardingDesc2 =>
       _t('onboardingDesc2', fallback: '支持层级标签、搜索和回顾，记录多了也能找回来');
-  String get onboardingTitle3 => _t('onboardingTitle3', fallback: '随时随地同步');
-  String get onboardingDesc3 =>
-      _t('onboardingDesc3', fallback: '连接你自己的 Memos 服务，多端同步由你掌控');
+  String get onboardingTitle3 => _t('onboardingTitle3', fallback: '数据留在本机');
+  String get onboardingDesc3 => _t(
+        'onboardingDesc3',
+        fallback: '笔记存在本机，不联网也能用；要带走就导出加密 ZIP 或同步到 WebDAV',
+      );
   String get onboardingTitle4 => _t('onboardingTitle4', fallback: '多平台支持');
   String get onboardingDesc4 =>
       _t('onboardingDesc4', fallback: '支持手机、平板、电脑多端协作\n让你的创作思路在任何设备上延续');
@@ -747,12 +749,11 @@ class AppLocalizationsSimple {
   String get appIntroduction => _t(
         'appIntroduction',
         fallback:
-            'InkPaper 是一款面向个人记录和知识整理的笔记应用。你可以本地使用，也可以连接自己部署的 Memos 服务同步笔记。',
+            'InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签和附件都保存在你自己的手机上，不需要账号，也不会自己联网；需要备份或换设备时，可以导出加密 ZIP 或同步到 WebDAV。',
       );
   String get appTechDescription => _t(
         'appTechDescription',
-        fallback:
-            '这些是当前版本已经开放的主要能力。不同 Memos 服务器版本的接口能力不同，应用会按服务器版本自动适配并尽量降级处理。',
+        fallback: '这些是当前版本已经开放的主要能力。全部数据都在本机数据库里，备份与恢复通过本地 ZIP 或 WebDAV 完成。',
       );
   String get technicalDetails => _t(
         'technicalDetails',
@@ -770,8 +771,6 @@ class AppLocalizationsSimple {
   String get officialWebsite => _t('officialWebsite', fallback: '官方网站');
 
   // ===== 功能标签 =====
-  String get memosExclusiveVersion =>
-      _t('memosExclusiveVersion', fallback: 'Memos 多版本适配');
   String get intelligentTagSystem =>
       _t('intelligentTagSystem', fallback: '层级标签');
   String get randomReviewFeature => _t('randomReviewFeature', fallback: '随机回顾');
@@ -1528,12 +1527,6 @@ class AppLocalizationsSimple {
       _t('flomoImportDescription', fallback: '支持从 Flomo 导出的 HTML 文件批量导入笔记内容');
   String get backupTip =>
       _t('backupTip', fallback: '💡 数据安全提示：建议定期备份笔记数据。导入前请确认文件格式正确，避免数据丢失。');
-  String get browserExtension =>
-      _t('browserExtension', fallback: 'Memos 浏览器扩展');
-  String get browserExtensionDescription => _t(
-        'browserExtensionDescription',
-        fallback: '第三方浏览器扩展程序，支持 Chrome/Edge，可快速收集网页内容至 Memos',
-      );
 
   // 标签页面相关
   String get noTagsYet => _t('noTagsYet', fallback: '还没有任何标签');
@@ -2088,9 +2081,9 @@ class AppLocalizationsSimple {
   // ===== 首页欢迎笔记 =====
   String get welcomeNoteContent => _t(
         'welcomeNoteContent',
-        fallback: '小纸是一款面向个人知识记录的 Android 笔记应用。'
-            '它可以本地优先使用，也可以连接自托管 Memos 服务进行同步。'
-            '应用提供 Memos 兼容 Markdown、图片、标签、提醒、搜索、WebDAV 备份、'
+        fallback: '小纸是一款本地优先的 Android 笔记应用。'
+            '笔记、标签和附件都存在这台手机上，不需要账号，也不会自己联网。'
+            '应用提供 Markdown 编辑、图片与视频、层级标签、提醒、搜索、WebDAV 备份、'
             '导入导出、系统分享、小组件和可选 AI 辅助等能力。'
             '（本条笔记在您正式使用后会自动删除）',
       );

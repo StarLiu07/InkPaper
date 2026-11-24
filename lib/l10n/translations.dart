@@ -283,11 +283,11 @@ class Translations {
       'zh': '支持层级标签、搜索和回顾，记录多了也能找回来',
       'en': 'Use nested tags, search, and review to find notes later.',
     },
-    'onboardingTitle3': {'zh': '随时随地同步', 'en': 'Sync Anytime, Anywhere'},
+    'onboardingTitle3': {'zh': '数据留在本机', 'en': 'Your Data Stays Here'},
     'onboardingDesc3': {
-      'zh': '连接你自己的 Memos 服务，多端同步由你掌控',
+      'zh': '笔记存在本机，不联网也能用；要带走就导出加密 ZIP 或同步到 WebDAV',
       'en':
-          'Connect your own Memos server and sync across devices on your terms.',
+          'Notes live on this device and work offline. To take them along, export an encrypted ZIP or sync to WebDAV.',
     },
     'onboardingTitle4': {'zh': '多平台支持', 'en': 'Multi-Platform Support'},
     'onboardingDesc4': {
@@ -469,12 +469,6 @@ class Translations {
       'en':
           '💡 Tip: Regular backups recommended. Please verify file format before importing.',
     },
-    'browserExtension': {'zh': 'Memos 浏览器插件', 'en': 'Memos Browser Extension'},
-    'browserExtensionDescription': {
-      'zh': '社区开发的浏览器扩展，支持 Chrome/Edge，可快速保存网页内容到 Memos',
-      'en':
-          'Community-developed browser extension for Chrome/Edge to save web content to Memos',
-    },
     'exportTab': {'zh': '导出备份', 'en': 'Export'},
     'importTab': {'zh': '导入历史', 'en': 'Import'},
     'backupInfoTitle': {'zh': '备份信息', 'en': 'Backup Info'},
@@ -638,14 +632,15 @@ class Translations {
       'en': 'Write to become a better you',
     },
     'appIntroduction': {
-      'zh': 'InkPaper 是一款面向个人记录和知识整理的笔记应用。你可以本地使用，也可以连接自己部署的 Memos 服务同步笔记。',
+      'zh':
+          'InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签和附件都保存在你自己的手机上，不需要账号，也不会自己联网；需要备份或换设备时，可以导出加密 ZIP 或同步到 WebDAV。',
       'en':
-          'InkPaper is a note app for personal capture and knowledge organization. You can use it locally or sync with your own self-hosted Memos service.',
+          'InkPaper is a local-first Android note app. Notes, tags, and attachments live on your own phone, with no account and no background syncing. To back up or move to a new device, export an encrypted ZIP or sync to WebDAV.',
     },
     'appTechDescription': {
-      'zh': '这些是当前版本已经开放的主要能力。不同 Memos 服务器版本的接口能力不同，应用会按服务器版本自动适配并尽量降级处理。',
+      'zh': '这些是当前版本已经开放的主要能力。全部数据都在本机数据库里，备份与恢复通过本地 ZIP 或 WebDAV 完成。',
       'en':
-          'These are the main capabilities available in this version. Memos server APIs vary by version, so the app adapts to the detected server version and falls back where needed.',
+          'These are the main capabilities available in this version. All data lives in the local database, and backup or restore runs through a local ZIP or WebDAV.',
     },
     'technicalDetails': {
       'zh':
@@ -669,10 +664,6 @@ class Translations {
     'officialWebsite': {'zh': '官方网站', 'en': 'Official Website'},
 
     // ===== 功能标签 =====
-    'memosExclusiveVersion': {
-      'zh': 'Memos 多版本适配',
-      'en': 'Memos Version Compatibility',
-    },
     'markdownSupport': {'zh': 'Markdown支持', 'en': 'Markdown Support'},
     'intelligentTagSystem': {'zh': '层级标签', 'en': 'Nested Tags'},
     'fullTextSearch': {'zh': '全文搜索', 'en': 'Full-Text Search'},
@@ -1971,15 +1962,16 @@ class Translations {
     },
     // ===== 首页欢迎笔记 =====
     'welcomeNoteContent': {
-      'zh': '小纸是一款面向个人知识记录的 Android 笔记应用。'
-          '它可以本地优先使用，也可以连接自托管 Memos 服务进行同步。'
-          '应用提供 Memos 兼容 Markdown、图片、标签、提醒、搜索、WebDAV 备份、'
+      'zh': '小纸是一款本地优先的 Android 笔记应用。'
+          '笔记、标签和附件都存在这台手机上，不需要账号，也不会自己联网。'
+          '应用提供 Markdown 编辑、图片与视频、层级标签、提醒、搜索、WebDAV 备份、'
           '导入导出、系统分享、小组件和可选 AI 辅助等能力。'
           '（本条笔记在您正式使用后会自动删除）',
-      'en': 'InkPaper is an Android note app for personal knowledge. '
-          'It works local-first, and can sync with a self-hosted Memos server. '
-          'It supports Memos-compatible Markdown, images, '
-          'tags, reminders, search, WebDAV backup, import/export, system share, '
+      'en': 'InkPaper is a local-first Android note app. '
+          'Notes, tags, and attachments live on this phone, with no account and '
+          'no background syncing. '
+          'It supports Markdown editing, images and videos, nested tags, '
+          'reminders, search, WebDAV backup, import/export, system share, '
           'widgets, and optional AI assistance. '
           '(This note disappears once you start using the app.)',
     },

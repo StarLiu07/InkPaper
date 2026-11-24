@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/config/app_config.dart' as Config;
+import 'package:inkpaper/l10n/translations.dart';
 import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -170,6 +171,74 @@ void main() {
         }
       }
 
+      expect(offenders, isEmpty, reason: offenders.join('\n'));
+    });
+  });
+
+  group('MI-01 引导页与关于页文案', () {
+    /// 这两处是用户没装过 App 时最先看到的承诺，账号体系退役后必须改口径。
+    const rewrittenCopyKeys = <String>[
+      'onboardingTitle3',
+      'onboardingDesc3',
+      'appIntroduction',
+      'appTechDescription',
+      'welcomeNoteContent',
+    ];
+
+    test('不再承诺 Memos 同步，改为本机存储 + ZIP + WebDAV', () {
+      for (final key in rewrittenCopyKeys) {
+        for (final lang in <String>['zh', 'en']) {
+          final text = Translations.get(key, lang);
+          expect(text, isNotEmpty, reason: '$key ($lang) 缺文案');
+          expect(
+            text.toLowerCase(),
+            isNot(contains('memos')),
+            reason: '$key ($lang) 还在提 Memos',
+          );
+          expect(
+            text,
+            isNot(contains('同步由你')),
+            reason: '$key ($lang) 还在承诺用户自己掌控同步',
+          );
+        }
+      }
+
+      expect(Translations.get('onboardingTitle3', 'zh'), '数据留在本机');
+      expect(
+        Translations.get('onboardingTitle3', 'en'),
+        'Your Data Stays Here',
+      );
+      expect(Translations.get('onboardingDesc3', 'zh'), contains('ZIP'));
+      expect(Translations.get('onboardingDesc3', 'zh'), contains('WebDAV'));
+      expect(Translations.get('onboardingDesc3', 'en'), contains('WebDAV'));
+      expect(Translations.get('appIntroduction', 'zh'), contains('手机'));
+      expect(Translations.get('appIntroduction', 'en'), contains('WebDAV'));
+    });
+
+    test('页面内的默认文案也不再出现旧同步承诺', () {
+      // 页面里另有一份 l10n 取不到时用的默认文案，容易和翻译表改漏一边。
+      const banned = <String>[
+        '随时随地同步',
+        '连接你自己的 Memos',
+        '多端同步由你选择',
+        '自部署 Memos',
+        '不同 Memos 服务器版本',
+        'Memos 多版本适配',
+        'Memos 浏览器插件',
+      ];
+      final offenders = <String>[];
+      for (final path in <String>[
+        'lib/screens/onboarding_screen.dart',
+        'lib/screens/about_screen.dart',
+        'lib/screens/import_export_main_screen.dart',
+      ]) {
+        final source = File(path).readAsStringSync();
+        for (final phrase in banned) {
+          if (source.contains(phrase)) {
+            offenders.add('$path  $phrase');
+          }
+        }
+      }
       expect(offenders, isEmpty, reason: offenders.join('\n'));
     });
   });

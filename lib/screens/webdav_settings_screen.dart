@@ -787,8 +787,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
         SwitchListTile(
           title: Text(l10n?.backupImageAttachments ?? '备份图片附件'),
           subtitle: Text(
-            l10n?.backupImageAttachmentsDesc ??
-                '开启后会把笔记里的本地图片和 Memos 图片一起备份到 WebDAV',
+            l10n?.backupImageAttachmentsDesc ?? '开启后会把笔记里的本地图片和视频一起备份到 WebDAV',
           ),
           value: _backupImages,
           onChanged: (value) => setState(() => _backupImages = value),
@@ -1283,7 +1282,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                         context,
                         question: '📤 "立即备份"是什么意思？',
                         answer:
-                            '立即备份会将所有本地笔记上传到 WebDAV 服务器。这是单向上传操作，不会下载或删除任何本地数据。开启“备份图片附件”后，会同时备份本地图片和可访问的 Memos 图片。',
+                            '立即备份会将所有本地笔记上传到 WebDAV 服务器。这是单向上传操作，不会下载或删除任何本地数据。开启“备份图片附件”后，会同时备份本机上的图片和视频；只剩服务器一份的旧附件已无法取回。',
                       ),
                       _buildFAQItem(
                         context,

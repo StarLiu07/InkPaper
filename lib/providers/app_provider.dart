@@ -2040,6 +2040,16 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   Future<bool> restoreRecentlyDeletedNote(String id) async {
     try {
       await _databaseService.restoreDeletedNote(id);
+      // 刚删掉的那条也在「最近删除」里：撤销窗口的标记和快照要一起清掉，
+      // 否则 [loadNotesFromLocal] 会把它当成「正在删除」继续过滤掉，
+      // 表现为恢复了但列表里看不到。
+      _notesStore.pendingDeleteIds.remove(id);
+      if (_notesStore.lastDeletedNote?.id == id) {
+        _notesStore.pendingDeleteCommitTimer?.cancel();
+        _notesStore.pendingDeleteCommitTimer = null;
+        _notesStore.lastDeletedNote = null;
+        _notesStore.lastDeletedIndex = null;
+      }
       await loadNotesFromLocal(reset: true);
       return true;
     } on Object catch (e) {

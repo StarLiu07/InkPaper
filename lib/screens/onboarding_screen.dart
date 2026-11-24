@@ -40,9 +40,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         gradient: [AppTheme.accentColor, AppTheme.primaryColor],
       ),
       OnboardingPage(
-        title: l10n?.onboardingTitle3 ?? '随时随地同步',
-        description: l10n?.onboardingDesc3 ?? '可连接官方服务器或自部署 Memos，多端同步由你选择',
-        iconData: Icons.sync_rounded,
+        title: l10n?.onboardingTitle3 ?? '数据留在本机',
+        description:
+            l10n?.onboardingDesc3 ?? '笔记存在本机，不联网也能用；要带走就导出加密 ZIP 或同步到 WebDAV',
+        iconData: Icons.backup_rounded,
         gradient: [AppTheme.primaryLightColor, AppTheme.accentColor],
       ),
       OnboardingPage(

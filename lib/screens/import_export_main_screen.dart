@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/themes/app_theme.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// 导入导出主页面
 /// 提供各种导入导出功能的入口
@@ -90,31 +89,6 @@ class ImportExportMainScreen extends StatelessWidget {
                     '从 Flomo 导出的 HTML 文件导入笔记',
             onTap: () {
               context.push('/settings/flomo-import');
-            },
-          ),
-
-          const SizedBox(height: 16),
-
-          // 浏览器插件
-          _buildOptionCard(
-            context: context,
-            cardColor: cardColor,
-            textColor: textColor,
-            secondaryTextColor: secondaryTextColor,
-            iconColor: iconColor,
-            icon: Icons.extension_rounded,
-            title: AppLocalizationsSimple.of(context)?.browserExtension ??
-                'Memos 浏览器扩展',
-            description: AppLocalizationsSimple.of(context)
-                    ?.browserExtensionDescription ??
-                '第三方浏览器扩展程序，支持 Chrome/Edge，可快速收集网页内容至 Memos',
-            onTap: () async {
-              final url = Uri.parse(
-                'https://github.com/lmm214/memos-bber/releases/tag/2023.09.19',
-              );
-              if (await canLaunchUrl(url)) {
-                await launchUrl(url, mode: LaunchMode.externalApplication);
-              }
             },
           ),
 
