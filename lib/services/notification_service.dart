@@ -362,9 +362,11 @@ class NotificationService {
       NotificationService.noteIdMapping[noteId] = noteIdString;
 
       // Android 使用原生 AlarmManager。
+      // noteIdString 随闹钟一路带到通知点击载荷，进程重启后也能定位原笔记。
       try {
         final success = await platform.invokeMethod('scheduleAlarm', {
           'noteId': noteId,
+          'noteIdString': noteIdString,
           'title': title,
           'body': body,
           'triggerTime': reminderTime.millisecondsSinceEpoch,

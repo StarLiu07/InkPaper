@@ -17,6 +17,7 @@ import 'package:inkpaper/services/feature_flag_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/observability_service.dart';
 import 'package:inkpaper/services/performance_monitor_service.dart';
+import 'package:inkpaper/services/reminder_tap_payload.dart';
 import 'package:inkpaper/services/startup_update_service.dart';
 import 'package:inkpaper/services/weread_sync_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
@@ -328,6 +329,21 @@ Future<void> _initializeApp() async {
     onDeepLink: (rawUrl) => _handleInkPaperDeepLink(appRouter, rawUrl),
   );
 
+  // 通知点击的统一入口：冷启动缓存补投与热启动直推都走这里，
+  // 靠点击令牌兜底去重，保证同一次点击只导航一次。
+  final reminderTapCoordinator = ReminderTapCoordinator(
+    navigate: (noteIdString) {
+      appRouter.router.go('/note/$noteIdString');
+    },
+    onReminderConsumed: (noteIdString) async {
+      final note = appProvider.notes.firstWhere((n) => n.id == noteIdString);
+      if (note.reminderTime != null) {
+        await appProvider.cancelNoteReminder(noteIdString);
+      }
+    },
+    legacyNoteIdLookup: (noteId) => NotificationService.noteIdMapping[noteId],
+  );
+
   platform.setMethodCallHandler((call) async {
     // 🔥🔥🔥 市场主流做法：通知触发时立即保存到数据库
     if (call.method == 'saveReminderNotification') {
@@ -365,13 +381,9 @@ Future<void> _initializeApp() async {
     }
     // 🔥 处理通知点击（用户查看通知）
     else if (call.method == 'openNote') {
-      // 🔥 关键修复：iOS传递的是字符串payload，Android传递的是int hashCode
-      final noteIdString = call.arguments is String
-          ? call.arguments as String
-          : (call.arguments is int
-              ? NotificationService.noteIdMapping[call.arguments as int]
-              : null);
-
+      // 新格式带字符串 ID 与点击令牌；老格式是裸 int/String，靠内存映射兜底。
+      // 解析不出来（老格式且映射已空）就安全回退，不导航到错误的笔记。
+      final noteIdString = reminderTapCoordinator.resolve(call.arguments);
       if (noteIdString == null) {
         return;
       }
@@ -462,11 +474,15 @@ Future<void> _initializeApp() async {
   Future<void> checkColdStartPayloads() async {
     try {
       final initialPayload = await platform.invokeMethod('getInitialPayload');
-      if (initialPayload != null && initialPayload is String) {
+      // 冷启动的通知点击：原生侧先缓存，由这里一次取走。
+      // 载荷可能是新格式（带字符串 ID 与点击令牌）或老格式裸 int，
+      // 老格式且内存映射已空时安全回退，不导航。
+      final noteIdString = reminderTapCoordinator.resolve(initialPayload);
+      if (noteIdString != null) {
         // 延迟跳转，确保应用完全初始化
         Future.delayed(const Duration(seconds: 1), () {
-          appRouter.router.go('/note/$initialPayload');
-          appProvider.cancelNoteReminder(initialPayload).catchError((_) {});
+          appRouter.router.go('/note/$noteIdString');
+          appProvider.cancelNoteReminder(noteIdString).catchError((_) {});
         });
       }
     } on Object catch (_) {

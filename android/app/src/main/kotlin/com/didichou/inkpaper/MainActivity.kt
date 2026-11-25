@@ -27,7 +27,27 @@ class MainActivity: FlutterActivity() {
     private val THUMB_CHANNEL = "com.didichou.inkpaper/thumbnail"
     private var methodChannel: MethodChannel? = null
     private var thumbnailChannel: MethodChannel? = null
-    private var pendingNoteId: Int? = null
+
+    /**
+     * 冷启动期间缓存的提醒点击载荷，由 Dart 的 `getInitialPayload` 一次取走。
+     *
+     * 载荷形如 `{noteId, noteIdString?, tapToken}`；`noteIdString` 与 `tapToken`
+     * 由新版本闹钟携带，老版本闹钟只有 `noteId`。
+     */
+    private var pendingReminderTap: Map<String, Any>? = null
+
+    /**
+     * Dart 是否已就绪接收提醒点击。
+     *
+     * 冷启动时 Dart 的 handler 还没注册，直接 `invokeMethod` 只会进引擎缓冲
+     * （容量 1，多余的被丢弃），因此这里先缓存；Dart 调用 `getInitialPayload`
+     * 时把标志置真，此后的点击直接推送。
+     *
+     * 置位与读取都在主线程完成：`getInitialPayload` 先置位再取缓存，
+     * 期间到达的点击一定走推送分支，不会漏。
+     */
+    private var reminderTapReady = false
+
     private var pendingSharedPayload: Map<String, Any>? = null
 
     /**
@@ -94,11 +114,12 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "scheduleAlarm" -> {
                     val noteId = call.argument<Int>("noteId") ?: 0
+                    val noteIdString = call.argument<String>("noteIdString")
                     val title = call.argument<String>("title") ?: ""
                     val body = call.argument<String>("body") ?: ""
                     val triggerTime = call.argument<Long>("triggerTime") ?: 0L
                     
-                    val success = scheduleAlarm(noteId, title, body, triggerTime)
+                    val success = scheduleAlarm(noteId, noteIdString, title, body, triggerTime)
                     result.success(success)
                 }
                 "cancelAlarm" -> {
@@ -116,12 +137,15 @@ class MainActivity: FlutterActivity() {
                 }
                 "getInitialNoteId" -> {
                     // 获取初始的noteId（从通知点击进入）
-                    result.success(pendingNoteId)
-                    pendingNoteId = null // 清空以避免重复处理
+                    result.success(pendingReminderTap?.get("noteId") as? Int)
+                    pendingReminderTap = null // 清空以避免重复处理
                 }
                 "getInitialPayload" -> {
-                    result.success(pendingNoteId)
-                    pendingNoteId = null
+                    // 冷启动的通知点击：先把通道标记为就绪，再取走缓存的载荷。
+                    // 置位在读取之前，期间新到达的点击会走推送分支，不会漏。
+                    reminderTapReady = true
+                    result.success(pendingReminderTap)
+                    pendingReminderTap = null
                 }
                 "getInitialSharedPayload" -> {
                     shareReady = true
@@ -336,23 +360,43 @@ class MainActivity: FlutterActivity() {
             // 🔥 处理通知点击
             val noteId = it.getIntExtra("noteId", -1)
             if (noteId != -1) {
+                // 字符串笔记 ID 随闹钟从调度端一路带到这里；老版本排下的闹钟没有它。
+                val noteIdString = it.getStringExtra("noteIdString")
+                // 点击令牌标识「这一次点击」：冷启动缓存补投与就绪后直推可能把
+                // 同一次点击送两次，Dart 侧靠它兜底去重。老闹钟没有令牌时按
+                // 本次 Intent 生成一个，保证两条交付路径拿到同一个值。
+                val tapToken = it.getStringExtra("tapToken")
+                    ?: "$noteId-${System.currentTimeMillis()}"
+
+                val payload = mutableMapOf<String, Any>(
+                    "noteId" to noteId,
+                    "tapToken" to tapToken
+                )
+                // noteIdString 可能为空（老版本排下的闹钟），只在有值时放进载荷。
+                noteIdString?.let { payload["noteIdString"] = it }
+
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
                 ReleaseLog.e("MainActivity", "🔥 收到通知点击！")
                 ReleaseLog.e("MainActivity", "noteId=$noteId")
-                ReleaseLog.e("MainActivity", "methodChannel is null: ${methodChannel == null}")
+                ReleaseLog.e("MainActivity", "noteIdString=$noteIdString")
+                ReleaseLog.e("MainActivity", "reminderTapReady=$reminderTapReady")
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
-                
-                // 如果Flutter已经准备好，直接通知
-                try {
-                    methodChannel?.invokeMethod("openNote", noteId)
-                    ReleaseLog.e("MainActivity", "✅ 已通过MethodChannel发送openNote消息")
-                } catch (e: Exception) {
-                    ReleaseLog.e("MainActivity", "❌ MethodChannel调用失败: ${e.message}")
+
+                if (reminderTapReady && methodChannel != null) {
+                    // Dart 侧 handler 已注册，直接推送。
+                    try {
+                        methodChannel?.invokeMethod("openNote", payload)
+                        ReleaseLog.e("MainActivity", "✅ 已通过MethodChannel发送openNote消息")
+                    } catch (e: Exception) {
+                        ReleaseLog.e("MainActivity", "❌ MethodChannel调用失败: ${e.message}")
+                    }
+                } else {
+                    // 冷启动：Dart 还没注册 handler，直接 invoke 只会进容量 1 的
+                    // 引擎缓冲（多余的被丢弃）。先缓存，等 Dart 调
+                    // getInitialPayload 时一次取走。
+                    pendingReminderTap = payload
+                    ReleaseLog.e("MainActivity", "pendingReminderTap已缓存: $payload")
                 }
-                
-                // 同时保存noteId等待Flutter查询（备用）
-                pendingNoteId = noteId
-                ReleaseLog.e("MainActivity", "pendingNoteId已设置为: $pendingNoteId")
             } 
             // 🔥 处理分享内容
             else if (
@@ -897,12 +941,23 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun scheduleAlarm(noteId: Int, title: String, body: String, triggerTime: Long): Boolean {
+    private fun scheduleAlarm(
+        noteId: Int,
+        noteIdString: String?,
+        title: String,
+        body: String,
+        triggerTime: Long
+    ): Boolean {
         return try {
             val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             
             val intent = Intent(this, AlarmReceiver::class.java).apply {
                 putExtra("noteId", noteId)
+                // 字符串笔记 ID 存进闹钟 Intent，闹钟触发时再写进通知点击 Intent，
+                // 这样进程重启后仍能定位原笔记。
+                if (noteIdString != null) {
+                    putExtra("noteIdString", noteIdString)
+                }
                 putExtra("title", title)
                 putExtra("body", body)
             }
