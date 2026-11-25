@@ -459,16 +459,18 @@ Future<void> _initializeApp() async {
   // ⚡ 三个冷启动载荷探测挪到首帧之后：它们只是延迟导航，晚几百毫秒
   // 完全无感，却能在首帧前省下三次 MethodChannel 往返。
   Future<void> checkColdStartPayloads() async {
-    try {
-      // 冷启动的通知点击：原生侧先缓存，由这里一次取走。
-      // 载荷可能是新格式（带字符串 ID 与点击令牌）或老格式裸 int，
-      // 老格式且内存映射已空时安全回退，不导航。
-      // 与热启动入口共用 coordinator：同一令牌只处理一次，且先到但后跳的
-      // 冷启动点击不会覆盖随后到达的新点击。
-      await reminderTapEntrypoints.handleColdStartPayload();
-    } on Object catch (_) {
-      // Cold-start payload is optional and may be unavailable on some platforms.
-    }
+    // 冷启动的通知点击：原生侧先缓存，由这里一次取走。
+    // 载荷可能是新格式（带字符串 ID 与点击令牌）或老格式裸 int，
+    // 老格式且内存映射已空时安全回退，不导航。
+    // 与热启动入口共用 coordinator：同一令牌只处理一次，且先到但后跳的
+    // 冷启动点击不会覆盖随后到达的新点击。
+    // 它与下面两项探测并行开始：通知点击要等首页把笔记加载出来（1s）才
+    // 导航，不能把这 1s 叠加到分享 / 深链的延迟之前。
+    unawaited(
+      reminderTapEntrypoints
+          .handleColdStartPayload()
+          .catchError((Object _) => false),
+    );
 
     try {
       final initialSharedPayload =
