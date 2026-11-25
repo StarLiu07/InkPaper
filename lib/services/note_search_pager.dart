@@ -129,14 +129,16 @@ Future<NoteSearchPage> collectNoteSearchPage({
     if (drained) {
       break;
     }
-    // 这一段没取满，说明数据库后面已经没有了；提前凑满一页时这里不成立，
-    // 「还有没有下一页」留给下一次查询去确认。
-    if (rows.length < limit) {
-      drained = true;
+    // 先看这一批有没有剩下没消费的行：凑满一页就提前收工时，哪怕这一批本身
+    // 不满 limit（比如末尾只剩两行、第一行就凑满了），剩下的行也必须留给下一次，
+    // 不能因为「短批」就认定数据库到底了——否则那些行永远到不了界面。
+    if (consumedInBatch < rows.length) {
       break;
     }
-    if (consumedInBatch < rows.length) {
-      // 这一批只消费了一部分就凑满一页，剩下的留给下一次
+    // 整批都消费完了，而且这一段本来就没取满，说明数据库后面已经没有了；
+    // 正好取满一页时这里不成立，「还有没有下一页」留给下一次查询去确认。
+    if (rows.length < limit) {
+      drained = true;
       break;
     }
   }

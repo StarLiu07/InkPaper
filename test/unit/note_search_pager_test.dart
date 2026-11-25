@@ -365,5 +365,41 @@ void main() {
       expect(page.hasCursor, isFalse);
       expect(page.hasMore, isFalse);
     });
+
+    test('末尾短批只消费了一部分时仍可续页，剩下的行留给下一页', () async {
+      // 真实库按 createdAt DESC, id DESC 给的顺序是 e, d, c, b, a，其中 e 被
+      // 可见性过滤掉。页长 3：首批跨两批才凑满（e,d,c 过滤掉 e；b,a 里取 b），
+      // 此时 b,a 这一批只消费了 b，a 必须留给下一页，不能因为短批就判到底。
+      final rows = <Map<String, dynamic>>[
+        _row('e', createdAt: _stamp(0)),
+        _row('d', createdAt: _stamp(1)),
+        _row('c', createdAt: _stamp(2)),
+        _row('b', createdAt: _stamp(3)),
+        _row('a', createdAt: _stamp(4)),
+      ];
+
+      final first = await collectNoteSearchPage(
+        fetchRows: (limit, afterCreatedAt, afterId) async =>
+            _slice(rows, limit, afterCreatedAt, afterId),
+        isVisible: (note) => note.id != 'e',
+        limit: 3,
+      );
+
+      expect(_ids(first.notes), <String>['d', 'c', 'b']);
+      expect(first.hasMore, isTrue);
+      expect(first.nextId, 'b');
+
+      final second = await collectNoteSearchPage(
+        fetchRows: (limit, afterCreatedAt, afterId) async =>
+            _slice(rows, limit, afterCreatedAt, afterId),
+        isVisible: (note) => note.id != 'e',
+        limit: 3,
+        afterCreatedAt: first.nextCreatedAt,
+        afterId: first.nextId,
+      );
+
+      expect(_ids(second.notes), <String>['a']);
+      expect(second.hasMore, isFalse);
+    });
   });
 }
