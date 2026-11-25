@@ -16,6 +16,10 @@ import 'package:inkpaper/services/memos_read_session.dart';
 ///
 /// 反过来，不能只拿远端 uid 当 ID：两台服务器上的 `abc` 是两条不同的笔记，
 /// 会被并成一条。所以 ID 里带一段来源指纹。
+///
+/// 整段 ID 只用 URL 安全字符（前缀 + 十六进制指纹 + 无补位 Base64URL 的 uid），
+/// 因为它会被原样拼进 `/note/$id` 这样的导航路径：路由会把 `%XX` 解码后再交给
+/// 页面，含转义的 ID 到了详情页就对不上库里的主键了。
 class MemosImportSource {
   /// 校验并构造来源身份。
   ///
@@ -67,8 +71,8 @@ class MemosImportSource {
 
   /// 来源指纹的短哈希：10 个十六进制字符。
   ///
-  /// 32 位足够把「同 uid 不同来源」分开（用户手上不会有 2^40 台服务器），
-  /// 又短到本地 ID 还能看清远端 uid。
+  /// 40 位足够把「同 uid 不同来源」分开（用户手上不会有 2^20 台服务器），
+  /// 又短到本地 ID 不至于太长。
   late final String fingerprint =
       sha1.convert(utf8.encode(key)).toString().substring(0, 10);
 
@@ -124,36 +128,20 @@ class MemosImportSource {
     ).toString();
   }
 
-  /// 把 uid 编码成 ID 里可读、且**可逆**的一段。
+  /// 把 uid 编成 ID 里的一段：**无补位 Base64URL**。
   ///
-  /// 只保留 `A-Za-z0-9._-`，其余按 UTF-8 字节写成 `%XX`（`%` 自己也会被转成
-  /// `%25`），所以这是一个单射：不同的 uid 一定编出不同的段。
+  /// 只用 `A-Za-z0-9-_`，全是 URL 路径里的安全字符，`Uri.parse` 不会改写它，
+  /// 所以本地 ID 拼进 `/note/$id` 之后能被 GoRouter 原样取回
+  /// （`state.pathParameters['id']`）。这一点很要紧：路由会把 `%20`、`%E6%96%87`
+  /// 这类转义**解码**再交给详情页，于是 `note 文` 被解码回带空格的原样，
+  /// 按 ID 查库自然查不到。
   ///
-  /// 早先的写法是「不安全就替换成 `_`，再补 6 位哈希」，那不是单射——`a/b` 会
-  /// 编成 `a_b-<哈希>`，而恰好名为 `a_b-<哈希>` 的合法 uid 原样通过，两条笔记
-  /// 会算出同一个本地 ID，后导入的那条被当成「已存在」悄悄丢掉。
-  ///
-  /// 顺带一提：uid 里的 `memos/` 前缀在 `MemosRemoteNote.normalizeId` 就已经
-  /// 剥掉了，这里的斜杠只可能来自别处（自定义 uid、手工构造的条目）。
+  /// 同时它是单射：Base64 的长度由输入长度决定，去掉补位 `=` 不产生歧义，
+  /// 不同的 uid 一定编出不同的段。早先的写法「不安全字符换成 `_` 再补 6 位
+  /// 哈希」不是单射——`a/b` 会编成 `a_b-<哈希>`，而恰好名为 `a_b-<哈希>` 的
+  /// 合法 uid 原样通过，两条笔记会算出同一个本地 ID。
   static String _encodeSegment(String uid) {
-    final encoded = StringBuffer();
-    for (final byte in utf8.encode(uid)) {
-      if (_isSafeByte(byte)) {
-        encoded.writeCharCode(byte);
-      } else {
-        encoded
-            .write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
-      }
-    }
-    return encoded.toString();
+    final encoded = base64Url.encode(utf8.encode(uid));
+    return encoded.endsWith('=') ? encoded.replaceAll('=', '') : encoded;
   }
-
-  /// `0-9` / `A-Z` / `a-z` / `.` / `-` / `_`：URL 与常见文件名都认的字符。
-  static bool _isSafeByte(int byte) =>
-      (byte >= 0x30 && byte <= 0x39) ||
-      (byte >= 0x41 && byte <= 0x5A) ||
-      (byte >= 0x61 && byte <= 0x7A) ||
-      byte == 0x2E ||
-      byte == 0x2D ||
-      byte == 0x5F;
 }

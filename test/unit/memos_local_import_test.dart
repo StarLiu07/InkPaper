@@ -195,6 +195,64 @@ void main() {
         <String>{'第一台', '镜像台'},
       );
     });
+
+    test('MIA-29 本地 ID 只含 URL 安全字符，能原样拼进 /note 路径', () {
+      final s = source();
+      const uid = 'note 文';
+      final id = s.localIdFor(uid);
+
+      expect(id, startsWith(MemosImportSource.localIdPrefix));
+      // URL 路径里不需要转义的字符：进了路由就不会被 percent 解码改写。
+      expect(RegExp(r'^[A-Za-z0-9._~-]+$').hasMatch(id), isTrue);
+      expect(id, isNot(contains('%')));
+      expect(id, isNot(contains('/')));
+      expect(id, isNot(contains(' ')));
+
+      // 原样通过：`Uri` 不改写它，路由也就解不出别的字符串。
+      expect(Uri.parse('/note/$id').toString(), '/note/$id');
+      expect(Uri.parse('/note/$id').pathSegments.last, id);
+
+      // 同源同 uid 稳定，不同 uid 各自独立（base64url 是单射）。
+      expect(source().localIdFor(uid), id);
+      expect(s.localIdFor('note 文'), isNot(s.localIdFor('note-文')));
+      expect(s.localIdFor(uid), isNot(s.localIdFor(_legacySanitizedUid(uid))));
+    });
+
+    test('MIA-30 特殊 UID 的引用映射与双向关系照常', () async {
+      final s = source();
+      const uidA = 'note 文';
+      const uidB = '引用 目标';
+      final list = _complete(<MemosRemoteNote>[
+        _remote(uidA, content: '看这条 [[memos/$uidB]]'),
+        _remote(uidB, content: '被引用的一条'),
+      ]);
+
+      final result = await importer().importNotes(source: s, result: list);
+      final stats = (result as MemosImportCompleted).stats;
+      expect(stats.inserted, 2);
+      expect(stats.rewrittenReferences, 1);
+      expect(stats.unresolvedReferences, 0);
+
+      final idA = s.localIdFor(uidA);
+      final idB = s.localIdFor(uidB);
+      final a = await DatabaseService().getNoteById(idA);
+      final b = await DatabaseService().getNoteById(idB);
+      expect(a!.content, '看这条 [[$idB]]');
+      expect(a.relations.single['type'], 'REFERENCE');
+      expect(a.relations.single['relatedMemoId'], idB);
+      expect(b!.relations.single['type'], 'REFERENCED_BY');
+      expect(b.relations.single['memoId'], idA);
+
+      // 同源重导：两条都认得出，引用也不会再被重写一遍。
+      final again = await importer().importNotes(source: s, result: list);
+      final againStats = (again as MemosImportCompleted).stats;
+      expect(againStats.inserted, 0);
+      expect(againStats.skippedExisting, 2);
+      expect(
+        (await DatabaseService().getNoteById(idA))!.content,
+        '看这条 [[$idB]]',
+      );
+    });
   });
 
   group('重复导入 — 跳过已存在、保留本地状态', () {
