@@ -1,0 +1,990 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:inkpaper/models/memos_remote_note.dart';
+import 'package:inkpaper/services/api_service_factory.dart';
+import 'package:inkpaper/services/memos_resource_service.dart';
+
+/// 只读会话的失败分类。
+///
+/// 导入界面要能分别给出「地址错了 / 令牌过期 / 不是 Memos / 账号取不到 /
+/// 网络不通」这几种提示，所以错误必须是可判别的枚举，而不是一段文案。
+enum MemosReadErrorKind {
+  invalidServerUrl,
+  missingAccessToken,
+  network,
+  timeout,
+  unauthorized,
+  notMemosServer,
+  httpError,
+  malformedResponse,
+  missingAccountIdentity,
+  invalidResourcePath,
+  attachmentTooLarge,
+}
+
+/// 一次只读请求失败的描述。[statusCode] 只在 HTTP 层失败时存在。
+class MemosReadError {
+  const MemosReadError(this.kind, this.message, {this.statusCode});
+
+  final MemosReadErrorKind kind;
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() =>
+      statusCode == null ? message : '$message (HTTP $statusCode)';
+}
+
+class MemosReadException implements Exception {
+  const MemosReadException(this.error);
+
+  final MemosReadError error;
+
+  MemosReadErrorKind get kind => error.kind;
+
+  @override
+  String toString() =>
+      'MemosReadException(${error.kind.name}): ${error.message}';
+}
+
+/// 拉不完的原因。无论如何都不等于「服务端就这些」。
+enum MemosNotesPartialReason {
+  /// 服务端把同一个续页令牌发了两次，分页不会前进。
+  duplicatePageToken,
+
+  /// 到了调用方的页数上限，服务端还有续页。
+  pageLimitReached,
+
+  /// 中途某一页 HTTP 失败 / 超时 / 断网。
+  requestFailed,
+
+  /// 某一页的 JSON 结构不是预期形状。
+  malformedPage,
+}
+
+/// 笔记清单的四种结果。
+///
+/// 「完整空清单」单独成一态，是因为导入必须能区分「这台服务器真的没笔记」
+/// 和「一条都没读到（可能分页/权限出问题）」——前者可以直接结束，后者要报错。
+sealed class MemosNotesResult {
+  const MemosNotesResult();
+
+  /// 已经读到的笔记；[MemosNotesFailed] 恒为空。
+  List<MemosRemoteNote> get notes;
+}
+
+/// 读到了终止页（服务端明确没有下一页），且清单非空。
+class MemosNotesComplete extends MemosNotesResult {
+  const MemosNotesComplete(this.notes);
+
+  @override
+  final List<MemosRemoteNote> notes;
+}
+
+/// 读到了终止页，服务端确实一条笔记都没有。
+class MemosNotesEmpty extends MemosNotesResult {
+  const MemosNotesEmpty();
+
+  @override
+  List<MemosRemoteNote> get notes => const <MemosRemoteNote>[];
+}
+
+/// 读到了 [notes]，但明确知道还有没读到的部分。
+class MemosNotesPartial extends MemosNotesResult {
+  const MemosNotesPartial({
+    required this.notes,
+    required this.reason,
+    required this.detail,
+  });
+
+  @override
+  final List<MemosRemoteNote> notes;
+  final MemosNotesPartialReason reason;
+
+  /// 给人看的说明，例如「第 3 页返回 HTTP 500」。
+  final String detail;
+}
+
+/// 一条都没读到就失败了（第一页就失败），或身份在使用中失效。
+class MemosNotesFailed extends MemosNotesResult {
+  const MemosNotesFailed(this.error);
+
+  final MemosReadError error;
+
+  @override
+  List<MemosRemoteNote> get notes => const <MemosRemoteNote>[];
+}
+
+/// 会话发出去的一条请求，用于核对「只调只读接口」和「跨域不带凭据」。
+///
+/// 只记方法与完整 URL（含查询串，便于确认分页参数），不记任何请求头，
+/// 所以日志本身不含令牌。
+class MemosRequestRecord {
+  const MemosRequestRecord({
+    required this.method,
+    required this.url,
+    required this.sentCredentials,
+  });
+
+  final String method;
+  final String url;
+
+  /// 这次请求是否带上了 `Authorization` / `Cookie`。
+  final bool sentCredentials;
+
+  @override
+  String toString() => '$method $url (credentials: $sentCredentials)';
+}
+
+/// 一次附件下载的结果。
+class MemosAttachmentData {
+  const MemosAttachmentData({
+    required this.bytes,
+    required this.sourceUrl,
+    required this.isCrossOrigin,
+    this.contentType,
+  });
+
+  final Uint8List bytes;
+  final String sourceUrl;
+
+  /// 资源不在会话服务器同源上：这种情况下**没有**携带任何 Memos 凭据。
+  final bool isCrossOrigin;
+  final String? contentType;
+}
+
+/// 供「从 Memos 导入」使用的独立只读会话。
+///
+/// 设计约束（MI-02）：
+/// * 只读。会话里没有任何写接口，请求方法只会是 `GET`，或语义为读取的
+///   `POST /api/v1/auth/status`（老版本用它代替 `auth/me` 取当前账号）。
+/// * 凭据只留在会话里。访问令牌是私有字段，且只在 [_send] 里、且仅当目标
+///   与创建会话时验证过的 origin 同源时才写进请求头；跨域资源一律不带。
+/// * 必须验证过才能用。[connect] 是唯一的构造入口，它在返回前完成服务器与
+///   账号身份验证；取不到账号标识时直接抛 [MemosReadErrorKind
+///   .missingAccountIdentity]，不会退化成「匿名成功」。
+/// * 本类不碰本地库：笔记落库、去重、引用映射、附件持久化都由后续导入任务做。
+class MemosReadSession {
+  MemosReadSession._({
+    required http.Client client,
+    required bool ownsClient,
+    required String serverBaseUrl,
+    required String serverOrigin,
+    required String accessToken,
+    required Duration timeout,
+  })  : _client = client,
+        _ownsClient = ownsClient,
+        baseUrl = serverBaseUrl,
+        _origin = serverOrigin,
+        _accessToken = accessToken,
+        _timeout = timeout,
+        _resources = MemosResourceService(baseUrl: serverBaseUrl);
+
+  /// 打开一个只读会话：校验地址、探版本、验账号，全部通过才返回。
+  ///
+  /// [client] 只给测试注入；不传时由会话自己建并在 [close] 里关掉。
+  static Future<MemosReadSession> connect({
+    required String serverUrl,
+    required String accessToken,
+    http.Client? client,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final normalized = _normalizeServerUrl(serverUrl);
+    final token = accessToken.trim();
+    if (token.isEmpty) {
+      throw const MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.missingAccessToken,
+          '访问令牌不能为空，请先在 Memos 里生成一个访问令牌',
+        ),
+      );
+    }
+
+    final session = MemosReadSession._(
+      client: client ?? http.Client(),
+      ownsClient: client == null,
+      serverBaseUrl: normalized,
+      serverOrigin: Uri.parse(normalized).origin,
+      accessToken: token,
+      timeout: timeout,
+    );
+
+    try {
+      await session._initialize();
+      return session;
+    } on Object {
+      session.close();
+      rethrow;
+    }
+  }
+
+  /// 单次附件下载的默认上限。整块进内存，超过就明确报错而不是赌 OOM。
+  static const int defaultMaxAttachmentBytes = 32 * 1024 * 1024;
+
+  /// 请求日志上限。导入一份清单也就几百次请求，留这个量够排查了。
+  static const int _maxRequestLogEntries = 512;
+
+  static const Map<String, String> _jsonHeaders = <String, String>{
+    'Accept': 'application/json',
+  };
+
+  /// 规范化后的服务器地址（无尾斜杠），所有请求都以它为前缀。
+  final String baseUrl;
+
+  final String _origin;
+  final http.Client _client;
+  final bool _ownsClient;
+  final String _accessToken;
+  final Duration _timeout;
+  final MemosResourceService _resources;
+
+  final List<MemosRequestRecord> _requestLog = <MemosRequestRecord>[];
+
+  int _serverVersion = 0;
+  String _accountId = '';
+  String? _accountName;
+
+  /// 服务端小版本号（26 表示 v0.26.x）。分页与端点形态由它决定。
+  int get serverVersion => _serverVersion;
+
+  /// 已验证账号的标识（服务端 id；id 缺失时退化成 username）。
+  String get accountId => _accountId;
+
+  /// 账号名（username / nickname），只用于展示。
+  String? get accountName => _accountName;
+
+  /// 到目前为止发出的请求，按时间顺序。用于核对只读性与凭据范围。
+  List<MemosRequestRecord> get requestLog =>
+      List<MemosRequestRecord>.unmodifiable(_requestLog);
+
+  void close() {
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  // ── 会话建立 ─────────────────────────────────────────────────────────────
+
+  Future<void> _initialize() async {
+    final detected = await _detectServerVersion();
+    final account = await _verifyAccount(detected);
+    _serverVersion = account.version;
+    _accountId = account.accountId;
+    _accountName = account.accountName;
+  }
+
+  /// 版本探测只是「少走弯路」，失败不算错：自建实例常把
+  /// `/workspace/profile` 藏在反代后面，那就按账号接口的返回形态判断。
+  Future<int?> _detectServerVersion() async {
+    try {
+      final response = await _send(
+        'GET',
+        Uri.parse('$baseUrl/api/v1/workspace/profile'),
+        headers: _jsonHeaders,
+        // 公开端点，不需要令牌：少一次令牌出门的机会。
+        withCredentials: false,
+      );
+      if (response.statusCode != 200) {
+        return null;
+      }
+      final decoded = _decodeJsonBody(response);
+      if (decoded is! Map) {
+        return null;
+      }
+      final rawVersion = Map<String, dynamic>.from(decoded)['version'];
+      if (rawVersion is! String) {
+        return null;
+      }
+      return _minorVersion(rawVersion);
+    } on MemosReadException {
+      return null;
+    }
+  }
+
+  Future<({int version, String accountId, String? accountName})> _verifyAccount(
+    int? detected,
+  ) async {
+    // 端点形态只有三套（v0.26+ / v0.22–25 / v0.21），按「探测到的版本优先」
+    // 排序试一遍。同一台服务器通常只有一套能通，所以 404/405 时换下一套，
+    // 其它错误（超时、断网、令牌失效）换端点也是白试，直接抛。
+    final attempts = <int>[];
+    if (detected != null) {
+      attempts.add(_endpointVersionFor(detected));
+    }
+    for (final candidate in const <int>[26, 22, 21]) {
+      if (!attempts.contains(candidate)) {
+        attempts.add(candidate);
+      }
+    }
+
+    for (final endpointVersion in attempts) {
+      try {
+        final account = await _fetchAccount(endpointVersion);
+        return (
+          version: _resolvedVersion(endpointVersion, detected),
+          accountId: account.id,
+          accountName: account.name,
+        );
+      } on MemosReadException catch (error) {
+        if (error.kind != MemosReadErrorKind.httpError) {
+          rethrow;
+        }
+        final statusCode = error.error.statusCode;
+        if (statusCode != 404 && statusCode != 405) {
+          rethrow;
+        }
+      }
+    }
+
+    // 三套端点全是 404/405：这不是「读不到数据」，而是根本不认这个地址。
+    throw const MemosReadException(
+      MemosReadError(
+        MemosReadErrorKind.notMemosServer,
+        '没认出这是 Memos 服务器：账号接口都返回 404，请确认地址是否少了路径前缀',
+      ),
+    );
+  }
+
+  Future<({String id, String? name})> _fetchAccount(
+    int endpointVersion,
+  ) async {
+    final http.Response response;
+    if (endpointVersion >= 26) {
+      response = await _send(
+        'GET',
+        Uri.parse('$baseUrl/api/v1/auth/me'),
+        headers: _jsonHeaders,
+      );
+    } else if (endpointVersion >= 22) {
+      // 老版本只有这个接口能取当前账号；语义是读取状态，不是写入。
+      response = await _send(
+        'POST',
+        Uri.parse('$baseUrl/api/v1/auth/status'),
+        headers: _jsonHeaders,
+      );
+    } else {
+      response = await _send(
+        'GET',
+        Uri.parse('$baseUrl/api/v1/user/me'),
+        headers: _jsonHeaders,
+      );
+    }
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.unauthorized,
+          '访问令牌无效或已过期',
+          statusCode: response.statusCode,
+        ),
+      );
+    }
+    if (response.statusCode != 200) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.httpError,
+          '账号身份验证失败',
+          statusCode: response.statusCode,
+        ),
+      );
+    }
+
+    final decoded = _decodeJsonBody(response);
+    if (decoded is! Map) {
+      throw const MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.malformedResponse,
+          '账号接口返回的不是对象',
+        ),
+      );
+    }
+    final payload = Map<String, dynamic>.from(decoded);
+
+    final rawUser = payload['user'];
+    final user = rawUser is Map ? Map<String, dynamic>.from(rawUser) : payload;
+
+    // v0.21 用数字 `id`，v0.22+ 用 `name: users/<id>`，两代都可能还有 username。
+    var id = user['id']?.toString().trim() ?? '';
+    if (id.contains('/')) {
+      id = id.split('/').last;
+    }
+    if (id.isEmpty) {
+      final name = user['name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) {
+        id = name.contains('/') ? name.split('/').last : name;
+      }
+    }
+
+    final username = user['username']?.toString().trim() ?? '';
+    if (id.isEmpty && username.isEmpty) {
+      throw const MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.missingAccountIdentity,
+          '服务器没有返回账号标识（缺 id / name / username），无法确认导入来源',
+        ),
+      );
+    }
+
+    final nickname = user['nickname']?.toString().trim() ?? '';
+    final displayName = username.isNotEmpty
+        ? username
+        : (nickname.isNotEmpty ? nickname : (id.isNotEmpty ? id : null));
+    return (id: id.isNotEmpty ? id : username, name: displayName);
+  }
+
+  // ── 笔记清单 ─────────────────────────────────────────────────────────────
+
+  /// 读取服务器上的笔记清单。
+  ///
+  /// 结果区分四种：完整、完整空、部分、失败。**只有拿到终止页**（服务端不再
+  /// 下发续页令牌）才可能是完整；重复令牌、页数上限、中途失败一律是「部分」，
+  /// 调用方据此决定要不要提示「只导入了前 N 条」。
+  Future<MemosNotesResult> listNotes({
+    int pageSize = 100,
+    int maxPages = 200,
+  }) async {
+    if (pageSize <= 0) {
+      throw ArgumentError.value(pageSize, 'pageSize', '必须为正数');
+    }
+    if (maxPages <= 0) {
+      throw ArgumentError.value(maxPages, 'maxPages', '必须为正数');
+    }
+    if (_serverVersion >= 22) {
+      return _listPaged(pageSize: pageSize, maxPages: maxPages);
+    }
+    return _listLegacy();
+  }
+
+  /// v0.21：一次返回裸数组，没有分页也没有续页令牌。
+  Future<MemosNotesResult> _listLegacy() async {
+    final http.Response response;
+    try {
+      response = await _send(
+        'GET',
+        Uri.parse('$baseUrl/api/v1/memo'),
+        headers: _jsonHeaders,
+      );
+    } on MemosReadException catch (error) {
+      return MemosNotesFailed(error.error);
+    }
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      return MemosNotesFailed(
+        MemosReadError(
+          MemosReadErrorKind.unauthorized,
+          '访问令牌无效或已过期',
+          statusCode: response.statusCode,
+        ),
+      );
+    }
+    if (response.statusCode != 200) {
+      return MemosNotesFailed(
+        MemosReadError(
+          MemosReadErrorKind.httpError,
+          '获取笔记清单失败',
+          statusCode: response.statusCode,
+        ),
+      );
+    }
+
+    final Object? decoded;
+    try {
+      decoded = _decodeJsonBody(response);
+    } on MemosReadException catch (error) {
+      return MemosNotesFailed(error.error);
+    }
+    if (decoded is! List) {
+      return const MemosNotesFailed(
+        MemosReadError(
+          MemosReadErrorKind.malformedResponse,
+          '旧版笔记接口返回的不是数组',
+        ),
+      );
+    }
+
+    final notes = _parseNotes(decoded);
+    return notes.isEmpty
+        ? const MemosNotesEmpty()
+        : MemosNotesComplete(List<MemosRemoteNote>.unmodifiable(notes));
+  }
+
+  /// v0.22+：`pageToken` 续拉，直到服务端不再给令牌。
+  Future<MemosNotesResult> _listPaged({
+    required int pageSize,
+    required int maxPages,
+  }) async {
+    final endpoint = Uri.parse('$baseUrl/api/v1/memos');
+    final notes = <MemosRemoteNote>[];
+    final usedTokens = <String>{};
+    String? pageToken;
+    var fetchedPages = 0;
+
+    while (true) {
+      final tokenForQuery = pageToken;
+      final uri = endpoint.replace(
+        queryParameters: <String, String>{
+          'pageSize': '$pageSize',
+          if (tokenForQuery != null) 'pageToken': tokenForQuery,
+        },
+      );
+
+      final http.Response response;
+      try {
+        response = await _send('GET', uri, headers: _jsonHeaders);
+      } on MemosReadException catch (error) {
+        return _stopMidway(
+          error.error,
+          notes,
+          MemosNotesPartialReason.requestFailed,
+          '第 ${fetchedPages + 1} 页请求失败：${error.error.message}',
+        );
+      }
+
+      // 令牌失效是「这次导入不能继续」，不是「只读到一部分」：中途还没读的
+      // 页也没法再读，按失败上报，避免上层把半份清单当结果收下。
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return MemosNotesFailed(
+          MemosReadError(
+            MemosReadErrorKind.unauthorized,
+            '访问令牌在读取过程中失效',
+            statusCode: response.statusCode,
+          ),
+        );
+      }
+      if (response.statusCode != 200) {
+        return _stopMidway(
+          MemosReadError(
+            MemosReadErrorKind.httpError,
+            '获取笔记清单失败',
+            statusCode: response.statusCode,
+          ),
+          notes,
+          MemosNotesPartialReason.requestFailed,
+          '第 ${fetchedPages + 1} 页返回 HTTP ${response.statusCode}',
+        );
+      }
+
+      final Object? decoded;
+      try {
+        decoded = _decodeJsonBody(response);
+      } on MemosReadException catch (error) {
+        return _stopMidway(
+          error.error,
+          notes,
+          MemosNotesPartialReason.malformedPage,
+          '第 ${fetchedPages + 1} 页响应无法解析',
+        );
+      }
+      if (decoded is! Map) {
+        return _stopMidway(
+          const MemosReadError(
+            MemosReadErrorKind.malformedResponse,
+            '笔记清单响应不是对象',
+          ),
+          notes,
+          MemosNotesPartialReason.malformedPage,
+          '第 ${fetchedPages + 1} 页响应不是对象',
+        );
+      }
+
+      final page = Map<String, dynamic>.from(decoded);
+      final pageMemos = page['memos'];
+      if (pageMemos is! List) {
+        return _stopMidway(
+          const MemosReadError(
+            MemosReadErrorKind.malformedResponse,
+            '笔记清单响应缺少 memos 数组',
+          ),
+          notes,
+          MemosNotesPartialReason.malformedPage,
+          '第 ${fetchedPages + 1} 页没有 memos 数组',
+        );
+      }
+
+      notes.addAll(_parseNotes(pageMemos));
+      fetchedPages++;
+
+      final nextToken = page['nextPageToken']?.toString() ?? '';
+      if (nextToken.isEmpty) {
+        // 唯一的完整出口：服务端明确表示没有下一页。
+        return notes.isEmpty
+            ? const MemosNotesEmpty()
+            : MemosNotesComplete(List<MemosRemoteNote>.unmodifiable(notes));
+      }
+
+      if (usedTokens.contains(nextToken)) {
+        return MemosNotesPartial(
+          notes: List<MemosRemoteNote>.unmodifiable(notes),
+          reason: MemosNotesPartialReason.duplicatePageToken,
+          detail: '服务端在第 $fetchedPages 页后重复下发续页令牌，后续内容未读取',
+        );
+      }
+      usedTokens.add(nextToken);
+
+      if (fetchedPages >= maxPages) {
+        return MemosNotesPartial(
+          notes: List<MemosRemoteNote>.unmodifiable(notes),
+          reason: MemosNotesPartialReason.pageLimitReached,
+          detail: '已读 $fetchedPages 页（上限），服务端仍有续页',
+        );
+      }
+
+      pageToken = nextToken;
+    }
+  }
+
+  /// 中途停下的统一出口：一条都没读到算失败，读到了就算部分。
+  MemosNotesResult _stopMidway(
+    MemosReadError error,
+    List<MemosRemoteNote> notes,
+    MemosNotesPartialReason reason,
+    String detail,
+  ) {
+    if (notes.isEmpty) {
+      return MemosNotesFailed(error);
+    }
+    return MemosNotesPartial(
+      notes: List<MemosRemoteNote>.unmodifiable(notes),
+      reason: reason,
+      detail: detail,
+    );
+  }
+
+  List<MemosRemoteNote> _parseNotes(List<dynamic> rawList) {
+    final parsed = <MemosRemoteNote>[];
+    for (final entry in rawList) {
+      if (entry is! Map) {
+        continue;
+      }
+      parsed.add(MemosRemoteNote.fromJson(Map<String, dynamic>.from(entry)));
+    }
+    return parsed;
+  }
+
+  // ── 附件 ─────────────────────────────────────────────────────────────────
+
+  /// 把笔记里的资源路径解析成可下载的绝对地址。
+  ///
+  /// 只接受服务器资源路径（`/file/…`、`/o/r/…`、`attachments/…`）或完整
+  /// http(s) 链接；本地相对路径一律拒绝，免得把 `images/x.jpg` 这种本地命中
+  /// 拼到服务器域名下拼出一个假地址。
+  Uri resolve(String pathOrUrl) {
+    final trimmed = pathOrUrl.trim();
+    if (trimmed.isEmpty) {
+      throw const MemosReadException(
+        MemosReadError(MemosReadErrorKind.invalidResourcePath, '资源路径为空'),
+      );
+    }
+    final isAbsolute =
+        trimmed.startsWith('http://') || trimmed.startsWith('https://');
+    if (!isAbsolute && !MemosResourceService.isServerResourcePath(trimmed)) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.invalidResourcePath,
+          '不是服务器资源路径：$trimmed',
+        ),
+      );
+    }
+
+    final resolved = Uri.tryParse(_resources.buildImageUrl(trimmed));
+    if (resolved == null || !resolved.hasScheme || resolved.host.isEmpty) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.invalidResourcePath,
+          '无法解析资源地址：$trimmed',
+        ),
+      );
+    }
+    return resolved;
+  }
+
+  /// 下载一个附件。
+  ///
+  /// 同源请求带令牌；跨域（资源外链到图床 / CDN）不带任何 Memos 凭据，
+  /// 结果里用 [MemosAttachmentData.isCrossOrigin] 标出来。
+  Future<MemosAttachmentData> readAttachment(
+    String pathOrUrl, {
+    int maxBytes = defaultMaxAttachmentBytes,
+  }) async {
+    if (maxBytes <= 0) {
+      throw ArgumentError.value(maxBytes, 'maxBytes', '必须为正数');
+    }
+    final uri = resolve(pathOrUrl);
+    final isCrossOrigin = !_isSameOrigin(uri);
+
+    final http.Response response;
+    try {
+      response = await _send(
+        'GET',
+        uri,
+        headers: const <String, String>{'Accept': '*/*'},
+      );
+    } on MemosReadException catch (error) {
+      throw MemosReadException(
+        MemosReadError(
+          error.kind,
+          '下载附件失败：${error.error.message}',
+          statusCode: error.error.statusCode,
+        ),
+      );
+    }
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.unauthorized,
+          '下载附件时访问令牌无效或已过期',
+          statusCode: response.statusCode,
+        ),
+      );
+    }
+    if (response.statusCode != 200) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.httpError,
+          '下载附件失败',
+          statusCode: response.statusCode,
+        ),
+      );
+    }
+
+    final declaredLength = int.tryParse(
+      response.headers['content-length'] ?? '',
+    );
+    if (declaredLength != null && declaredLength > maxBytes) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.attachmentTooLarge,
+          '附件超过单次下载上限（$maxBytes 字节），已跳过：$uri',
+        ),
+      );
+    }
+
+    final bytes = response.bodyBytes;
+    if (bytes.length > maxBytes) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.attachmentTooLarge,
+          '附件超过单次下载上限（$maxBytes 字节），已跳过：$uri',
+        ),
+      );
+    }
+
+    return MemosAttachmentData(
+      bytes: bytes,
+      sourceUrl: uri.toString(),
+      isCrossOrigin: isCrossOrigin,
+      contentType: response.headers['content-type'],
+    );
+  }
+
+  // ── 传输 ─────────────────────────────────────────────────────────────────
+
+  /// 所有请求的唯一出口：凭据在这里按「是否同源 + 是否声明需要」决定加不加。
+  ///
+  /// 不自动跟随重定向（`followRedirects = false`），改为自己跟一跳：同源才
+  /// 继续，跨源直接报错。否则一个 302 就能把 `Authorization` 带去别的域名。
+  Future<http.Response> _send(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    String? body,
+    bool withCredentials = true,
+    int maxRedirects = 3,
+  }) async {
+    var target = uri;
+    var hops = 0;
+
+    while (true) {
+      final attachCredentials = withCredentials && _isSameOrigin(target);
+      final request = http.Request(method, target)..followRedirects = false;
+      if (headers != null) {
+        request.headers.addAll(headers);
+      }
+      if (attachCredentials) {
+        request.headers.addAll(_authHeaders());
+      }
+      if (body != null) {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = body;
+      }
+
+      _record(method, target, attachCredentials);
+      final response = await _execute(request);
+
+      final location = response.headers['location'];
+      final isRedirect =
+          response.statusCode >= 300 && response.statusCode < 400;
+      if (!isRedirect || location == null || location.isEmpty) {
+        return response;
+      }
+
+      final next = target.resolve(location);
+      if (!_isSameOrigin(next)) {
+        throw MemosReadException(
+          MemosReadError(
+            MemosReadErrorKind.httpError,
+            '服务器把请求重定向到其他来源（${next.host}），为保护访问令牌已停止跟随',
+            statusCode: response.statusCode,
+          ),
+        );
+      }
+      hops++;
+      if (hops > maxRedirects) {
+        throw MemosReadException(
+          MemosReadError(
+            MemosReadErrorKind.httpError,
+            '重定向次数过多（超过 $maxRedirects 次）',
+            statusCode: response.statusCode,
+          ),
+        );
+      }
+      target = next;
+    }
+  }
+
+  Future<http.Response> _execute(http.Request request) async {
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      return await http.Response.fromStream(streamed).timeout(_timeout);
+    } on TimeoutException {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.timeout,
+          '请求超时（${request.url.path}）',
+        ),
+      );
+    } on HandshakeException catch (error) {
+      throw MemosReadException(
+        MemosReadError(MemosReadErrorKind.network, 'TLS 握手失败：${error.message}'),
+      );
+    } on SocketException catch (error) {
+      throw MemosReadException(
+        MemosReadError(MemosReadErrorKind.network, '无法连接到服务器：${error.message}'),
+      );
+    } on http.ClientException catch (error) {
+      throw MemosReadException(
+        MemosReadError(MemosReadErrorKind.network, '网络请求失败：${error.message}'),
+      );
+    }
+  }
+
+  Map<String, String> _authHeaders() => <String, String>{
+        'Authorization': 'Bearer $_accessToken',
+        // v0.22–v0.25 的服务器只认 Cookie 里的令牌，两个都带着才都通。
+        'Cookie': 'memos.access-token=$_accessToken',
+      };
+
+  bool _isSameOrigin(Uri uri) {
+    if (!uri.hasScheme || uri.host.isEmpty) {
+      return false;
+    }
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      return false;
+    }
+    return uri.origin == _origin;
+  }
+
+  void _record(String method, Uri uri, bool sentCredentials) {
+    if (_requestLog.length >= _maxRequestLogEntries) {
+      _requestLog.removeAt(0);
+    }
+    _requestLog.add(
+      MemosRequestRecord(
+        method: method,
+        url: uri.toString(),
+        sentCredentials: sentCredentials,
+      ),
+    );
+  }
+
+  /// 统一按 UTF-8 解码。
+  ///
+  /// `http.Response.body` 在没有 charset 时按 latin1 解，中文笔记会变成乱码
+  /// 甚至直接抛异常；服务器给的 JSON 实际都是 UTF-8。
+  Object? _decodeJsonBody(http.Response response) {
+    final text = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (text.trim().isEmpty) {
+      throw const MemosReadException(
+        MemosReadError(MemosReadErrorKind.malformedResponse, '服务器返回空响应'),
+      );
+    }
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      throw const MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.malformedResponse,
+          '服务器返回的内容不是合法 JSON',
+        ),
+      );
+    }
+  }
+
+  static String _normalizeServerUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      throw const MemosReadException(
+        MemosReadError(MemosReadErrorKind.invalidServerUrl, '服务器地址不能为空'),
+      );
+    }
+
+    final String normalized;
+    try {
+      normalized = ApiServiceFactory.normalizeApiUrl(trimmed);
+    } on Object {
+      throw const MemosReadException(
+        MemosReadError(MemosReadErrorKind.invalidServerUrl, '服务器地址格式不正确'),
+      );
+    }
+
+    final uri = Uri.tryParse(normalized);
+    final scheme = uri?.scheme.toLowerCase() ?? '';
+    if (uri == null ||
+        uri.host.isEmpty ||
+        !(uri.hasScheme && (scheme == 'http' || scheme == 'https'))) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.invalidServerUrl,
+          '服务器地址格式不正确：$raw',
+        ),
+      );
+    }
+    return normalized;
+  }
+
+  static int? _minorVersion(String rawVersion) {
+    final cleaned = rawVersion.trim().replaceFirst(RegExp('^[vV]'), '');
+    final parts = cleaned.split('.');
+    if (parts.length < 2) {
+      return int.tryParse(cleaned);
+    }
+    return int.tryParse(parts[1]);
+  }
+
+  /// 把具体版本折成「端点形态」：>=26 / 22–25 / <=21。
+  static int _endpointVersionFor(int minor) {
+    if (minor >= 26) {
+      return 26;
+    }
+    if (minor >= 22) {
+      return 22;
+    }
+    return 21;
+  }
+
+  /// 探测到的版本和实际通的那套端点对得上时用真实版本号，对不上就用端点版本。
+  static int _resolvedVersion(int endpointVersion, int? detected) {
+    if (detected == null) {
+      return endpointVersion;
+    }
+    return _endpointVersionFor(detected) == endpointVersion
+        ? detected
+        : endpointVersion;
+  }
+}
