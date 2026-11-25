@@ -91,17 +91,24 @@ List<T> filterUnloadedNotes<T>(
 /// （见 `AppProvider.refreshLoadedNotesWindow`）。窗口长度对齐到 [pageSize] 的
 /// 整数倍，所以这里把 `currentPage` 定在窗口最后一页：`beginLoadMore` 之后请求
 /// 的下一页正好从窗口末端开始，既不跳过也不重复。
+///
+/// [loadedRowCount] 是窗口这次**实际读到的数据库行数**，不是可见条数：待删除
+/// 的笔记会被过滤掉，但它们在库里的位置已经被这一页消费过了，页号要按行数算，
+/// 否则下一页会把这几行再读一遍。
+///
+/// [hasMore] 由调用方按实际读取边界给出（多取一条探底），不接受「总数 > 已加载」
+/// 这种跨语句推断：总数和窗口是两条独立查询，期间写入的笔记会让总数偏小，
+/// 从而把还有下一页的窗口误判成读完了。
 NotesPaginationState applyRefreshedWindow({
-  required int loadedCount,
-  required int totalCount,
+  required int loadedRowCount,
+  required bool hasMore,
   required int pageSize,
 }) {
   final safePageSize = pageSize <= 0 ? 1 : pageSize;
-  final pages =
-      loadedCount <= 0 ? 1 : (loadedCount + safePageSize - 1) ~/ safePageSize;
-  final hasMore = loadedCount < totalCount;
+  final safeLoadedRows = loadedRowCount <= 0 ? 0 : loadedRowCount;
+  final pages = (safeLoadedRows + safePageSize - 1) ~/ safePageSize;
   return NotesPaginationState(
-    currentPage: pages - 1,
+    currentPage: pages <= 1 ? 0 : pages - 1,
     hasMoreData: hasMore,
     loadMoreState: hasMore ? LoadMoreState.idle : LoadMoreState.noMore,
   );

@@ -10,6 +10,8 @@
 // 续页从窗口末端之后开始、库真读完了才显示没有更多。
 // ============================================================
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
@@ -43,11 +45,45 @@ Note _sample(int index) => Note(
       updatedAt: DateTime(2026).add(Duration(hours: index)),
     );
 
+/// 给首页查询加闸门的 provider：用来复现「刷新与续页交错」的时序。
+class _PausableProvider extends AppProvider {
+  Completer<void>? pageGate;
+  Completer<void>? windowGate;
+  int? staleTotalCount;
+
+  @override
+  Future<List<Note>> fetchFeedPage(int page) async {
+    final gate = pageGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    return super.fetchFeedPage(page);
+  }
+
+  @override
+  Future<List<Note>> fetchFeedWindow(int pageSize) async {
+    final gate = windowGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    return super.fetchFeedWindow(pageSize);
+  }
+
+  @override
+  Future<int> fetchFeedTotalCount() async {
+    final stale = staleTotalCount;
+    if (stale != null) {
+      return stale;
+    }
+    return super.fetchFeedTotalCount();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Database db;
-  late AppProvider provider;
+  late _PausableProvider provider;
   late List<Note> samples;
 
   setUp(() async {
@@ -57,7 +93,7 @@ void main() {
     for (final note in samples) {
       await DatabaseService.upsertNote(db, note);
     }
-    provider = AppProvider();
+    provider = _PausableProvider();
   });
 
   tearDown(() async {
@@ -260,5 +296,98 @@ void main() {
     expect(loadedIds(), isEmpty);
     expect(provider.hasMoreData, isFalse);
     expect(provider.totalNotesCount, 0);
+  });
+  test('FRW-09 续页先发、刷新后提交：下一次续页从新边界开始，不重复读页', () async {
+    await provider.loadInitialNotes();
+    expect(loadedIds().length, _pageSize);
+
+    // 让第二页停在「已发出、还没回来」的位置，再发起刷新
+    final gate = provider.pageGate = Completer<void>();
+    final more = provider.loadMoreNotes();
+    await Future<void>.delayed(Duration.zero);
+    final refresh = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+
+    gate.complete();
+    provider.pageGate = null;
+    await Future.wait(<Future<void>>[more, refresh]);
+
+    expect(
+      loadedIds().length,
+      _pageSize,
+      reason: '刷新期间那一页属于旧口径，必须整份作废',
+    );
+
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 2 * _pageSize);
+    expect(
+      loadedIds().toSet().length,
+      2 * _pageSize,
+      reason: '同一段 OFFSET 不能被读两遍',
+    );
+
+    await provider.loadMoreNotes();
+    final all = expectedIds(samples, SortOrder.newest);
+    expect(loadedIds(), all, reason: '继续翻页不能重复也不能遗漏');
+  });
+
+  test('FRW-10 刷新先发、续页后发：续页等刷新落地后按新边界取', () async {
+    await provider.loadInitialNotes();
+
+    // 刷新停在窗口查询上，此时发起续页：续页必须排队，不能先读旧页号
+    final gate = provider.windowGate = Completer<void>();
+    final refresh = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+    final more = provider.loadMoreNotes();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      loadedIds().length,
+      _pageSize,
+      reason: '刷新还没落地时续页不能先把结果追加进去',
+    );
+
+    gate.complete();
+    provider.windowGate = null;
+    await Future.wait(<Future<void>>[more, refresh]);
+
+    expect(loadedIds().length, 2 * _pageSize);
+    expect(
+      loadedIds().toSet().length,
+      2 * _pageSize,
+      reason: '刷新与续页交错后不能出现重复页',
+    );
+
+    await provider.loadMoreNotes();
+    final all = expectedIds(samples, SortOrder.newest);
+    expect(loadedIds(), all, reason: '继续翻页不能重复也不能遗漏');
+  });
+
+  test('FRW-11 总数比实际窗口小：仍按读取边界判断有下一页，第 51 条能读到', () async {
+    // 只留最老的 49 条，先加载到一屏（不足一页，显示没有更多）
+    await deleteIds(samples.take(71).map((note) => note.id));
+    await provider.loadInitialNotes();
+    expect(loadedIds().length, 49);
+    expect(provider.hasMoreData, isFalse);
+
+    // COUNT 读到 49 之后、窗口查询之前又写入两条：总数偏小，实际已有 51 行
+    provider.staleTotalCount = 49;
+    await insertAll(List<Note>.generate(2, (index) => _sample(2000 + index)));
+
+    await provider.refreshLoadedNotesWindow();
+
+    expect(
+      provider.hasMoreData,
+      isTrue,
+      reason: '窗口读满了整页就说明后面还有，不能被偏小的总数判成读完',
+    );
+    expect(provider.totalNotesCount, 51, reason: '总数要按实际读到的行数修正');
+    expect(loadedIds().length, _pageSize);
+
+    await provider.loadMoreNotes();
+
+    final all = expectedIds(samples, SortOrder.newest);
+    expect(loadedIds(), all, reason: '第 51 条必须能通过后续加载读到');
+    expect(loadedIds().toSet().length, all.length);
+    expect(provider.hasMoreData, isFalse);
   });
 }

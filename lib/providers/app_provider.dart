@@ -79,6 +79,14 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 回去，而且分页偏移也属于旧口径。
   int _notesQueryEpoch = 0;
 
+  /// 正在进行的「重读已浏览窗口」操作。
+  ///
+  /// 刷新窗口和续页都在改同一份分页状态：续页先发、刷新后提交时，刷新会把
+  /// `currentPage` 写回窗口最后一页，而那一页已经追加过了，下一次滚动就会把
+  /// 同一段 OFFSET 再读一遍。所以两者必须排队——续页看到这个 Future 就先等
+  /// 刷新落地，从新边界开始；刷新则等正在飞的那一页结束再读窗口。
+  Future<void>? _feedWindowRefresh;
+
   // 🚀 大厂标准：并发控制（防止重复加载）
 
   // 🚀 大厂标准：性能监控
@@ -1014,13 +1022,32 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         (_notesStore.notes.length + notesPageSize - 1) ~/ notesPageSize;
     final windowSize = (loadedPages < 1 ? 1 : loadedPages) * notesPageSize;
 
+    // 让刷新期间发起的续页先等这次刷新落地（见 [_feedWindowRefresh]）
+    final done = Completer<void>();
+    final previousRefresh = _feedWindowRefresh;
+    _feedWindowRefresh = done.future;
+
     try {
-      final totalCount = await _databaseService.getNotesCount();
+      // 续页先发时：等它在飞的那一页结束。这一页的 epoch 已被上面 +1 作废，
+      // 结果会被丢弃；等它落定再读窗口，`notes` 与窗口才对得上。
+      final inFlightPage = _notesStore.loadMoreCompleter;
+      if (inFlightPage != null && !inFlightPage.isCompleted) {
+        await inFlightPage.future.catchError((Object _) {});
+      }
+      if (previousRefresh != null) {
+        // 上一次刷新还在跑：串行化，避免两次窗口互相覆盖
+        await previousRefresh.catchError((Object _) {});
+      }
+
+      // 注意：总数与窗口是两条独立语句，期间写入的笔记会让总数偏小，
+      // 所以「还有没有下一页」只看窗口这次实际读到的行数，不看总数。
+      final totalCount = await fetchFeedTotalCount();
+      // 多取一条：读满 windowSize + 1 行说明窗口之后还有下一页
+      final rows = await fetchFeedWindow(windowSize + 1);
+      final extraRow = rows.length > windowSize;
+      final boundaryRows = extraRow ? windowSize : rows.length;
       final window = _excludePendingDeletedNotes(
-        await _databaseService.getNotesPaged(
-          pageSize: windowSize,
-          sortOrder: _notesStore.sortOrder,
-        ),
+        rows.take(windowSize).toList(),
       );
 
       if (epoch != _notesQueryEpoch) {
@@ -1032,10 +1059,14 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       }
 
       _notesStore.notes = window;
-      _setTotalNotesCount(totalCount);
+      _setTotalNotesCount(
+        extraRow
+            ? (totalCount > boundaryRows ? totalCount : boundaryRows + 1)
+            : boundaryRows,
+      );
       _notesStore.pagingState = paging.applyRefreshedWindow(
-        loadedCount: window.length,
-        totalCount: totalCount,
+        loadedRowCount: boundaryRows,
+        hasMore: extraRow,
         pageSize: notesPageSize,
       );
 
@@ -1057,8 +1088,38 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         debugPrint('AppProvider: 刷新已浏览窗口失败: $e');
       }
       rethrow;
+    } finally {
+      // 先放行等着的续页，再清掉句柄：顺序反了会让续页拿到已完成的 Future 却
+      // 看不到新的分页状态
+      done.complete();
+      if (identical(_feedWindowRefresh, done.future)) {
+        _feedWindowRefresh = null;
+      }
     }
   }
+
+  /// 首页总数：导入 / 恢复之后刷新窗口时用来更新「共 N 条」。
+  ///
+  /// 单独抽成可覆写的方法，测试才能把「总数偏小」这种竞态造出来。
+  @protected
+  Future<int> fetchFeedTotalCount() => _databaseService.getNotesCount();
+
+  /// 按窗口长度取首页行；`pageSize` 由调用方决定（刷新时会多取一条探底）。
+  ///
+  /// 覆写点同 [fetchFeedTotalCount]，测试用它给窗口查询加闸门。
+  @protected
+  Future<List<Note>> fetchFeedWindow(int pageSize) =>
+      _databaseService.getNotesPaged(
+        pageSize: pageSize,
+        sortOrder: _notesStore.sortOrder,
+      );
+
+  /// 按页号取首页续页；覆写点同上。
+  @protected
+  Future<List<Note>> fetchFeedPage(int page) => _databaseService.getNotesPaged(
+        page: page,
+        sortOrder: _notesStore.sortOrder,
+      );
 
   /// 🚀 分页加载初始笔记（性能优化 - 大厂最佳实践）
   /// 三阶段加载：极速首屏 → 预加载 → 后台任务
@@ -1114,6 +1175,13 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       return;
     }
 
+    // 刷新窗口还没落地：等它结束再按新边界取下一页。否则这里读到的是刷新前
+    // 的 `currentPage`，刷新又把页号写回窗口最后一页，那一页会被重复读一遍。
+    final pendingRefresh = _feedWindowRefresh;
+    if (pendingRefresh != null) {
+      await pendingRefresh;
+    }
+
     // 1️⃣ 并发控制：如果正在加载，返回现有的 Future
     if (_notesStore.loadMoreCompleter != null &&
         !_notesStore.loadMoreCompleter!.isCompleted) {
@@ -1149,10 +1217,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
       // 6️⃣ 执行数据加载
       final moreNotes = _excludePendingDeletedNotes(
-        await _databaseService.getNotesPaged(
-          page: _notesStore.pagingState.currentPage,
-          sortOrder: _notesStore.sortOrder,
-        ),
+        await fetchFeedPage(_notesStore.pagingState.currentPage),
       );
 
       if (epoch != _notesQueryEpoch) {
