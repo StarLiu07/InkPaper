@@ -64,6 +64,12 @@ enum MemosNotesPartialReason {
 
   /// 某一页的 JSON 结构不是预期形状。
   malformedPage,
+
+  /// 清单里有条目读不出来：不是对象，或者没有可用的服务端 ID。
+  ///
+  /// 跳过这些条目后剩下的笔记是可用的，但**不能**当完整清单交付：导入侧要
+  /// 知道「有一部分没进来」，否则会以为服务端就这么多。
+  invalidEntry,
 }
 
 /// 笔记清单的四种结果。
@@ -77,7 +83,7 @@ sealed class MemosNotesResult {
   List<MemosRemoteNote> get notes;
 }
 
-/// 读到了终止页（服务端明确没有下一页），且清单非空。
+/// 读到了终止页（服务端明确没有下一页），且清单里每一条都能用。
 class MemosNotesComplete extends MemosNotesResult {
   const MemosNotesComplete(this.notes);
 
@@ -85,7 +91,10 @@ class MemosNotesComplete extends MemosNotesResult {
   final List<MemosRemoteNote> notes;
 }
 
-/// 读到了终止页，服务端确实一条笔记都没有。
+/// 读到了终止页，服务端确实返回了空数组。
+///
+/// 只有在「本来就没有条目」时才成立：如果条目存在但全都没有可用的服务端
+/// ID，那是 [MemosNotesFailed]，不是空清单。
 class MemosNotesEmpty extends MemosNotesResult {
   const MemosNotesEmpty();
 
@@ -160,10 +169,13 @@ class MemosAttachmentData {
 /// 供「从 Memos 导入」使用的独立只读会话。
 ///
 /// 设计约束（MI-02）：
-/// * 只读。会话里没有任何写接口，请求方法只会是 `GET`，或语义为读取的
-///   `POST /api/v1/auth/status`（老版本用它代替 `auth/me` 取当前账号）。
-/// * 凭据只留在会话里。访问令牌是私有字段，且只在 [_send] 里、且仅当目标
-///   与创建会话时验证过的 origin 同源时才写进请求头；跨域资源一律不带。
+/// * 只读。会话里没有任何写接口：方法白名单只放 `GET` 与本会话 baseUrl 下的
+///   `POST /api/v1/auth/status`（老版本用它代替 `auth/me` 读当前账号）。非
+///   `GET` 请求碰到重定向直接停止，不会被 302 带到别的路径上。
+/// * 凭据只留在会话里。访问令牌是私有字段，且只在 [_openStream] 里、且仅当
+///   目标与创建会话时验证过的 origin 同源时才写进请求头；跨域资源一律不带。
+/// * 附件大小上限在缓冲之前生效：先看 `content-length`，没有（或不实）就按流
+///   累计，越限立刻取消读取。
 /// * 必须验证过才能用。[connect] 是唯一的构造入口，它在返回前完成服务器与
 ///   账号身份验证；取不到账号标识时直接抛 [MemosReadErrorKind
 ///   .missingAccountIdentity]，不会退化成「匿名成功」。
@@ -243,6 +255,14 @@ class MemosReadSession {
   final MemosResourceService _resources;
 
   final List<MemosRequestRecord> _requestLog = <MemosRequestRecord>[];
+
+  /// 老版本唯一允许的 `POST`：`auth/status` 的语义是「读当前账号」，不是写入。
+  ///
+  /// 路径由本会话的 [baseUrl] 精确算出，反代加了路径前缀也对得上；反过来，
+  /// 指向别处的 `POST` 一眼就能被拒。
+  late final Set<String> _readOnlyPostPaths = <String>{
+    Uri.parse('$baseUrl/api/v1/auth/status').path,
+  };
 
   int _serverVersion = 0;
   String _accountId = '';
@@ -506,10 +526,8 @@ class MemosReadSession {
       );
     }
 
-    final notes = _parseNotes(decoded);
-    return notes.isEmpty
-        ? const MemosNotesEmpty()
-        : MemosNotesComplete(List<MemosRemoteNote>.unmodifiable(notes));
+    final parsed = _parseNotes(decoded);
+    return _finishList(parsed.notes, parsed.invalidEntries);
   }
 
   /// v0.22+：`pageToken` 续拉，直到服务端不再给令牌。
@@ -522,6 +540,8 @@ class MemosReadSession {
     final usedTokens = <String>{};
     String? pageToken;
     var fetchedPages = 0;
+    // 读不出来的条目要跨页累计：最后一页干净也不代表整份清单干净。
+    var invalidEntries = 0;
 
     while (true) {
       final tokenForQuery = pageToken;
@@ -605,15 +625,15 @@ class MemosReadSession {
         );
       }
 
-      notes.addAll(_parseNotes(pageMemos));
+      final parsed = _parseNotes(pageMemos);
+      notes.addAll(parsed.notes);
+      invalidEntries += parsed.invalidEntries;
       fetchedPages++;
 
       final nextToken = page['nextPageToken']?.toString() ?? '';
       if (nextToken.isEmpty) {
         // 唯一的完整出口：服务端明确表示没有下一页。
-        return notes.isEmpty
-            ? const MemosNotesEmpty()
-            : MemosNotesComplete(List<MemosRemoteNote>.unmodifiable(notes));
+        return _finishList(notes, invalidEntries);
       }
 
       if (usedTokens.contains(nextToken)) {
@@ -654,15 +674,66 @@ class MemosReadSession {
     );
   }
 
-  List<MemosRemoteNote> _parseNotes(List<dynamic> rawList) {
+  /// 把一页原始条目拆成「能用的笔记」和「坏条目计数」。
+  ///
+  /// 坏条目不进清单，但要计数：一条缺 ID 的笔记没法做去重和引用映射，
+  /// 静默丢掉会让上层以为读全了。
+  ({List<MemosRemoteNote> notes, int invalidEntries}) _parseNotes(
+    List<dynamic> rawList,
+  ) {
     final parsed = <MemosRemoteNote>[];
+    var invalid = 0;
     for (final entry in rawList) {
       if (entry is! Map) {
+        invalid++;
         continue;
       }
-      parsed.add(MemosRemoteNote.fromJson(Map<String, dynamic>.from(entry)));
+      try {
+        final note = MemosRemoteNote.tryFromJson(
+          Map<String, dynamic>.from(entry),
+        );
+        if (note == null) {
+          invalid++;
+        } else {
+          parsed.add(note);
+        }
+      } on Object {
+        // 单个条目字段畸形（时间戳、附件表形状等）不该让整份清单读不出来。
+        invalid++;
+      }
     }
-    return parsed;
+    return (notes: parsed, invalidEntries: invalid);
+  }
+
+  /// 清单收尾的统一判定，终态只有四种里的一种。
+  ///
+  /// 「完整空清单」的门槛刻意收紧：必须是服务端真的返回空数组。有坏条目时
+  /// 就算一条都没剩下也只能报失败——「全部读不出来」和「本来就没有」对导入
+  /// 是完全不同的两件事。
+  MemosNotesResult _finishList(
+    List<MemosRemoteNote> notes,
+    int invalidEntries,
+  ) {
+    if (invalidEntries == 0) {
+      return notes.isEmpty
+          ? const MemosNotesEmpty()
+          : MemosNotesComplete(List<MemosRemoteNote>.unmodifiable(notes));
+    }
+
+    if (notes.isEmpty) {
+      return MemosNotesFailed(
+        MemosReadError(
+          MemosReadErrorKind.malformedResponse,
+          '清单里的 $invalidEntries 条笔记都缺少可用的服务端 ID（或不是对象），一条都没能读出来',
+        ),
+      );
+    }
+
+    return MemosNotesPartial(
+      notes: List<MemosRemoteNote>.unmodifiable(notes),
+      reason: MemosNotesPartialReason.invalidEntry,
+      detail: '有 $invalidEntries 条笔记缺少可用的服务端 ID（或不是对象），已跳过',
+    );
   }
 
   // ── 附件 ─────────────────────────────────────────────────────────────────
@@ -706,6 +777,9 @@ class MemosReadSession {
   ///
   /// 同源请求带令牌；跨域（资源外链到图床 / CDN）不带任何 Memos 凭据，
   /// 结果里用 [MemosAttachmentData.isCrossOrigin] 标出来。
+  ///
+  /// 大小上限在**缓冲之前**生效：响应头声明超限就直接放掉连接、一个字节都不
+  /// 读；没有 `content-length`（或它撒谎）时按流累计，越限立刻中断下载。
   Future<MemosAttachmentData> readAttachment(
     String pathOrUrl, {
     int maxBytes = defaultMaxAttachmentBytes,
@@ -716,9 +790,9 @@ class MemosReadSession {
     final uri = resolve(pathOrUrl);
     final isCrossOrigin = !_isSameOrigin(uri);
 
-    final http.Response response;
+    final http.StreamedResponse response;
     try {
-      response = await _send(
+      response = await _openStream(
         'GET',
         uri,
         headers: const <String, String>{'Accept': '*/*'},
@@ -734,6 +808,7 @@ class MemosReadSession {
     }
 
     if (response.statusCode == 401 || response.statusCode == 403) {
+      unawaited(_releaseStream(response.stream));
       throw MemosReadException(
         MemosReadError(
           MemosReadErrorKind.unauthorized,
@@ -743,6 +818,7 @@ class MemosReadSession {
       );
     }
     if (response.statusCode != 200) {
+      unawaited(_releaseStream(response.stream));
       throw MemosReadException(
         MemosReadError(
           MemosReadErrorKind.httpError,
@@ -752,27 +828,22 @@ class MemosReadSession {
       );
     }
 
+    // 第一道闸：只看响应头。声明超限时连一个数据分块都不读。
     final declaredLength = int.tryParse(
       response.headers['content-length'] ?? '',
     );
     if (declaredLength != null && declaredLength > maxBytes) {
+      unawaited(_releaseStream(response.stream));
       throw MemosReadException(
         MemosReadError(
           MemosReadErrorKind.attachmentTooLarge,
-          '附件超过单次下载上限（$maxBytes 字节），已跳过：$uri',
+          '附件声明 $declaredLength 字节，超过单次下载上限（$maxBytes 字节），未下载：$uri',
         ),
       );
     }
 
-    final bytes = response.bodyBytes;
-    if (bytes.length > maxBytes) {
-      throw MemosReadException(
-        MemosReadError(
-          MemosReadErrorKind.attachmentTooLarge,
-          '附件超过单次下载上限（$maxBytes 字节），已跳过：$uri',
-        ),
-      );
-    }
+    // 第二道闸：没有长度或长度不实，按流累计，越限即断。
+    final bytes = await _readBodyLimited(response, maxBytes, uri);
 
     return MemosAttachmentData(
       bytes: bytes,
@@ -782,13 +853,117 @@ class MemosReadSession {
     );
   }
 
+  /// 边读边计数，越限立刻取消订阅。
+  ///
+  /// 不能先 `Response.fromStream` 再比长度：那等于先把整块读进内存，上限就只
+  /// 剩「事后报个错」的作用。这里在收到第一个越限分块时就取消，服务端连接随
+  /// 之中断，后面的字节一个都不读。
+  Future<Uint8List> _readBodyLimited(
+    http.StreamedResponse response,
+    int maxBytes,
+    Uri uri,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    final completer = Completer<Uint8List>();
+    var received = 0;
+    var finished = false;
+    StreamSubscription<List<int>>? subscription;
+
+    void finish(MemosReadError? error) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      _cancelQuietly(subscription);
+      if (completer.isCompleted) {
+        return;
+      }
+      if (error != null) {
+        completer.completeError(MemosReadException(error));
+      } else {
+        completer.complete(builder.takeBytes());
+      }
+    }
+
+    subscription = response.stream.listen(
+      (chunk) {
+        if (finished) {
+          return;
+        }
+        received += chunk.length;
+        if (received > maxBytes) {
+          finish(
+            MemosReadError(
+              MemosReadErrorKind.attachmentTooLarge,
+              '附件已读到 $received 字节，超过单次下载上限（$maxBytes 字节），已中断：$uri',
+            ),
+          );
+          return;
+        }
+        builder.add(chunk);
+      },
+      onError: (Object error) {
+        finish(
+          MemosReadError(
+            MemosReadErrorKind.network,
+            '下载附件时连接中断：$error',
+          ),
+        );
+      },
+      onDone: () {
+        finish(null);
+      },
+      cancelOnError: false,
+    );
+
+    return completer.future.timeout(
+      _timeout,
+      onTimeout: () {
+        // 这里是已经超时的那条路：只收尾，不再回填 completer，避免给一个
+        // 已完成（且已带错误）的 future 再补一次结果。
+        if (!finished) {
+          finished = true;
+          _cancelQuietly(subscription);
+        }
+        throw MemosReadException(
+          MemosReadError(
+            MemosReadErrorKind.timeout,
+            '下载附件超时（${uri.path}）',
+          ),
+        );
+      },
+    );
+  }
+
+  /// 不读正文就把响应放掉：订阅后立刻取消，别留一个半开的连接。
+  Future<void> _releaseStream(Stream<List<int>> stream) async {
+    try {
+      await stream.listen(null).cancel();
+    } on Object {
+      // 放连接失败不影响「已经决定不读」这个结论。
+    }
+  }
+
+  void _cancelQuietly(StreamSubscription<List<int>>? subscription) {
+    if (subscription == null) {
+      return;
+    }
+    unawaited(subscription.cancel().catchError((Object _) {}));
+  }
+
   // ── 传输 ─────────────────────────────────────────────────────────────────
 
-  /// 所有请求的唯一出口：凭据在这里按「是否同源 + 是否声明需要」决定加不加。
+  /// 所有请求的唯一出口：只读约束与凭据都在这里落地。
   ///
-  /// 不自动跟随重定向（`followRedirects = false`），改为自己跟一跳：同源才
-  /// 继续，跨源直接报错。否则一个 302 就能把 `Authorization` 带去别的域名。
-  Future<http.Response> _send(
+  /// 三件事按顺序发生：
+  /// 1. 方法白名单：只允许 `GET`，以及老版本读当前账号用的
+  ///    `POST /api/v1/auth/status`（路径按本会话 baseUrl 精确匹配）。别的
+  ///    方法/路径在发出去之前就被拒掉，不会「先打出去再解释」。
+  /// 2. 凭据只在同源时才加：跨域资源一律裸奔。
+  /// 3. 不自动跟随重定向（`followRedirects = false`），改为自己跟一跳：同源
+  ///    GET 才继续，跨源直接报错——否则一个 302 就能把 `Authorization` 带去
+  ///    别的域名；非 GET 更是连跟都不跟，避免「读状态」被重定向成「写别的」。
+  Future<http.StreamedResponse> _openStream(
     String method,
     Uri uri, {
     Map<String, String>? headers,
@@ -796,6 +971,15 @@ class MemosReadSession {
     bool withCredentials = true,
     int maxRedirects = 3,
   }) async {
+    if (!_isReadOnlyRequest(method, uri)) {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.httpError,
+          '只读会话拒绝发出 $method ${uri.path}',
+        ),
+      );
+    }
+
     var target = uri;
     var hops = 0;
 
@@ -814,7 +998,7 @@ class MemosReadSession {
       }
 
       _record(method, target, attachCredentials);
-      final response = await _execute(request);
+      final response = await _sendRequest(request);
 
       final location = response.headers['location'];
       final isRedirect =
@@ -823,8 +1007,20 @@ class MemosReadSession {
         return response;
       }
 
+      if (method != 'GET') {
+        unawaited(_releaseStream(response.stream));
+        throw MemosReadException(
+          MemosReadError(
+            MemosReadErrorKind.httpError,
+            '只读会话不跟随 $method 重定向（HTTP ${response.statusCode}）',
+            statusCode: response.statusCode,
+          ),
+        );
+      }
+
       final next = target.resolve(location);
       if (!_isSameOrigin(next)) {
+        unawaited(_releaseStream(response.stream));
         throw MemosReadException(
           MemosReadError(
             MemosReadErrorKind.httpError,
@@ -833,6 +1029,8 @@ class MemosReadSession {
           ),
         );
       }
+      // 中间响应不读正文也要放掉，否则连接一直挂着。
+      await _releaseStream(response.stream);
       hops++;
       if (hops > maxRedirects) {
         throw MemosReadException(
@@ -847,10 +1045,50 @@ class MemosReadSession {
     }
   }
 
-  Future<http.Response> _execute(http.Request request) async {
+  /// 把流读完再返回整块响应（清单类请求用；附件走 [_readBodyLimited]）。
+  Future<http.Response> _send(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    String? body,
+    bool withCredentials = true,
+    int maxRedirects = 3,
+  }) async {
+    final streamed = await _openStream(
+      method,
+      uri,
+      headers: headers,
+      body: body,
+      withCredentials: withCredentials,
+      maxRedirects: maxRedirects,
+    );
     try {
-      final streamed = await _client.send(request).timeout(_timeout);
       return await http.Response.fromStream(streamed).timeout(_timeout);
+    } on TimeoutException {
+      throw MemosReadException(
+        MemosReadError(
+          MemosReadErrorKind.timeout,
+          '读取响应超时（${uri.path}）',
+        ),
+      );
+    } on HandshakeException catch (error) {
+      throw MemosReadException(
+        MemosReadError(MemosReadErrorKind.network, 'TLS 握手失败：${error.message}'),
+      );
+    } on SocketException catch (error) {
+      throw MemosReadException(
+        MemosReadError(MemosReadErrorKind.network, '无法连接到服务器：${error.message}'),
+      );
+    } on http.ClientException catch (error) {
+      throw MemosReadException(
+        MemosReadError(MemosReadErrorKind.network, '网络请求失败：${error.message}'),
+      );
+    }
+  }
+
+  Future<http.StreamedResponse> _sendRequest(http.Request request) async {
+    try {
+      return await _client.send(request).timeout(_timeout);
     } on TimeoutException {
       throw MemosReadException(
         MemosReadError(
@@ -878,6 +1116,21 @@ class MemosReadSession {
         // v0.22–v0.25 的服务器只认 Cookie 里的令牌，两个都带着才都通。
         'Cookie': 'memos.access-token=$_accessToken',
       };
+
+  /// 只读约束的最后一层：允许发出的方法与路径。
+  ///
+  /// `GET` 全部放行（读取），`POST` 只认老版本的状态查询路径，其余方法一律
+  /// 拒绝。这条规则放在唯一的发送出口上，所以不存在「某个调用点漏了检查」。
+  bool _isReadOnlyRequest(String method, Uri uri) {
+    if (method == 'GET') {
+      return true;
+    }
+    if (method != 'POST') {
+      return false;
+    }
+    // 非 GET 一律要求同源：路径对上但域名不是这台服务器，同样是越界。
+    return _isSameOrigin(uri) && _readOnlyPostPaths.contains(uri.path);
+  }
 
   bool _isSameOrigin(Uri uri) {
     if (!uri.hasScheme || uri.host.isEmpty) {

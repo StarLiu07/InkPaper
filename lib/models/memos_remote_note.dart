@@ -28,10 +28,12 @@ class MemosRemoteNote {
   factory MemosRemoteNote.fromJson(Map<String, dynamic> json) {
     final note = Note.fromJson(json);
     final rawName = json['name']?.toString() ?? '';
+    final id = usableId(json);
+    final resolvedId = id.isNotEmpty ? id : note.id;
     return MemosRemoteNote(
-      id: note.id,
+      id: resolvedId,
       // 老版本没有 `name` 字段，按 memos/<id> 归一，导入侧拿它当稳定键用。
-      resourceName: rawName.isNotEmpty ? rawName : 'memos/${note.id}',
+      resourceName: rawName.isNotEmpty ? rawName : 'memos/$resolvedId',
       content: note.content,
       createdAt: note.createdAt,
       updatedAt: note.updatedAt,
@@ -46,6 +48,48 @@ class MemosRemoteNote {
       // property），重新拼一遍等于把协议再写一次。
       raw: Map<String, dynamic>.unmodifiable(json),
     );
+  }
+
+  /// 与 `fromJson` 同样的解析，但**拿不到可用的服务端 id 时返回 null**。
+  ///
+  /// 导入侧必须能区分「这条读不出来」和「这条读出来是空的」：没有服务端 id
+  /// 的条目没法做去重、引用映射、附件归属，收下只会变成一条永远对不上的孤儿。
+  /// 所以判定放在这里，会话只负责数「坏了几条」。
+  static MemosRemoteNote? tryFromJson(Map<String, dynamic> json) {
+    if (usableId(json).isEmpty) {
+      return null;
+    }
+    return MemosRemoteNote.fromJson(json);
+  }
+
+  /// 优先取 `id`，它不可用再退回 `name`（极少数实现会把 `id` 填成空串）。
+  static String usableId(Map<String, dynamic> json) {
+    final fromId = normalizeId(json['id']);
+    return fromId.isNotEmpty ? fromId : normalizeId(json['name']);
+  }
+
+  /// 把 `id` / `name` 归一成纯 uid；拿不到可用值时返回空串。
+  ///
+  /// v0.21 用数字 `id`，v0.22+ 用 `name: memos/<uid>`。`memos` 这种只有前缀、
+  /// 没有主题的名字同样算不可用——按它去重会把所有坏条目并成一条。
+  static String normalizeId(Object? raw) {
+    final String text;
+    if (raw is String) {
+      text = raw.trim();
+    } else if (raw is num) {
+      text = raw.toString();
+    } else {
+      return '';
+    }
+    if (text.isEmpty) {
+      return '';
+    }
+    final withoutPrefix =
+        text.contains('/') ? text.split('/').last.trim() : text;
+    if (withoutPrefix.isEmpty || withoutPrefix == 'memos') {
+      return '';
+    }
+    return withoutPrefix;
   }
 
   /// 去掉资源名前缀的服务端 id（`memos/abc` → `abc`）。
