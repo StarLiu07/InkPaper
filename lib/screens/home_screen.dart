@@ -859,7 +859,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       // 下拉刷新只重读本地库：账号与远端同步已退役，这里不再有任何
       // Memos 请求。WebDAV 同步仍只在设置页手动触发或定时执行，
       // 不再让「有 WebDAV 就跳过本地刷新」这种分支把刷新变成空操作。
-      await appProvider.loadNotesFromLocal();
+      // 下拉刷新同样只重读已浏览的窗口：整库回填会把分页状态归零，
+      // 之后滑到底会按第 1 页重复追加已加载的笔记
+      await appProvider.refreshLoadedNotesWindow();
 
       if (mounted) {
         SnackBarUtils.showSuccess(

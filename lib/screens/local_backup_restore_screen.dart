@@ -1671,8 +1671,10 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       // 重新加载导入历史
       await _loadImportHistory();
       if (mounted) {
+        // 导入的是「增量」：只把用户已经浏览到的那一段重读一遍，
+        // 不动分页边界，否则下一次滚动会把已加载的笔记再追加一遍
         await Provider.of<AppProvider>(context, listen: false)
-            .loadNotesFromLocal();
+            .refreshLoadedNotesWindow();
       }
 
       // 显示导入成功对话框

@@ -1446,7 +1446,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       // 🔥 刷新笔记列表（关键！否则主页看不到新笔记）
       if (mounted) {
         final appProvider = Provider.of<AppProvider>(context, listen: false);
-        await appProvider.loadNotesFromLocal();
+        // 导入后按当前窗口刷新：整库回填会把分页状态归零，
+        // 下一次滚动又从第 1 页追加，列表里留下重复段
+        await appProvider.refreshLoadedNotesWindow();
 
         if (kDebugMode) {
           debugPrint('✅ 已刷新笔记列表，主页将显示最新导入的笔记');

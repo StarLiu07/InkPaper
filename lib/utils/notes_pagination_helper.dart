@@ -85,6 +85,28 @@ List<T> filterUnloadedNotes<T>(
   ];
 }
 
+/// 刷新「已浏览窗口」之后的分页状态。
+///
+/// 导入 / 恢复 / 同步完成后不是整库回填，而是按整页重读用户已经滚到的那一段
+/// （见 `AppProvider.refreshLoadedNotesWindow`）。窗口长度对齐到 [pageSize] 的
+/// 整数倍，所以这里把 `currentPage` 定在窗口最后一页：`beginLoadMore` 之后请求
+/// 的下一页正好从窗口末端开始，既不跳过也不重复。
+NotesPaginationState applyRefreshedWindow({
+  required int loadedCount,
+  required int totalCount,
+  required int pageSize,
+}) {
+  final safePageSize = pageSize <= 0 ? 1 : pageSize;
+  final pages =
+      loadedCount <= 0 ? 1 : (loadedCount + safePageSize - 1) ~/ safePageSize;
+  final hasMore = loadedCount < totalCount;
+  return NotesPaginationState(
+    currentPage: pages - 1,
+    hasMoreData: hasMore,
+    loadMoreState: hasMore ? LoadMoreState.idle : LoadMoreState.noMore,
+  );
+}
+
 NotesPaginationState applyLoadMoreFailure(NotesPaginationState state) =>
     state.copyWith(
       currentPage: state.currentPage - 1,

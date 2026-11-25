@@ -1,0 +1,264 @@
+// ============================================================
+// OPT-02B · 导入 / 恢复 / 同步之后刷新首页
+//
+// 旧行为：这些路径调 `AppProvider.loadNotesFromLocal()` —— 把整库塞进
+// `notes`，同时把分页状态归零（currentPage=0、hasMoreData=true）。列表长度
+// 变成全库，下一次滚动又从第 1 页（OFFSET 50）追加一遍：重复条目被 id 去重
+// 兜住，页边界却和「已经加载到第几条」对不上，深页会被跳过。
+//
+// 这里验证改成「按当前排序重读已浏览的整页窗口」之后的行为：条数不变、
+// 续页从窗口末端之后开始、库真读完了才显示没有更多。
+// ============================================================
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/models/note_media_filter.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/models/sort_order.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/utils/note_sorting_helper.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+const int _pageSize = 50;
+
+Future<Database> _openTestDb() async {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+  return databaseFactory.openDatabase(
+    inMemoryDatabasePath,
+    options: OpenDatabaseOptions(
+      version: DatabaseService.schemaVersion,
+      singleInstance: false,
+      onCreate: (db, version) async {
+        await DatabaseService.createSchema(db);
+      },
+    ),
+  );
+}
+
+Note _sample(int index) => Note(
+      id: 'f-${index.toString().padLeft(4, '0')}',
+      content: '窗口刷新第 $index 条',
+      createdAt: DateTime(2026).add(Duration(hours: index)),
+      updatedAt: DateTime(2026).add(Duration(hours: index)),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Database db;
+  late AppProvider provider;
+  late List<Note> samples;
+
+  setUp(() async {
+    db = await _openTestDb();
+    DatabaseService.debugOverrideDatabase(db);
+    samples = List<Note>.generate(120, _sample);
+    for (final note in samples) {
+      await DatabaseService.upsertNote(db, note);
+    }
+    provider = AppProvider();
+  });
+
+  tearDown(() async {
+    provider.dispose();
+    DatabaseService.debugOverrideDatabase(null);
+    await db.close();
+  });
+
+  List<String> loadedIds() => provider.notes.map((note) => note.id).toList();
+
+  List<String> expectedIds(List<Note> notes, SortOrder order) =>
+      sortedNotesCopy(notes, order).map((note) => note.id).toList();
+
+  Future<void> insertAll(Iterable<Note> notes) async {
+    for (final note in notes) {
+      await DatabaseService.upsertNote(db, note);
+      samples = <Note>[...samples, note];
+    }
+  }
+
+  Future<void> deleteIds(Iterable<String> ids) async {
+    for (final id in ids) {
+      await db.delete('notes', where: 'id = ?', whereArgs: <Object?>[id]);
+    }
+    final removed = ids.toSet();
+    samples = samples.where((note) => !removed.contains(note.id)).toList();
+  }
+
+  test('FRW-01 加载两页后导入新笔记：窗口条数不变，续页从窗口末端接上', () async {
+    await provider.loadInitialNotes();
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 2 * _pageSize);
+
+    final imports = List<Note>.generate(20, (index) => _sample(1000 + index));
+    await insertAll(imports);
+
+    await provider.refreshLoadedNotesWindow();
+
+    expect(
+      loadedIds().length,
+      2 * _pageSize,
+      reason: '刷新只重读已浏览的窗口，不能把整库塞进列表',
+    );
+    expect(loadedIds().toSet().length, 2 * _pageSize, reason: '窗口里不能有重复');
+    expect(provider.hasMoreData, isTrue);
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.newest).take(2 * _pageSize).toList(),
+      reason: '窗口内容必须等于当前排序的前两页',
+    );
+
+    await provider.loadMoreNotes();
+
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.newest),
+      reason: '续页必须从窗口末端往后接，既不能重复也不能跳过',
+    );
+    expect(provider.hasMoreData, isFalse);
+  });
+
+  test('FRW-02 刷新后继续下滑到底：结果集合与整库排序逐位一致', () async {
+    await provider.loadInitialNotes();
+    await provider.loadMoreNotes();
+    await insertAll(List<Note>.generate(7, (index) => _sample(2000 + index)));
+
+    await provider.refreshLoadedNotesWindow();
+    while (provider.hasMoreData) {
+      await provider.loadMoreNotes();
+    }
+
+    final all = expectedIds(samples, SortOrder.newest);
+    expect(loadedIds(), all);
+    expect(loadedIds().toSet().length, all.length, reason: '不能有重复条目');
+    expect(provider.loadedNotesCount, samples.length, reason: '不能漏掉任何一条');
+  });
+
+  test('FRW-03 刷新时库变小：列表跟着缩短，并确认没有更多', () async {
+    await provider.loadInitialNotes();
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 2 * _pageSize);
+
+    await deleteIds(
+      samples.skip(30).map((note) => note.id), // 只留最老的 30 条
+    );
+
+    await provider.refreshLoadedNotesWindow();
+
+    expect(loadedIds().length, 30);
+    expect(provider.hasMoreData, isFalse, reason: '库就读完了，不能再续页');
+    expect(provider.notes.length, 30);
+    expect(loadedIds(), expectedIds(samples, SortOrder.newest));
+
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 30, reason: '没有更多时续页不能再追加');
+  });
+
+  test('FRW-04 恢复后按当前排序重读窗口：oldest 下边界仍接在窗口末端', () async {
+    await provider.setSortOrder(SortOrder.oldest);
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 2 * _pageSize);
+
+    // 新笔记在 oldest 口径下排在最后，属于「窗口之后」的那一段
+    await insertAll(List<Note>.generate(20, (index) => _sample(3000 + index)));
+
+    await provider.refreshLoadedNotesWindow();
+
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.oldest).take(2 * _pageSize).toList(),
+      reason: '刷新必须沿用当前排序，而不是固定回 newest',
+    );
+
+    while (provider.hasMoreData) {
+      await provider.loadMoreNotes();
+    }
+    expect(loadedIds(), expectedIds(samples, SortOrder.oldest));
+  });
+
+  test('FRW-05 续页飞行中发起刷新：旧续页被丢弃，窗口不被叠加', () async {
+    await provider.loadInitialNotes();
+    expect(loadedIds().length, _pageSize);
+
+    final more = provider.loadMoreNotes();
+    final refresh = provider.refreshLoadedNotesWindow();
+    await Future.wait(<Future<void>>[more, refresh]);
+
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.newest).take(_pageSize).toList(),
+      reason: '刷新期间的那一页旧结果必须整份丢弃，不能追加到窗口后面',
+    );
+    expect(provider.hasMoreData, isTrue);
+
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 2 * _pageSize);
+    expect(loadedIds().toSet().length, 2 * _pageSize);
+  });
+
+  test('FRW-06 恢复成另一份库：窗口按新库重读，续页不漏不重', () async {
+    await provider.loadInitialNotes();
+    await provider.loadMoreNotes();
+
+    // 模拟「恢复」：删掉一部分、又补进另一批，总数与内容都变了
+    await deleteIds(
+      samples.take(40).map((note) => note.id),
+    );
+    await insertAll(List<Note>.generate(30, (index) => _sample(4000 + index)));
+
+    await provider.refreshLoadedNotesWindow();
+    expect(loadedIds().length, 2 * _pageSize, reason: '用户浏览到两页，刷新后仍是两页');
+
+    while (provider.hasMoreData) {
+      await provider.loadMoreNotes();
+    }
+
+    expect(loadedIds(), expectedIds(samples, SortOrder.newest));
+    expect(loadedIds().toSet().length, samples.length);
+  });
+
+  test('FRW-08 媒体筛选生效时刷新窗口：筛出来的那份按新库重读且仍不分页', () async {
+    Note imageNote(int index) => Note(
+          id: 'img-${index.toString().padLeft(3, '0')}',
+          content: '带图第 $index 条 ![图片](file:///images/a$index.png)',
+          createdAt: DateTime(2026, 6).add(Duration(hours: index)),
+          updatedAt: DateTime(2026, 6).add(Duration(hours: index)),
+        );
+
+    await provider.loadInitialNotes();
+    await insertAll(List<Note>.generate(4, imageNote));
+    await provider.setMediaFilter(NoteMediaFilter.images);
+    expect(provider.feedNotes.length, 4, reason: '筛选口径走全量查询，不分页');
+    expect(provider.hasMoreData, isFalse, reason: '筛选态由筛选结果自己决定有没有更多');
+
+    await insertAll(List<Note>.generate(3, (index) => imageNote(10 + index)));
+    await provider.refreshLoadedNotesWindow();
+
+    // 媒体筛选的刷新是 unawaited 的，等它落地（最多 2 秒）
+    for (var i = 0; i < 200 && provider.feedNotes.length != 7; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    expect(provider.feedNotes.length, 7, reason: '刷新后筛选结果必须按新库重读');
+    expect(
+      provider.feedNotes.map((note) => note.id).toSet().length,
+      7,
+      reason: '不能重复',
+    );
+    expect(provider.hasMoreData, isFalse);
+  });
+
+  test('FRW-07 空库刷新：列表清空且没有更多', () async {
+    await provider.loadInitialNotes();
+    expect(loadedIds().isNotEmpty, isTrue);
+
+    await deleteIds(samples.map((note) => note.id));
+
+    await provider.refreshLoadedNotesWindow();
+
+    expect(loadedIds(), isEmpty);
+    expect(provider.hasMoreData, isFalse);
+    expect(provider.totalNotesCount, 0);
+  });
+}

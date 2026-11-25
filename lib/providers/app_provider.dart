@@ -992,6 +992,74 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
+  /// 首页一页的条数。
+  ///
+  /// [DatabaseService.getNotesPaged] 的默认值也是 50，两处必须一起看：刷新
+  /// 窗口时要按它把窗口对齐到整页边界，否则续页会跳过或重复一段。
+  static const int notesPageSize = 50;
+
+  /// 导入 / 恢复 / 同步之后刷新首页：只重读用户已经浏览到的那一段。
+  ///
+  /// 这些路径以前调 [loadNotesFromLocal]：它把整库塞进 `notes`，同时把分页状态
+  /// 归零（currentPage=0、hasMoreData=true）。列表长度变成全库，可下一次滚动
+  /// 仍从 OFFSET 50 追加一次——重复条目靠 id 去重兜住，页边界却和「已经加载到
+  /// 第几条」对不上，深页会被跳过。
+  ///
+  /// 这里改成按**当前排序**重读一个整页对齐的窗口：条数与用户滚到的位置基本
+  /// 不变，续页页号严格接在窗口末端之后；数据库真读完了才置 noMore。
+  /// 媒体筛选态的结果是另一份全量列表，交给 [_refreshMediaFilterIfActive]。
+  Future<void> refreshLoadedNotesWindow() async {
+    final epoch = ++_notesQueryEpoch;
+    final loadedPages =
+        (_notesStore.notes.length + notesPageSize - 1) ~/ notesPageSize;
+    final windowSize = (loadedPages < 1 ? 1 : loadedPages) * notesPageSize;
+
+    try {
+      final totalCount = await _databaseService.getNotesCount();
+      final window = _excludePendingDeletedNotes(
+        await _databaseService.getNotesPaged(
+          pageSize: windowSize,
+          sortOrder: _notesStore.sortOrder,
+        ),
+      );
+
+      if (epoch != _notesQueryEpoch) {
+        // 期间又发起了一次重查（切排序、再次刷新），这份窗口已过期
+        if (kDebugMode) {
+          debugPrint('AppProvider: 丢弃过期的刷新窗口结果');
+        }
+        return;
+      }
+
+      _notesStore.notes = window;
+      _setTotalNotesCount(totalCount);
+      _notesStore.pagingState = paging.applyRefreshedWindow(
+        loadedCount: window.length,
+        totalCount: totalCount,
+        pageSize: notesPageSize,
+      );
+
+      await _fixBrokenImagePaths();
+      _refreshAllNoteTags();
+
+      notifyListeners();
+      _refreshMediaFilterIfActive();
+      _scheduleWidgetSnapshotUpdate();
+
+      if (kDebugMode) {
+        debugPrint(
+          'AppProvider: ♻️ 刷新已浏览窗口 ${window.length}/$totalCount 条'
+          '（窗口 $windowSize 条，下一页从第 ${_notesStore.pagingState.currentPage + 1} 页开始）',
+        );
+      }
+    } on Object catch (e) {
+      if (kDebugMode) {
+        debugPrint('AppProvider: 刷新已浏览窗口失败: $e');
+      }
+      rethrow;
+    }
+  }
+
   /// 🚀 分页加载初始笔记（性能优化 - 大厂最佳实践）
   /// 三阶段加载：极速首屏 → 预加载 → 后台任务
   Future<void> loadInitialNotes() async {
@@ -2729,8 +2797,9 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       final stats = await _webDavStore.syncEngine!.sync();
 
       // 同步完成后重新加载笔记（可能会导致 UI 闪烁）
-      // 注意：loadNotesFromLocal 会触发 notifyListeners，可能干扰正在创建笔记的流程
-      await loadNotesFromLocal();
+      // 只刷新已浏览的窗口：整库回填会把分页状态归零，滑到底按第 1 页
+      // 重复追加一次。注意 notifyListeners 可能干扰正在创建笔记的流程。
+      await refreshLoadedNotesWindow();
 
       // 更新最后同步时间（跳过初始化，只更新时间戳）
       final updatedConfig = _webDavStore.config.copyWith(
@@ -2858,8 +2927,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         includeVideos: includeVideos,
       );
 
-      // 恢复完成后重新加载笔记
-      await loadNotesFromLocal();
+      // 恢复完成后重读已浏览的窗口（不是整库，也不重置分页边界）
+      await refreshLoadedNotesWindow();
 
       // 更新最后同步时间（跳过初始化，只更新时间戳）
       final updatedConfig = _webDavStore.config.copyWith(
@@ -3088,7 +3157,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         debugPrint(
           'Notion: 从 Notion 导入完成 - 成功: ${result['success']}, 失败: ${result['failed']}',
         );
-        await loadNotesFromLocal();
+        await refreshLoadedNotesWindow();
       } else if (direction == 'both') {
         // 双向同步
         await _notionStore.syncService.syncNotesToNotion(_notesStore.notes);
@@ -3096,7 +3165,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         debugPrint(
           'Notion: 从 Notion 导入完成 - 成功: ${result['success']}, 失败: ${result['failed']}',
         );
-        await loadNotesFromLocal();
+        await refreshLoadedNotesWindow();
       }
 
       debugPrint('Notion: 手动同步完成');
