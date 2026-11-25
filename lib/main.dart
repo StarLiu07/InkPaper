@@ -12,6 +12,7 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/routes/app_router.dart';
 import 'package:inkpaper/services/app_info_service.dart';
+import 'package:inkpaper/services/cold_start_probes.dart';
 import 'package:inkpaper/services/deep_link_entrypoints.dart';
 import 'package:inkpaper/services/feature_flag_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
@@ -459,39 +460,16 @@ Future<void> _initializeApp() async {
   // ⚡ 三个冷启动载荷探测挪到首帧之后：它们只是延迟导航，晚几百毫秒
   // 完全无感，却能在首帧前省下三次 MethodChannel 往返。
   Future<void> checkColdStartPayloads() async {
-    // 冷启动的通知点击：原生侧先缓存，由这里一次取走。
-    // 载荷可能是新格式（带字符串 ID 与点击令牌）或老格式裸 int，
-    // 老格式且内存映射已空时安全回退，不导航。
-    // 与热启动入口共用 coordinator：同一令牌只处理一次，且先到但后跳的
-    // 冷启动点击不会覆盖随后到达的新点击。
-    // 它与下面两项探测并行开始：通知点击要等首页把笔记加载出来（1s）才
-    // 导航，不能把这 1s 叠加到分享 / 深链的延迟之前。
-    unawaited(
-      reminderTapEntrypoints
-          .handleColdStartPayload()
-          .catchError((Object _) => false),
-    );
-
-    try {
-      final initialSharedPayload =
-          await platform.invokeMethod('getInitialSharedPayload');
-      final initialSharedContent = sharedPayloadToContent(initialSharedPayload);
-      if (initialSharedContent != null &&
-          initialSharedContent.trim().isNotEmpty) {
-        Future.delayed(const Duration(milliseconds: 700), () {
-          appRouter.router
-              .go('/', extra: {'sharedContent': initialSharedContent});
-        });
-      }
-    } on Object catch (_) {
-      // Cold-start share payload is optional and Android-only.
-    }
-
-    try {
-      await deepLinks.handleColdStartPayload();
-    } on Object catch (_) {
-      // Cold-start deep link is optional and may be unavailable on some platforms.
-    }
+    await ColdStartProbes(
+      reminderTaps: reminderTapEntrypoints,
+      channel: platform,
+      onSharedContent: (content) {
+        appRouter.router.go('/', extra: {'sharedContent': content});
+      },
+      // 深链的冷启动取用交给 DeepLinkEntrypoints：它还要处理缓存列表、
+      // 取用窗口内推送进来的点击，以及单条失败隔离，这里不能替它取载荷。
+      onColdStartDeepLink: deepLinks.handleColdStartPayload,
+    ).run();
   }
 
   // 🚀 大厂标准：记录主应用创建

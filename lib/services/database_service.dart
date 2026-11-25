@@ -464,6 +464,31 @@ class DatabaseService {
     _bumpNotesRevision();
   }
 
+  /// 只把某条笔记的提醒时间清空，不碰其它任何字段。
+  ///
+  /// 通知点击后要清提醒：这时内存里那份可能是旧版（首页缓存没跟上库里的
+  /// 最新正文），整行 [updateNote] 会把库里的新正文、新 `updatedAt` 覆盖回
+  /// 旧值。这里只写 `reminder_time` 一列。返回是否真的更新到一行（笔记已
+  /// 被软删、不存在、或本来就没有提醒时返回 false）。
+  ///
+  /// `WHERE` 里带 `reminder_time IS NOT NULL`：SQLite 的 UPDATE 即使新值与
+  /// 旧值相同也会算作改动了行，重复取消就会白写一次、白推进修订号。加上这个
+  /// 条件后，没有提醒的行根本不进匹配集，修订号也不会动。
+  Future<bool> clearNoteReminderTime(String id) async {
+    final db = await database;
+    final updated = await db.update(
+      'notes',
+      {'reminder_time': null},
+      where: 'id = ? AND reminder_time IS NOT NULL '
+          "AND IFNULL(rowStatus, 'NORMAL') <> 'DELETED'",
+      whereArgs: [id],
+    );
+    if (updated > 0) {
+      _bumpNotesRevision();
+    }
+    return updated > 0;
+  }
+
   /// 修正历史数据里「updatedAt 早于 createdAt」的行（时区错位一天等）。
   ///
   /// 读路径已经在 [Note] 构造函数里做过钳制，这里把库里的原始值也写正，

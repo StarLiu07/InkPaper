@@ -160,5 +160,126 @@ void main() {
       expect(secondPass.tags, deepNote.tags);
       expect(secondPass.updatedAt, deepNote.updatedAt);
     });
+
+    // 这是「整行 updateNote」最危险的地方：首页缓存里的那份是旧的，
+    // 用户在别处（另一台设备同步、编辑页刚保存、引用更新）已经把库里的正文
+    // 和 updatedAt 改新了。取消提醒若整行覆盖，就把新正文写回旧值——
+    // 用户会看到刚写的字消失，同步也会把旧版本推上去。
+    test('首页缓存是旧版时，清理提醒不会把库里的新正文与 updatedAt 覆盖回旧值', () async {
+      const staleNoteId = 'stale-cache-note';
+
+      // ① 先按「旧版」入库：这是首页缓存当初读到的样子。
+      final cachedNote = _noteWithReminder(staleNoteId);
+      await DatabaseService.upsertNote(db, cachedNote);
+
+      // ② 库里的这份被别处更新成了新版：正文、标题、updatedAt 都变了，
+      //    提醒时间还在（提醒还没被点掉）。
+      const newContent = '新版正文：用户刚刚补完的那段话 $staleNoteId';
+      final newUpdatedAt = cachedNote.updatedAt.add(const Duration(days: 3));
+      await db.update(
+        'notes',
+        <String, Object?>{
+          'content': newContent,
+          'updatedAt': newUpdatedAt.toIso8601String(),
+          'displayTime': newUpdatedAt.toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: <Object?>[staleNoteId],
+      );
+
+      // ③ 内存里放的仍是旧版（首页缓存没刷新）。
+      final staleProvider = AppProvider(initialFeed: <Note>[cachedNote]);
+      addTearDown(staleProvider.dispose);
+      expect(
+        staleProvider.notes.firstWhere((n) => n.id == staleNoteId).content,
+        cachedNote.content,
+        reason: '前置条件：内存里必须是旧正文',
+      );
+
+      await staleProvider.cancelNoteReminder(staleNoteId);
+
+      // ④ 库里必须保留新版正文与新 updatedAt，只少了提醒时间。
+      final reloaded = await DatabaseService().getNoteById(staleNoteId);
+      expect(reloaded, isNotNull);
+      expect(reloaded!.reminderTime, isNull, reason: '提醒时间应被清掉');
+      expect(reloaded.content, newContent, reason: '库里新正文不能被旧缓存覆盖');
+      expect(reloaded.updatedAt, newUpdatedAt, reason: '库里的 updatedAt 不能回退');
+
+      // ⑤ 内存里那份的提醒状态同步清掉（界面上的提醒标记立刻消失），
+      //    但它本来就没有新正文，这里不要求它凭空长出新内容。
+      final inMemory = staleProvider.notes.firstWhere(
+        (n) => n.id == staleNoteId,
+      );
+      expect(inMemory.reminderTime, isNull);
+    });
+
+    // 反方向的不一致：首页缓存里这条「看起来没提醒」，但库里其实还有。
+    // 以前 `cancelNoteReminder` 用内存里的 `reminderTime != null` 当闸门，
+    // 缓存为空就整个跳过，库里的提醒留着、闹钟也不会取消——用户点了通知，
+    // 下次还会被同一条提醒叫起来。
+    test('首页缓存里没有提醒时，库里还在的提醒也要清掉', () async {
+      const driftNoteId = 'cache-without-reminder';
+
+      // ① 库里这条带着提醒。
+      final dbNote = _noteWithReminder(driftNoteId);
+      await DatabaseService.upsertNote(db, dbNote);
+
+      // ② 内存里的快照是旧的：`reminderTime` 为空（比如这条笔记是本次会话
+      //    早些时候加载的，提醒是之后在别的设备 / 别的页面设的）。
+      final staleSnapshot = Note(
+        id: dbNote.id,
+        content: dbNote.content,
+        createdAt: dbNote.createdAt,
+        updatedAt: dbNote.updatedAt,
+        tags: dbNote.tags,
+        isPinned: dbNote.isPinned,
+        isSynced: dbNote.isSynced,
+        visibility: dbNote.visibility,
+      );
+      expect(staleSnapshot.reminderTime, isNull);
+
+      final driftProvider = AppProvider(initialFeed: <Note>[staleSnapshot]);
+      addTearDown(driftProvider.dispose);
+      expect(
+        driftProvider.notes.firstWhere((n) => n.id == driftNoteId).reminderTime,
+        isNull,
+        reason: '前置条件：内存里这条必须没有提醒',
+      );
+
+      await driftProvider.cancelNoteReminder(driftNoteId);
+
+      // ③ 库里的提醒被清掉了——这是这条用例的核心断言。
+      final reloaded = await DatabaseService().getNoteById(driftNoteId);
+      expect(reloaded, isNotNull);
+      expect(reloaded!.reminderTime, isNull, reason: '库里残留的提醒必须被清掉');
+      // 正文等字段依然不动。
+      expect(reloaded.content, dbNote.content);
+      expect(reloaded.updatedAt, dbNote.updatedAt);
+    });
+
+    test('数据库已经没有提醒时，重复取消不写入也不推进修订号', () async {
+      const idempotentNoteId = 'idempotent-cancel';
+
+      final dbNote = _noteWithReminder(idempotentNoteId);
+      await DatabaseService.upsertNote(db, dbNote);
+
+      await provider.cancelNoteReminder(idempotentNoteId);
+      final revisionAfterFirst = DatabaseService.notesRevision;
+      final firstPass = await DatabaseService().getNoteById(idempotentNoteId);
+      expect(firstPass!.reminderTime, isNull);
+
+      // 再点一次（重复通知、旧闹钟补发）：库里没有提醒可清，必须完全空操作。
+      await provider.cancelNoteReminder(idempotentNoteId);
+
+      expect(
+        DatabaseService.notesRevision,
+        revisionAfterFirst,
+        reason: '没有提醒可清时不该推进笔记修订号',
+      );
+      final secondPass = await DatabaseService().getNoteById(idempotentNoteId);
+      expect(secondPass!.reminderTime, isNull);
+      expect(secondPass.content, dbNote.content);
+      expect(secondPass.updatedAt, dbNote.updatedAt);
+    });
   });
 }
