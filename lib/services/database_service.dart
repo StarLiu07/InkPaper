@@ -1044,6 +1044,23 @@ class DatabaseService {
     });
   }
 
+  /// 在事务里执行一段「自己拼 SQL 写 notes 表」的操作，提交后让语料版本号自增。
+  ///
+  /// 导入这种路径需要按 id 逐条判断「已存在就跳过」，`upsertNote` 的语义
+  /// （存在则更新）正好相反，所以只能自己写 SQL；但**不能直接用
+  /// `db.transaction`**：那样会绕过 [_bumpNotesRevision]，随机漫步 / 相关笔记
+  /// 的派生索引就不知道语料变了，会一直返回导入前的旧结果。
+  ///
+  /// 失败时原样抛出（事务已回滚），版本号不动。
+  Future<T> runNoteWriteTransaction<T>(
+    Future<T> Function(DatabaseExecutor txn) action,
+  ) async {
+    final db = await database;
+    final result = await db.transaction(action);
+    _bumpNotesRevision();
+    return result;
+  }
+
   /// 原子替换全部笔记。用于恢复备份，避免先清空后逐条写入导致半恢复状态。
   ///
   /// 同时清空 `pending_note_operations`：待补交的删除/上传都是针对「恢复前」
