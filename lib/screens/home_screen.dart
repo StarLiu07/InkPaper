@@ -107,10 +107,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _isSearchLoading = false;
   // 搜索结果分页状态：首批 50 条，滑到尾部时续页。
   bool _searchHasMore = false;
-  int _searchNextOffset = 0;
+  // 续页边界：最后一条已消费数据库行的 (createdAt, id)，不是行号——翻页期间
+  // 有笔记被删、行整体前移时，按行号取会跳过下一条，按这个组合取不会。
+  String? _searchCursorCreatedAt;
+  String? _searchCursorId;
   bool _isSearchLoadingMore = false;
-  // 同一个偏移只自动补一次，避免「整页被过滤成空」时原地反复触发。
-  int _searchFillAttemptedOffset = -1;
+  // 续页失败：已加载的结果原样保留，等用户点重试，不跟着滚动反复请求。
+  bool _searchLoadMoreFailed = false;
+  // 同一个游标只自动补一次，避免「整页被过滤成空」时原地反复触发。
+  String? _searchFillAttemptedCursor;
   bool _isRefreshing = false;
 
   /// 下拉手势累计位移（dp）。只驱动快捷入口滑入与刷新提示，不参与列表布局。
@@ -413,8 +418,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _searchResults = page.notes;
           _isSearchLoading = false;
           _searchHasMore = page.hasMore;
-          _searchNextOffset = page.nextOffset;
+          _searchCursorCreatedAt = page.nextCreatedAt;
+          _searchCursorId = page.nextId;
           _isSearchLoadingMore = false;
+          _searchLoadMoreFailed = false;
         });
         // 只在「有结果 ↔ 无结果」那一下淡起：逐字输入时结果集是连续的，
         // 每条都播一次会闪。
@@ -443,9 +450,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 带着上一轮的关键词继续续页。
   void _resetSearchPaging() {
     _searchHasMore = false;
-    _searchNextOffset = 0;
+    _searchCursorCreatedAt = null;
+    _searchCursorId = null;
     _isSearchLoadingMore = false;
-    _searchFillAttemptedOffset = -1;
+    _searchLoadMoreFailed = false;
+    _searchFillAttemptedCursor = null;
   }
 
   /// 首批结果太少、撑不满一屏时自动补页。
@@ -453,14 +462,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 只能等这一帧布局结束再判断：列表此刻还是旧的内容高度，直接读
   /// `maxScrollExtent` 会把「其实还没填满」误判成「还能下滑」。
   void _scheduleSearchFill(AppProvider appProvider) {
-    if (!_searchHasMore || _searchResults.isEmpty) {
+    if (!_searchHasMore || _searchResults.isEmpty || _searchLoadMoreFailed) {
       return;
     }
+    final cursorToken = '$_searchCursorCreatedAt|$_searchCursorId';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_isSearchActive || !_searchHasMore) {
         return;
       }
-      if (_searchFillAttemptedOffset == _searchNextOffset) {
+      if (_searchFillAttemptedCursor == cursorToken) {
         return;
       }
       final extent = _scrollController.hasClients
@@ -470,7 +480,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (extent > 0) {
         return;
       }
-      _searchFillAttemptedOffset = _searchNextOffset;
+      _searchFillAttemptedCursor = cursorToken;
       _loadMoreSearchResults();
     });
   }
@@ -479,11 +489,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   ///
   /// 记录发起时的 `_searchRequestSeq`，回来对不上就整批丢弃——换词/清空/退出
   /// 搜索之后，晚到的这一页绝不能覆盖新状态。
-  Future<void> _loadMoreSearchResults() async {
+  ///
+  /// 失败时保留已加载的结果和游标，只置 [_searchLoadMoreFailed]：滚动不再自动
+  /// 重试，等用户点列表末尾的重试按钮（[retryFailed]）再来一次。只有数据库给
+  /// 出「没有更多行」时才把 [_searchHasMore] 置 false，所以「已加载全部」不会
+  /// 因为一次失败而误显示。
+  Future<void> _loadMoreSearchResults({bool retryFailed = false}) async {
     if (!_isSearchActive || _isSearchLoading || _isSearchLoadingMore) {
       return;
     }
     if (!_searchHasMore) {
+      return;
+    }
+    if (_searchLoadMoreFailed && !retryFailed) {
       return;
     }
     final query = _searchController.text.trim();
@@ -492,19 +510,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
 
     final requestSeq = _searchRequestSeq;
-    final offset = _searchNextOffset;
+    final afterCreatedAt = _searchCursorCreatedAt;
+    final afterId = _searchCursorId;
     setState(() {
       _isSearchLoadingMore = true;
+      _searchLoadMoreFailed = false;
     });
 
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
-      final page = await appProvider.searchNotesPage(query, offset: offset);
+      final page = await appProvider.searchNotesPage(
+        query,
+        afterCreatedAt: afterCreatedAt,
+        afterId: afterId,
+      );
       if (!mounted || requestSeq != _searchRequestSeq || !_isSearchActive) {
         return;
       }
-      // OFFSET 按数据库行算，两页之间如果删了笔记，窗口会前移、同一条可能
-      // 又出现在这一页里，这里按 id 去一次重。
+      // 游标按「最后一条已消费的行」推进后，正常不会重复；这一层按 id 去重
+      // 只是兜底（比如两页之间同一篇笔记被改过 createdAt）。
       final fresh = paging.filterUnloadedNotes(
         _searchResults,
         page.notes,
@@ -513,8 +537,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       setState(() {
         _searchResults = [..._searchResults, ...fresh];
         _searchHasMore = page.hasMore;
-        _searchNextOffset = page.nextOffset;
+        _searchCursorCreatedAt = page.nextCreatedAt;
+        _searchCursorId = page.nextId;
         _isSearchLoadingMore = false;
+        _searchLoadMoreFailed = false;
       });
       _scheduleSearchFill(appProvider);
     } on Object catch (e) {
@@ -526,8 +552,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
       setState(() {
         _isSearchLoadingMore = false;
-        // 续页失败就别再让滚动反复重试，等下一次换词重新开始。
-        _searchHasMore = false;
+        // 结果和游标都留着：用户点重试就能从断点继续，不必从头搜。
+        _searchLoadMoreFailed = true;
       });
     }
   }
@@ -2940,6 +2966,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final textColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
+
+    // 续页失败：结果留在原地，只给一个重试入口。滚动不会自动重试，避免一边
+    // 翻页一边失败反复打数据库。
+    if (_searchLoadMoreFailed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        alignment: Alignment.center,
+        child: TextButton(
+          onPressed: () => _loadMoreSearchResults(retryFailed: true),
+          child: Text(
+            AppLocalizationsSimple.of(context)?.retry ?? '重试',
+            style: TextStyle(
+              fontSize: 13,
+              color: isDarkMode
+                  ? AppTheme.primaryLightColor
+                  : AppTheme.primaryColor,
+            ),
+          ),
+        ),
+      );
+    }
 
     if (_searchHasMore || _isSearchLoadingMore) {
       return Container(

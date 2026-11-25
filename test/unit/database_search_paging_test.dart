@@ -48,30 +48,47 @@ Future<void> _insert(
       'relations': '[]',
     });
 
-/// 分页把所有结果取完（`limit` 条一页），返回按页拼接后的顺序。
+/// 固定宽度的 createdAt：字符串比较与 SQLite 的文本排序一致。
+String _stamp(int index) =>
+    '2026-11-01T10:00:00.${(999 - index).toString().padLeft(3, '0')}';
+
+Future<NoteSearchPage> _page(
+  DatabaseService service,
+  String query, {
+  required int limit,
+  NoteSearchPage? from,
+}) =>
+    collectNoteSearchPage(
+      fetchRows: (want, afterCreatedAt, afterId) => service.searchNoteRowsAfter(
+        query,
+        limit: want,
+        afterCreatedAt: afterCreatedAt,
+        afterId: afterId,
+      ),
+      isVisible: (_) => true,
+      limit: limit,
+      afterCreatedAt: from?.nextCreatedAt,
+      afterId: from?.nextId,
+    );
+
+/// 一直续页到数据库说没有更多，返回按页拼接后的 id 顺序。
 Future<List<String>> _drainAllIds(
   DatabaseService service,
   String query, {
   int limit = 3,
 }) async {
   final ids = <String>[];
-  var offset = 0;
+  var page = await _page(service, query, limit: limit);
+  ids.addAll(page.notes.map((note) => note.id));
   var guard = 0;
-  while (true) {
-    final page = await collectNoteSearchPage(
-      fetchRows: (want, from) =>
-          service.searchNoteRows(query, limit: want, offset: from),
-      isVisible: (_) => true,
-      limit: limit,
-      offset: offset,
-    );
+  var lastCursor = '${page.nextCreatedAt}|${page.nextId}';
+  while (page.hasMore) {
+    page = await _page(service, query, limit: limit, from: page);
     ids.addAll(page.notes.map((note) => note.id));
-    if (!page.hasMore) {
-      break;
-    }
-    // 游标没前进说明分页收尾判断有问题，先炸出来而不是死循环
-    expect(page.nextOffset, greaterThan(offset));
-    offset = page.nextOffset;
+    final cursor = '${page.nextCreatedAt}|${page.nextId}';
+    // 游标没前进说明续页判断有问题，炸出来而不是死循环
+    expect(cursor, isNot(lastCursor));
+    lastCursor = cursor;
     guard++;
     expect(guard, lessThan(100));
   }
@@ -93,27 +110,22 @@ void main() {
     await db.close();
   });
 
-  group('searchNoteRows', () {
-    test('空查询、非法分页参数与越界偏移都返回空', () async {
+  group('searchNoteRowsAfter', () {
+    test('空查询、非法条数与越界游标都返回空', () async {
       await _insert(db, 'a', content: '今天开会');
 
-      final blank = await service.searchNoteRows('   ', limit: 10);
-      final zeroLimit = await service.searchNoteRows('开会', limit: 0);
-      final negativeOffset = await service.searchNoteRows(
+      final blank = await service.searchNoteRowsAfter('   ', limit: 10);
+      final zeroLimit = await service.searchNoteRowsAfter('开会', limit: 0);
+      final beyondEnd = await service.searchNoteRowsAfter(
         '开会',
         limit: 10,
-        offset: -1,
+        afterCreatedAt: '2000-01-01T00:00:00.000',
+        afterId: 'zzz',
       );
-      final beyondEnd = await service.searchNoteRows(
-        '开会',
-        limit: 10,
-        offset: 99,
-      );
-      final hit = await service.searchNoteRows('开会', limit: 10);
+      final hit = await service.searchNoteRowsAfter('开会', limit: 10);
 
       expect(blank, isEmpty);
       expect(zeroLimit, isEmpty);
-      expect(negativeOffset, isEmpty);
       expect(beyondEnd, isEmpty);
       expect(hit, hasLength(1));
     });
@@ -122,7 +134,7 @@ void main() {
       await _insert(db, 'alive', content: '待办清单');
       await _insert(db, 'gone', content: '待办清单已删', rowStatus: 'DELETED');
 
-      final rows = await service.searchNoteRows('待办', limit: 10);
+      final rows = await service.searchNoteRowsAfter('待办', limit: 10);
       expect(rows.map((row) => row['id']), <String>['alive']);
     });
 
@@ -131,14 +143,10 @@ void main() {
         await _insert(db, 'tie_$index', content: '并列时间的笔记');
       }
 
-      final firstPage = await service.searchNoteRows('并列', limit: 4);
-      final secondPage = await service.searchNoteRows(
-        '并列',
-        limit: 4,
-        offset: 4,
-      );
-      final firstIds = firstPage.map((row) => row['id'] as String).toList();
-      final secondIds = secondPage.map((row) => row['id'] as String).toList();
+      final firstPage = await _page(service, '并列', limit: 4);
+      final secondPage = await _page(service, '并列', limit: 4, from: firstPage);
+      final firstIds = firstPage.notes.map((note) => note.id).toList();
+      final secondIds = secondPage.notes.map((note) => note.id).toList();
 
       // id 兜底倒序：tie_9 ... tie_0
       expect(firstIds, <String>['tie_9', 'tie_8', 'tie_7', 'tie_6']);
@@ -150,6 +158,32 @@ void main() {
       expect(drained.toSet(), hasLength(10));
       expect(drained.first, 'tie_9');
       expect(drained.last, 'tie_0');
+    });
+
+    test('翻页中途删掉首批里的一条，第二条页不会跳过下一条', () async {
+      // 独立复现过的问题：删掉首批一条后，OFFSET 会把原第 51 条跳过去；
+      // 游标续页按「最后一条已消费的行」往下走，行号前移不影响它。
+      for (var index = 0; index < 120; index++) {
+        await _insert(db, 'n$index', content: '常见词', createdAt: _stamp(index));
+      }
+
+      final first = await _page(service, '常见词', limit: 50);
+      expect(first.notes, hasLength(50));
+      expect(first.nextId, 'n49');
+
+      await db.delete('notes', where: 'id = ?', whereArgs: ['n10']);
+
+      final second = await _page(service, '常见词', limit: 50, from: first);
+      expect(second.notes.first.id, 'n50');
+      expect(second.notes, hasLength(50));
+
+      final drained = await _drainAllIds(service, '常见词', limit: 50);
+      expect(drained, hasLength(119));
+      expect(drained.toSet(), hasLength(119));
+      expect(drained.contains('n10'), isFalse);
+      // 与整表搜索（已删掉 n10）的结果顺序完全一致
+      final legacy = await service.searchNotes('常见词');
+      expect(drained, legacy.map((note) => note.id).toList());
     });
 
     test('分页取完的顺序与不带分页的 searchNotes 完全一致', () async {
@@ -182,7 +216,7 @@ void main() {
       await _insert(db, 'under', content: 'a_b 命名', tags: '项目');
 
       Future<List<String>> idsOf(String query) async =>
-          (await service.searchNoteRows(query, limit: 50))
+          (await service.searchNoteRowsAfter(query, limit: 50))
               .map((row) => row['id'] as String)
               .toList();
 
@@ -198,7 +232,7 @@ void main() {
       expect(await idsOf(' 会议 '), containsAll(<String>['body', 'tagOnly']));
     });
 
-    test('searchNotesPage 返回的 Note 字段完整', () async {
+    test('这一页的 Note 字段完整（id/正文/标签/创建时间）', () async {
       await _insert(
         db,
         'note1',
@@ -207,12 +241,13 @@ void main() {
         createdAt: '2026-11-05T08:30:00.000',
       );
 
-      final page = await service.searchNotesPage('带标签', limit: 10);
-      expect(page, hasLength(1));
-      expect(page.single.id, 'note1');
-      expect(page.single.content, '带标签的笔记');
-      expect(page.single.tags, <String>['工作', '项目']);
-      expect(page.single.createdAt, DateTime(2026, 11, 5, 8, 30));
+      final page = await _page(service, '带标签', limit: 10);
+      expect(page.notes, hasLength(1));
+      expect(page.notes.single.id, 'note1');
+      expect(page.notes.single.content, '带标签的笔记');
+      expect(page.notes.single.tags, <String>['工作', '项目']);
+      expect(page.notes.single.createdAt, DateTime(2026, 11, 5, 8, 30));
+      expect(page.hasMore, isFalse);
     });
   });
 }

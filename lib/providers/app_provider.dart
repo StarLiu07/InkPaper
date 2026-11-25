@@ -609,7 +609,9 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   ///
   /// 与 [searchNotes] 的区别：
   ///
-  /// - 取数带 LIMIT/OFFSET，命中几万条时也不再一次性把全部行搬进内存；
+  /// - 取数带游标和 LIMIT，命中几万条时也不再一次性把全部行搬进内存；
+  /// - 续页边界是「最后一条已消费数据库行的 `(createdAt, id)`」，不是行号：
+  ///   翻页期间有笔记被删、行整体前移时也不会跳过下一条；
   /// - 「已加载进首页内存缓存」的笔记优先用内存里的那份（编辑中的状态不会
   ///   被库里的旧值覆盖），但只建一次 id → Note 索引，不再逐条线性扫描；
   /// - 可见性过滤与待删过滤放在翻页过程中执行，被过滤掉的记录只消耗一次
@@ -617,16 +619,23 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   ///   的依据，见 [NoteSearchPage.hasMore]。
   Future<NoteSearchPage> searchNotesPage(
     String query, {
-    int offset = 0,
+    String? afterCreatedAt,
+    String? afterId,
     int limit = searchPageSize,
   }) async {
     final notes = _notesStore.notes;
     return collectNoteSearchPage(
-      fetchRows: (want, from) =>
-          _databaseService.searchNoteRows(query, limit: want, offset: from),
+      fetchRows: (want, fromCreatedAt, fromId) =>
+          _databaseService.searchNoteRowsAfter(
+        query,
+        limit: want,
+        afterCreatedAt: fromCreatedAt,
+        afterId: fromId,
+      ),
       isVisible: _isSearchVisibleNote,
       limit: limit,
-      offset: offset,
+      afterCreatedAt: afterCreatedAt,
+      afterId: afterId,
       pendingDeletedIds: _notesStore.pendingDeleteIds,
       inMemoryById: notes.isEmpty
           ? null
