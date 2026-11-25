@@ -32,6 +32,7 @@ import 'package:inkpaper/services/local_reference_service.dart';
 import 'package:inkpaper/services/memos_api_service_fixed.dart'; // 使用修复版API服务
 import 'package:inkpaper/services/memos_resource_service.dart'; // 图片上传服务
 import 'package:inkpaper/services/note_edit_history_service.dart';
+import 'package:inkpaper/services/note_search_pager.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
@@ -599,6 +600,38 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         .map((note) => getNoteById(note.id) ?? note)
         .where(_isSearchVisibleNote)
         .toList();
+  }
+
+  /// 首页搜索的一页条数。
+  static const int searchPageSize = 50;
+
+  /// 分批搜索：只构造这一页需要的 [Note]。
+  ///
+  /// 与 [searchNotes] 的区别：
+  ///
+  /// - 取数带 LIMIT/OFFSET，命中几万条时也不再一次性把全部行搬进内存；
+  /// - 「已加载进首页内存缓存」的笔记优先用内存里的那份（编辑中的状态不会
+  ///   被库里的旧值覆盖），但只建一次 id → Note 索引，不再逐条线性扫描；
+  /// - 可见性过滤与待删过滤放在翻页过程中执行，被过滤掉的记录只消耗一次
+  ///   行读取，不会让这一页提前结束——数据库给出的行数才是「是否还有更多」
+  ///   的依据，见 [NoteSearchPage.hasMore]。
+  Future<NoteSearchPage> searchNotesPage(
+    String query, {
+    int offset = 0,
+    int limit = searchPageSize,
+  }) async {
+    final notes = _notesStore.notes;
+    return collectNoteSearchPage(
+      fetchRows: (want, from) =>
+          _databaseService.searchNoteRows(query, limit: want, offset: from),
+      isVisible: _isSearchVisibleNote,
+      limit: limit,
+      offset: offset,
+      pendingDeletedIds: _notesStore.pendingDeleteIds,
+      inMemoryById: notes.isEmpty
+          ? null
+          : <String, Note>{for (final note in notes) note.id: note},
+    );
   }
 
   Future<List<Note>> getAllNotesForStats() async => _databaseService.getNotes();

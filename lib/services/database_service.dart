@@ -1181,6 +1181,44 @@ class DatabaseService {
     return maps.map(Note.fromMap).toList();
   }
 
+  // 搜索笔记：只取数据库中的一段行，供首页分批呈现。
+  //
+  // 匹配语义与 [searchNotes] 完全一致（正文或标签子串、>LIKE<、% 与 _ 不转义），
+  // 差别只是把「一次取全部」换成「按 OFFSET 取一段」。排序在 createdAt 之外补
+  // id DESC：并列时间下没有次级键时，SQLite 每批返回的相对顺序不保证稳定，
+  // 翻页会出现同一条重复出现或整条被跳过。
+  Future<List<Map<String, dynamic>>> searchNoteRows(
+    String query, {
+    required int limit,
+    int offset = 0,
+  }) async {
+    final normalizedQuery = query.trim();
+    if (normalizedQuery.isEmpty || limit <= 0 || offset < 0) {
+      return const [];
+    }
+
+    final db = await database;
+    final pattern = '%$normalizedQuery%';
+    return db.query(
+      viewActiveNotes,
+      where: 'content LIKE ? OR tags LIKE ?',
+      whereArgs: [pattern, pattern],
+      orderBy: 'createdAt DESC, id DESC',
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  // 按页搜索，并用 [Note.fromMap] 构造这一页的记录。
+  Future<List<Note>> searchNotesPage(
+    String query, {
+    required int limit,
+    int offset = 0,
+  }) async {
+    final rows = await searchNoteRows(query, limit: limit, offset: offset);
+    return rows.map(Note.fromMap).toList();
+  }
+
   // 获取数据库大小（估算值，单位：字节）
   Future<int> getDatabaseSize() async {
     final db = await database;
