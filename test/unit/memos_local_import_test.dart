@@ -10,6 +10,7 @@
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -19,6 +20,7 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/memos_local_importer.dart';
 import 'package:inkpaper/services/memos_read_session.dart';
+import 'package:inkpaper/services/unified_reference_manager.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const String _baseUrl = 'https://memos.example.com';
@@ -78,6 +80,16 @@ Map<String, dynamic> _memoJson(String id, String content) => <String, dynamic>{
       'updateTime': '2026-03-02T10:00:00Z',
     };
 
+/// 旧实现（`_safeSegment`）对 [uid] 算出的那一段。
+///
+/// 留在这里是为了造一个**恰好等于旧清洗结果**的合法 uid：旧实现不是单射，
+/// 这种 uid 会和原始 uid 撞成同一个本地 ID。回归用例拿它当靶子。
+String _legacySanitizedUid(String uid) {
+  final safe = uid.replaceAll(RegExp('[^A-Za-z0-9._-]'), '_');
+  final digest = sha1.convert(utf8.encode(uid)).toString().substring(0, 6);
+  return '$safe-$digest';
+}
+
 void main() {
   late Database db;
 
@@ -126,6 +138,61 @@ void main() {
       expect(
         () => MemosImportSource(baseUrl: _baseUrl, accountId: '   '),
         throwsArgumentError,
+      );
+    });
+
+    test('MIA-27 特殊字符 uid 与「恰好等于旧清洗结果」的合法 uid 不撞 ID', () async {
+      final s = source();
+      const specialUid = 'a/b';
+      // 旧实现把 `a/b` 洗成 `a_b-<6 位哈希>`；这个 uid 本身全是合法字符，
+      // 旧实现下原样通过 → 两条不同的远端笔记算出同一个本地 ID。
+      final lookalikeUid = _legacySanitizedUid(specialUid);
+      expect(lookalikeUid, matches(RegExp(r'^[A-Za-z0-9._-]+$')));
+      expect(lookalikeUid, isNot(specialUid));
+
+      expect(s.localIdFor(specialUid), isNot(s.localIdFor(lookalikeUid)));
+
+      final list = _complete(<MemosRemoteNote>[
+        _remote(specialUid, content: '带斜杠的 uid'),
+        _remote(lookalikeUid, content: '长得像清洗结果的 uid'),
+      ]);
+      final first = await importer().importNotes(source: s, result: list);
+      expect((first as MemosImportCompleted).stats.inserted, 2);
+
+      final notes = await DatabaseService().getNotes();
+      expect(notes, hasLength(2));
+      expect(
+        notes.map((note) => note.content).toSet(),
+        <String>{'带斜杠的 uid', '长得像清洗结果的 uid'},
+      );
+
+      // 同源重导：两条都被认出来，不会再落一份。
+      final again = await importer().importNotes(source: s, result: list);
+      final stats = (again as MemosImportCompleted).stats;
+      expect(stats.inserted, 0);
+      expect(stats.skippedExisting, 2);
+      expect(await DatabaseService().getNotes(), hasLength(2));
+    });
+
+    test('MIA-28 特殊字符 uid 跨来源仍各自独立', () async {
+      final first = source();
+      final mirror = source(baseUrl: 'https://mirror.example.com');
+      expect(first.localIdFor('a/b'), isNot(mirror.localIdFor('a/b')));
+
+      await importer().importNotes(
+        source: first,
+        result: _complete(<MemosRemoteNote>[_remote('a/b', content: '第一台')]),
+      );
+      await importer().importNotes(
+        source: mirror,
+        result: _complete(<MemosRemoteNote>[_remote('a/b', content: '镜像台')]),
+      );
+
+      final notes = await DatabaseService().getNotes();
+      expect(notes, hasLength(2));
+      expect(
+        notes.map((note) => note.content).toSet(),
+        <String>{'第一台', '镜像台'},
       );
     });
   });
@@ -206,6 +273,67 @@ void main() {
       final pending = await db.query(DatabaseService.tablePendingOperations);
       expect(pending, isEmpty);
     });
+
+    test('MIA-23 本地删掉引用后重导，正文与双向关系都保持本地状态', () async {
+      final s = source();
+      final list = _complete(<MemosRemoteNote>[
+        _remote('a', content: '看这条 [[memos/b]]'),
+        _remote('b', content: '被引用的一条'),
+      ]);
+      await importer().importNotes(source: s, result: list);
+
+      final idA = s.localIdFor('a');
+      final idB = s.localIdFor('b');
+      final a = await DatabaseService().getNoteById(idA);
+      expect(a!.relations, hasLength(1));
+
+      // 模拟用户在本机删掉正文里的引用：正文改掉，关系由引用管理器按正文重建。
+      await DatabaseService().updateNote(a.copyWith(content: '看这条（引用已删）'));
+      UnifiedReferenceManager().initialize(databaseService: DatabaseService());
+      await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+      expect((await DatabaseService().getNoteById(idA))!.relations, isEmpty);
+      expect((await DatabaseService().getNoteById(idB))!.relations, isEmpty);
+
+      final again = await importer().importNotes(source: s, result: list);
+      final stats = (again as MemosImportCompleted).stats;
+      expect(stats.inserted, 0);
+      expect(stats.skippedExisting, 2);
+
+      final aAfter = await DatabaseService().getNoteById(idA);
+      final bAfter = await DatabaseService().getNoteById(idB);
+      expect(aAfter!.content, '看这条（引用已删）');
+      expect(aAfter.relations, isEmpty);
+      // 关键：目标的入边不能被补回来——否则界面上 B 会显示「被 A 引用」，
+      // 而 A 的正文里已经没有这条引用了。
+      expect(bAfter!.relations, isEmpty);
+    });
+
+    test('MIA-24 已存在的目标仍会收下新笔记的入边，只补不删', () async {
+      final s = source();
+      // B 先单独导入一次，之后它已经是「本地有、且被用户碰过」的行。
+      await importer().importNotes(
+        source: s,
+        result: _complete(<MemosRemoteNote>[_remote('b', content: '先来的目标')]),
+      );
+      final idB = s.localIdFor('b');
+
+      final result = await importer().importNotes(
+        source: s,
+        result: _complete(<MemosRemoteNote>[
+          _remote('a', content: '后到的新笔记 [[memos/b]]'),
+          _remote('b', content: '先来的目标'),
+        ]),
+      );
+      final stats = (result as MemosImportCompleted).stats;
+      expect(stats.inserted, 1);
+      expect(stats.skippedExisting, 1);
+
+      final b = await DatabaseService().getNoteById(idB);
+      expect(b!.relations, hasLength(1));
+      expect(b.relations.single['type'], 'REFERENCED_BY');
+      expect(b.relations.single['memoId'], s.localIdFor('a'));
+    });
   });
 
   group('跨来源与同正文', () {
@@ -252,6 +380,74 @@ void main() {
       final notes = await DatabaseService().getNotes();
       expect(notes, hasLength(2));
       expect(notes.every((note) => note.content == '一模一样的正文'), isTrue);
+    });
+  });
+
+  group('源端回收站', () {
+    test('MIA-25 已删记录不入库，指向它的引用保留原文并计为未解析', () async {
+      final s = source();
+      final result = await importer().importNotes(
+        source: s,
+        result: _complete(<MemosRemoteNote>[
+          _remote('a', content: '指向回收站的 [[memos/gone]]，正常的 [[memos/b]]'),
+          _remote('gone', content: '服务端已删', rowStatus: 'DELETED'),
+          // 有些网关会把枚举前缀一起下发，按后缀同样认成已删。
+          _remote(
+            'gone2',
+            content: '服务端已删（带前缀）',
+            rowStatus: 'ROW_STATUS_DELETED',
+          ),
+          _remote('b', content: '归档的一条', rowStatus: 'ARCHIVED'),
+        ]),
+      );
+
+      final stats = (result as MemosImportCompleted).stats;
+      expect(stats.inserted, 2);
+      expect(stats.skippedDeleted, 2);
+      // 已删记录在映射之前就被剔掉了，不算「清单里重复的 uid」。
+      expect(stats.skippedDuplicate, 0);
+
+      // 两条已删记录都不在库里——连回收站也没有，用户在本机从没删过它们。
+      expect(await DatabaseService().getNoteById(s.localIdFor('gone')), isNull);
+      expect(
+        await DatabaseService().getNoteById(s.localIdFor('gone2')),
+        isNull,
+      );
+      expect(await DatabaseService().getDeletedNotes(), isEmpty);
+
+      final a = await DatabaseService().getNoteById(s.localIdFor('a'));
+      expect(
+        a!.content,
+        '指向回收站的 [[memos/gone]]，正常的 [[${s.localIdFor('b')}]]',
+      );
+      // 只有能确认的目标建了关系。
+      expect(a.relations, hasLength(1));
+      expect(a.relations.single['relatedMemoId'], s.localIdFor('b'));
+      expect(stats.unresolvedTargets, contains('memos/gone'));
+      expect(stats.unresolvedReferences, 1);
+
+      // 归档语义不变：ARCHIVED 照常导入并保持归档状态。
+      expect(
+        (await DatabaseService().getNoteById(s.localIdFor('b')))!.rowStatus,
+        'ARCHIVED',
+      );
+    });
+
+    test('MIA-26 清单全是已删记录 → 完成但一条没写', () async {
+      final result = await importer().importNotes(
+        source: source(),
+        result: _complete(<MemosRemoteNote>[
+          _remote('gone', content: '已删', rowStatus: 'DELETED'),
+          _remote('gone2', content: '也删了', rowStatus: 'DELETED'),
+        ]),
+      );
+
+      final stats = (result as MemosImportCompleted).stats;
+      expect(stats.inserted, 0);
+      expect(stats.skippedDeleted, 2);
+      expect(stats.hasChanges, isFalse);
+      expect(await DatabaseService().getNotes(), isEmpty);
+      expect(await DatabaseService().getDeletedNotes(), isEmpty);
     });
   });
 

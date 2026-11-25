@@ -74,14 +74,15 @@ class MemosImportSource {
 
   /// 远端笔记 ID → 稳定的本地 ID。
   ///
-  /// 同来源同 uid 结果永远一样；不同来源（地址或账号不同）必然不同。
+  /// 同来源同 uid 结果永远一样；不同来源（地址或账号不同）必然不同，同一来源
+  /// 里两个不同的 uid 也必然不同（见 [_encodeSegment]）。
   /// [remoteId] 是 `MemosRemoteNote.id`（已去掉 `memos/` 前缀的纯 uid）。
   String localIdFor(String remoteId) {
     final uid = remoteId.trim();
     if (uid.isEmpty) {
       throw ArgumentError.value(remoteId, 'remoteId', '远端笔记 ID 不能为空');
     }
-    return '$localIdPrefix${fingerprint}_${_safeSegment(uid)}';
+    return '$localIdPrefix${fingerprint}_${_encodeSegment(uid)}';
   }
 
   /// 这个本地 ID 是不是本来源（或任何 Memos 导入来源）生成的。
@@ -123,16 +124,36 @@ class MemosImportSource {
     ).toString();
   }
 
-  /// 把 uid 变成 ID 里可读的一段。
+  /// 把 uid 编码成 ID 里可读、且**可逆**的一段。
   ///
-  /// Memos 的 uid 通常是字母数字，正常走不到替换分支；真遇到斜杠、空格这类
-  /// 字符时补一段 uid 自身的哈希，避免 `a/b` 与 `a_b` 撞成同一个本地 ID。
-  static String _safeSegment(String uid) {
-    final safe = uid.replaceAll(RegExp('[^A-Za-z0-9._-]'), '_');
-    if (safe == uid) {
-      return safe;
+  /// 只保留 `A-Za-z0-9._-`，其余按 UTF-8 字节写成 `%XX`（`%` 自己也会被转成
+  /// `%25`），所以这是一个单射：不同的 uid 一定编出不同的段。
+  ///
+  /// 早先的写法是「不安全就替换成 `_`，再补 6 位哈希」，那不是单射——`a/b` 会
+  /// 编成 `a_b-<哈希>`，而恰好名为 `a_b-<哈希>` 的合法 uid 原样通过，两条笔记
+  /// 会算出同一个本地 ID，后导入的那条被当成「已存在」悄悄丢掉。
+  ///
+  /// 顺带一提：uid 里的 `memos/` 前缀在 `MemosRemoteNote.normalizeId` 就已经
+  /// 剥掉了，这里的斜杠只可能来自别处（自定义 uid、手工构造的条目）。
+  static String _encodeSegment(String uid) {
+    final encoded = StringBuffer();
+    for (final byte in utf8.encode(uid)) {
+      if (_isSafeByte(byte)) {
+        encoded.writeCharCode(byte);
+      } else {
+        encoded
+            .write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+      }
     }
-    final digest = sha1.convert(utf8.encode(uid)).toString().substring(0, 6);
-    return '$safe-$digest';
+    return encoded.toString();
   }
+
+  /// `0-9` / `A-Z` / `a-z` / `.` / `-` / `_`：URL 与常见文件名都认的字符。
+  static bool _isSafeByte(int byte) =>
+      (byte >= 0x30 && byte <= 0x39) ||
+      (byte >= 0x41 && byte <= 0x5A) ||
+      (byte >= 0x61 && byte <= 0x7A) ||
+      byte == 0x2E ||
+      byte == 0x2D ||
+      byte == 0x5F;
 }

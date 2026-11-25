@@ -23,6 +23,7 @@ class MemosImportStats {
     this.inserted = 0,
     this.skippedExisting = 0,
     this.skippedDuplicate = 0,
+    this.skippedDeleted = 0,
     this.rewrittenReferences = 0,
     this.unresolvedReferences = 0,
     this.unresolvedTargets = const <String>[],
@@ -36,6 +37,12 @@ class MemosImportStats {
 
   /// 同一份清单里远端 ID 重复，只取第一条而跳过的条数。
   final int skippedDuplicate;
+
+  /// 源端已经进了回收站（`DELETED`）而整条丢弃的条数。
+  ///
+  /// 这类记录不入库、也不参与引用映射：用户在本机从没删过它，凭空多出一条
+  /// 「回收站笔记」只会让人困惑。
+  final int skippedDeleted;
 
   /// 重写成功的 `[[引用]]` 出现次数。
   final int rewrittenReferences;
@@ -51,7 +58,8 @@ class MemosImportStats {
   @override
   String toString() =>
       'MemosImportStats(inserted: $inserted, skippedExisting: $skippedExisting, '
-      'skippedDuplicate: $skippedDuplicate, refs: $rewrittenReferences, '
+      'skippedDuplicate: $skippedDuplicate, skippedDeleted: $skippedDeleted, '
+      'refs: $rewrittenReferences, '
       'unresolvedRefs: $unresolvedReferences)';
 }
 
@@ -181,9 +189,11 @@ class MemosReferenceRewriter {
 /// 职责边界（MI-03A）：
 /// * 只接收**确认完整**的清单（`MemosNotesComplete` / `MemosNotesEmpty`）。
 ///   读到一半的清单一条都不写——半份数据比没有更难收拾。
+/// * 源端已经在回收站里的记录（`DELETED`）整条丢弃，不入库、也不进 ID 映射。
 /// * 先建整批「远端 ID → 本地 ID」映射，再重写引用；引用目标只在批次内找。
 /// * 重复导入按「已存在就跳过」处理，**不覆盖**本地行：用户改过的正文、
-///   打过的置顶、删进回收站的状态都保持原样。
+///   打过的置顶、删进回收站的状态都保持原样。关系只由本批真正插入的来源
+///   笔记建立，本地删掉的引用不会在重导时被补回来。
 /// * 附件下载与媒体持久化不在这一层（MI-03B）；这里只写笔记行与引用关系。
 class MemosLocalImporter {
   MemosLocalImporter({DatabaseService? database})
@@ -234,6 +244,7 @@ class MemosLocalImporter {
       return MemosImportCompleted(
         MemosImportStats(
           skippedDuplicate: plan.skippedDuplicate,
+          skippedDeleted: plan.skippedDeleted,
         ),
       );
     }
@@ -254,20 +265,28 @@ class MemosLocalImporter {
           insertedIds.add(entry.localId);
         }
 
-        // 第二遍：关系。新插入的行整体写入；已存在的行只补「被引用」这一侧，
-        // 不碰它自己的出边——那是由本地正文决定的。
+        // 第二遍：关系。只认「本批真正插进去的来源笔记」发出的关系——关系是
+        // 由来源那一侧的正文决定的，本地正文才说了算。已存在的行（包括之前
+        // 导入过、被用户改过的笔记）自己那侧一律不碰：重复导入不能把用户删掉
+        // 的引用又补回来。新插入的笔记引用已有目标时，目标的入边照常补上。
         for (final relation in plan.relations.entries) {
           final ownerId = relation.key;
+          final effective = relation.value
+              .where((item) => insertedIds.contains(item['memoId']))
+              .toList();
+          if (effective.isEmpty) {
+            continue;
+          }
           if (insertedIds.contains(ownerId)) {
             await txn.update(
               'notes',
-              {'relations': jsonEncode(relation.value)},
+              {'relations': jsonEncode(effective)},
               where: 'id = ?',
               whereArgs: <Object?>[ownerId],
             );
             continue;
           }
-          final incoming = relation.value
+          final incoming = effective
               .where((item) => item['type'] == _relationReferencedBy)
               .toList();
           if (incoming.isEmpty) {
@@ -280,6 +299,7 @@ class MemosLocalImporter {
           inserted: insertedIds.length,
           skippedExisting: skippedExisting,
           skippedDuplicate: plan.skippedDuplicate,
+          skippedDeleted: plan.skippedDeleted,
           rewrittenReferences: plan.rewrittenReferences,
           unresolvedReferences: plan.unresolvedReferences,
           unresolvedTargets: List<String>.unmodifiable(plan.unresolvedTargets),
@@ -295,16 +315,29 @@ class MemosLocalImporter {
   static const String _relationReference = 'REFERENCE';
   static const String _relationReferencedBy = 'REFERENCED_BY';
 
-  /// 建计划：ID 映射 → 重写引用 → 组装待写入的笔记与关系。
+  /// 建计划：剔除源端已删 → ID 映射 → 重写引用 → 组装待写入的笔记与关系。
   _ImportPlan _buildPlan(
     MemosImportSource source,
     List<MemosRemoteNote> remoteNotes,
   ) {
+    // 源端回收站里的记录先剔掉：它们既不入库，也不进 ID 映射。映射里留着它们
+    // 会把指向它们（以及它们自己正文里）的引用重写成一条永远打不开的本地 ID；
+    // 剔掉之后这些引用按「映射不到」处理，原样保留并计数。
+    final liveNotes = <MemosRemoteNote>[];
+    var skippedDeleted = 0;
+    for (final remote in remoteNotes) {
+      if (_isRemoteDeleted(remote.rowStatus)) {
+        skippedDeleted++;
+        continue;
+      }
+      liveNotes.add(remote);
+    }
+
     // 整批映射先建全，再谈重写：引用可能指向清单里排在后面的笔记。
     final localIdByRemoteId = <String, String>{};
     final uniqueNotes = <MemosRemoteNote>[];
     var skippedDuplicate = 0;
-    for (final remote in remoteNotes) {
+    for (final remote in liveNotes) {
       if (localIdByRemoteId.containsKey(remote.id)) {
         // 分页边界上服务端偶尔会把同一条吐两次，按第一次的算。
         skippedDuplicate++;
@@ -370,10 +403,20 @@ class MemosLocalImporter {
       entries: entries,
       relations: relations,
       skippedDuplicate: skippedDuplicate,
+      skippedDeleted: skippedDeleted,
       rewrittenReferences: rewrittenReferences,
       unresolvedReferences: unresolvedReferences,
       unresolvedTargets: unresolvedTargets,
     );
+  }
+
+  /// 这条远端记录是不是已经进了源端回收站。
+  ///
+  /// v0.22–v0.26 用 `rowStatus`、v0.27+ 用 `state`，值一般是 `DELETED`；有些
+  /// 代理/网关会连枚举前缀一起下发（`ROW_STATUS_DELETED`），所以按后缀认。
+  static bool _isRemoteDeleted(String rowStatus) {
+    final normalized = rowStatus.trim().toUpperCase();
+    return normalized == 'DELETED' || normalized.endsWith('_DELETED');
   }
 
   /// 远端笔记 → 本地笔记。
@@ -404,8 +447,9 @@ class MemosLocalImporter {
 
   /// 只认 `NORMAL` / `ARCHIVED`，其它（老版本的 UNSPECIFIED）一律按正常处理。
   ///
-  /// `DELETED` 也归到正常：服务端已删的笔记不该在本地凭空变回一条「回收站笔记」，
-  /// 那会让用户以为自己删过它。
+  /// `DELETED` 在 [importNotes] 之前就被剔除了（见 [_isRemoteDeleted]），走不到
+  /// 这里；万一将来有别的入口漏掉过滤，落到正常状态也比在本地凭空变出一条
+  /// 「回收站笔记」强。
   static String _normalizeRowStatus(String raw) =>
       raw == 'ARCHIVED' ? 'ARCHIVED' : 'NORMAL';
 
@@ -511,6 +555,7 @@ class _ImportPlan {
     required this.entries,
     required this.relations,
     required this.skippedDuplicate,
+    required this.skippedDeleted,
     required this.rewrittenReferences,
     required this.unresolvedReferences,
     required this.unresolvedTargets,
@@ -522,6 +567,7 @@ class _ImportPlan {
   final Map<String, List<Map<String, dynamic>>> relations;
 
   final int skippedDuplicate;
+  final int skippedDeleted;
   final int rewrittenReferences;
   final int unresolvedReferences;
   final List<String> unresolvedTargets;
