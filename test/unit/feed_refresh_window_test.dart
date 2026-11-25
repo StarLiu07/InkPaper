@@ -50,9 +50,13 @@ class _PausableProvider extends AppProvider {
   Completer<void>? pageGate;
   Completer<void>? windowGate;
   int? staleTotalCount;
+  Future<void> Function(int call)? onFetchWindow;
+  int windowCalls = 0;
+  int pageCalls = 0;
 
   @override
   Future<List<Note>> fetchFeedPage(int page) async {
+    pageCalls++;
     final gate = pageGate;
     if (gate != null) {
       await gate.future;
@@ -62,9 +66,14 @@ class _PausableProvider extends AppProvider {
 
   @override
   Future<List<Note>> fetchFeedWindow(int pageSize) async {
+    final call = windowCalls++;
     final gate = windowGate;
     if (gate != null) {
       await gate.future;
+    }
+    final hook = onFetchWindow;
+    if (hook != null) {
+      await hook(call);
     }
     return super.fetchFeedWindow(pageSize);
   }
@@ -388,6 +397,79 @@ void main() {
     final all = expectedIds(samples, SortOrder.newest);
     expect(loadedIds(), all, reason: '第 51 条必须能通过后续加载读到');
     expect(loadedIds().toSet().length, all.length);
+    expect(provider.hasMoreData, isFalse);
+  });
+  test('FRW-12 刷新 A 之后又起刷新 B：续页等 B 落地才发出', () async {
+    await provider.loadInitialNotes();
+    expect(loadedIds().length, _pageSize);
+
+    final aGate = Completer<void>();
+    final bGate = Completer<void>();
+    provider.onFetchWindow = (call) => call == 0 ? aGate.future : bGate.future;
+
+    // 顺序：刷新 A → 续页 → 刷新 B
+    final refreshA = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+    final more = provider.loadMoreNotes();
+    await Future<void>.delayed(Duration.zero);
+    final refreshB = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+
+    // A 落地，B 开始查窗口（被 bGate 拦住）
+    aGate.complete();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      provider.pageCalls,
+      0,
+      reason: '最新的刷新 B 还没落地，续页不能先发出去',
+    );
+    expect(loadedIds().length, _pageSize);
+
+    bGate.complete();
+    provider.onFetchWindow = null;
+    await Future.wait(<Future<void>>[refreshA, refreshB, more]);
+
+    expect(provider.pageCalls, 1, reason: '续页只在最后一次刷新落地后发一次');
+    expect(loadedIds().length, 2 * _pageSize);
+    expect(
+      loadedIds().toSet().length,
+      2 * _pageSize,
+      reason: '从 B 提交的边界继续，不能把同一段 OFFSET 读两遍',
+    );
+
+    await provider.loadMoreNotes();
+    final all = expectedIds(samples, SortOrder.newest);
+    expect(loadedIds(), all, reason: '继续翻页不能重复也不能遗漏');
+  });
+
+  test('FRW-13 总数快照偏小时，续页仍按实际返回行翻到 180 条', () async {
+    // 先缩到 49 条并加载完（总数快照 = 49），再把库长到 180 条
+    await deleteIds(samples.skip(49).map((note) => note.id));
+    await provider.loadInitialNotes();
+    expect(loadedIds().length, 49);
+    expect(provider.hasMoreData, isFalse);
+
+    provider.staleTotalCount = 49;
+    await insertAll(List<Note>.generate(131, (index) => _sample(3000 + index)));
+
+    await provider.refreshLoadedNotesWindow();
+    expect(provider.hasMoreData, isTrue);
+
+    while (provider.hasMoreData) {
+      await provider.loadMoreNotes();
+    }
+
+    final all = expectedIds(samples, SortOrder.newest);
+    expect(
+      loadedIds().length,
+      180,
+      reason: '续页耗尽只看数据库实际返回的行，不能被偏小的总数收尾',
+    );
+    expect(loadedIds(), all, reason: '顺序与完整集合都要对上');
+    expect(loadedIds().toSet().length, 180, reason: '不能有重复');
+    expect(provider.totalNotesCount, 180);
     expect(provider.hasMoreData, isFalse);
   });
 }

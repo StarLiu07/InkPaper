@@ -1177,9 +1177,16 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
     // 刷新窗口还没落地：等它结束再按新边界取下一页。否则这里读到的是刷新前
     // 的 `currentPage`，刷新又把页号写回窗口最后一页，那一页会被重复读一遍。
-    final pendingRefresh = _feedWindowRefresh;
-    if (pendingRefresh != null) {
-      await pendingRefresh;
+    //
+    // 要等的是「当前最新」那一次：先刷新 A、再请求续页、随后又起刷新 B 时，
+    // 只 await A 会让续页在 B 还在查的时候就发出去。循环到没有进行中的刷新为止。
+    while (true) {
+      final pendingRefresh = _feedWindowRefresh;
+      if (pendingRefresh == null) {
+        break;
+      }
+      // 刷新失败不该把续页一起带崩，它自己的调用方会收到那个错误
+      await pendingRefresh.catchError((Object _) {});
     }
 
     // 1️⃣ 并发控制：如果正在加载，返回现有的 Future
@@ -1216,9 +1223,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       );
 
       // 6️⃣ 执行数据加载
-      final moreNotes = _excludePendingDeletedNotes(
-        await fetchFeedPage(_notesStore.pagingState.currentPage),
+      // 原始行数要留着：是否到底只看数据库这次返回了几行（短批/空批才是读完），
+      // 过滤待删除、去重都会让可见条数变少，拿它判定会把还有几页的库提前收尾
+      final fetchedRows = await fetchFeedPage(
+        _notesStore.pagingState.currentPage,
       );
+      final moreNotes = _excludePendingDeletedNotes(fetchedRows);
 
       if (epoch != _notesQueryEpoch) {
         debugPrint('AppProvider: 丢弃过期的续页结果（排序或筛选已变化）');
@@ -1249,9 +1259,13 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       _notesStore.pagingState = paging.applyLoadMoreResult(
         state: _notesStore.pagingState,
         itemCount: moreNotes.length,
-        loadedCount: _notesStore.notes.length,
-        totalCount: _notesStore.totalNotesCount,
+        fetchedRowCount: fetchedRows.length,
+        pageSize: notesPageSize,
       );
+      if (_notesStore.totalNotesCount < _notesStore.notes.length) {
+        // 总数快照偏小（导入 / 恢复后是另一条语句查的），别让界面显示 180/51
+        _setTotalNotesCount(_notesStore.notes.length);
+      }
       if (moreNotes.isEmpty) {
         debugPrint(
           'AppProvider: ✅ 所有笔记已加载完成，共 ${_notesStore.notes.length}/$_notesStore.totalNotesCount 条',

@@ -52,13 +52,24 @@ NotesPaginationState applyInitialPageResult({
   );
 }
 
+/// 续页返回之后的分页状态。
+///
+/// 是否到底只看 [fetchedRowCount]：数据库这次**实际返回的行数**等于 [pageSize]
+/// 就说明后面还有，短批或空批才是真读完了。
+///
+/// 不能拿可见条数（[itemCount]）或「已加载 >= 总数」来判定：
+/// - 待删除笔记会被过滤掉，整页 50 行可能一条可见的都没有，但库里还有后面几页；
+/// - 总数快照是另一条语句查的，导入 / 恢复 / 后台同步都可能在它之后改动库，
+///   偏小的总数会把还有几页的库提前判成读完。
 NotesPaginationState applyLoadMoreResult({
   required NotesPaginationState state,
   required int itemCount,
-  required int loadedCount,
-  required int totalCount,
+  required int fetchedRowCount,
+  required int pageSize,
 }) {
-  if (itemCount == 0 || loadedCount >= totalCount) {
+  final safePageSize = pageSize <= 0 ? 1 : pageSize;
+  final hasMore = fetchedRowCount >= safePageSize;
+  if (!hasMore) {
     return state.copyWith(
       hasMoreData: false,
       loadMoreState: LoadMoreState.noMore,

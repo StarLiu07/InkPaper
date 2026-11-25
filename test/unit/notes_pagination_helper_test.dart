@@ -56,7 +56,8 @@ void main() {
     expect(s.loadMoreState, LoadMoreState.loadingMore);
   });
 
-  test('PAGE-04 applyLoadMoreResult noMore on empty, success otherwise', () {
+  test('PAGE-04 applyLoadMoreResult noMore on short batch, success otherwise',
+      () {
     const base = NotesPaginationState(
       currentPage: 1,
       hasMoreData: true,
@@ -66,20 +67,36 @@ void main() {
     final empty = applyLoadMoreResult(
       state: base,
       itemCount: 0,
-      loadedCount: 50,
-      totalCount: 50,
+      fetchedRowCount: 0,
+      pageSize: 50,
     );
     expect(empty.hasMoreData, isFalse);
     expect(empty.loadMoreState, LoadMoreState.noMore);
 
-    final nonEmpty = applyLoadMoreResult(
+    final fullBatch = applyLoadMoreResult(
       state: base,
       itemCount: 10,
-      loadedCount: 60,
-      totalCount: 100,
+      fetchedRowCount: 50,
+      pageSize: 50,
     );
-    expect(nonEmpty.hasMoreData, isTrue);
-    expect(nonEmpty.loadMoreState, LoadMoreState.success);
+    expect(fullBatch.hasMoreData, isTrue);
+    expect(fullBatch.loadMoreState, LoadMoreState.success);
+  });
+
+  test('PAGE-04D 整页都被过滤掉时仍算没到底（库里还有后面的页）', () {
+    final filtered = applyLoadMoreResult(
+      state: const NotesPaginationState(
+        currentPage: 1,
+        hasMoreData: true,
+        loadMoreState: LoadMoreState.loadingMore,
+      ),
+      itemCount: 0,
+      fetchedRowCount: 50,
+      pageSize: 50,
+    );
+
+    expect(filtered.hasMoreData, isTrue, reason: '可见 0 条但读满一页');
+    expect(filtered.loadMoreState, LoadMoreState.success);
   });
 
   test('PAGE-04B initial page result uses total count instead of page size',
@@ -101,7 +118,7 @@ void main() {
     expect(fullFirstPageButMoreExists.loadMoreState, LoadMoreState.idle);
   });
 
-  test('PAGE-04C load more stops when loaded count reaches total', () {
+  test('PAGE-04C load more stops on short batch', () {
     final result = applyLoadMoreResult(
       state: const NotesPaginationState(
         currentPage: 1,
@@ -109,8 +126,8 @@ void main() {
         loadMoreState: LoadMoreState.loadingMore,
       ),
       itemCount: 1,
-      loadedCount: 51,
-      totalCount: 51,
+      fetchedRowCount: 1,
+      pageSize: 50,
     );
 
     expect(result.hasMoreData, isFalse);
