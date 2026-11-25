@@ -4370,33 +4370,42 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   }
 
   /// 取消笔记提醒
+  ///
+  /// 通知点击可能落在首页分页窗口之外的笔记上：那种笔记不在 `notes` 里，
+  /// 但库里还在。以前只查内存列表，查不到就抛「笔记不存在」，提醒时间留在
+  /// 库里、闹钟也没取消。现在内存里没有就按 ID 回库读一次，只清
+  /// `reminder_time`，正文和其它字段原样写回。
   @override
   Future<void> cancelNoteReminder(String noteId) async {
-    try {
-      // 查找笔记
-      final noteIndex =
-          _notesStore.notes.indexWhere((note) => note.id == noteId);
-      if (noteIndex == -1) {
-        throw Exception('笔记不存在');
-      }
+    final noteIndex = _notesStore.notes.indexWhere((note) => note.id == noteId);
 
-      final note = _notesStore.notes[noteIndex];
+    // 内存里有就用内存那份（含最新编辑），没有就回库读。
+    final note = noteIndex != -1
+        ? _notesStore.notes[noteIndex]
+        : await _databaseService.getNoteById(noteId);
+    if (note == null) {
+      throw Exception('笔记不存在');
+    }
 
-      // 清除笔记的提醒时间
+    // 只清提醒时间，其余字段（正文、标签、资源、时间戳）沿用原值。
+    // 已经没有提醒时不重写整行：`updateNote` 是整行覆盖，白白写一次既会顶掉
+    // 并发的编辑，也会无谓地推进笔记修订号。重复点击走到这里就是空操作。
+    if (note.reminderTime != null) {
       final updatedNote = note.copyWith(clearReminderTime: true);
-      _notesStore.notes[noteIndex] = updatedNote;
+      if (noteIndex != -1) {
+        _notesStore.notes[noteIndex] = updatedNote;
+      }
 
       // 保存到数据库
       await _databaseService.updateNote(updatedNote);
 
-      // 取消通知（使用hashCode将String ID转为int）
-      await _reminderStore.appNotificationService
-          .cancelNoteReminder(noteId.hashCode);
-
       notifyListeners();
-    } on Object {
-      rethrow;
     }
+
+    // 取消通知（使用hashCode将String ID转为int）。这里不放进上面的分支：
+    // 它是幂等的，能兜住「库里没提醒、原生闹钟还在」的历史脏数据。
+    await _reminderStore.appNotificationService
+        .cancelNoteReminder(noteId.hashCode);
   }
 
   /// 获取笔记的提醒时间（不自动清理，只返回数据）

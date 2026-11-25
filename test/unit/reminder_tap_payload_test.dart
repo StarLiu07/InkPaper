@@ -270,6 +270,129 @@ void main() {
     });
   });
 
+  group('迟到点击不覆盖新点击', () {
+    test('冷启动点击先到但后跳，不覆盖随后到达的新点击', () async {
+      final recorder = _Recorder();
+      final coordinator = recorder.coordinator();
+
+      // 冷启动入口等 1 秒才跳（要等首页加载），热启动入口等 500ms。
+      // 冷启动的点击先到，热启动的点击后到，后者先跳。
+      final cold = coordinator.handle(
+        _payload(noteIdString: 'uuid-cold', tapToken: '42-9000'),
+        delay: const Duration(milliseconds: 200),
+      );
+      final hot = coordinator.handle(
+        _payload(noteIdString: 'uuid-hot', tapToken: '43-9001'),
+        delay: const Duration(milliseconds: 40),
+      );
+
+      expect(await hot, isTrue);
+      // 冷启动的延迟导航发现已有更新的点击交付过，放弃。
+      expect(await cold, isFalse);
+
+      expect(recorder.navigations, <String>['uuid-hot']);
+      expect(recorder.consumed, <String>['uuid-hot']);
+    });
+
+    test('先跳的旧点击之后仍有新点击时，新点击照常导航', () async {
+      final recorder = _Recorder();
+      final coordinator = recorder.coordinator();
+
+      expect(
+        await coordinator.handle(
+          _payload(noteIdString: 'uuid-old', tapToken: '42-9100'),
+          delay: const Duration(milliseconds: 20),
+        ),
+        isTrue,
+      );
+      expect(
+        await coordinator.handle(
+          _payload(noteIdString: 'uuid-new', tapToken: '43-9101'),
+          delay: const Duration(milliseconds: 40),
+        ),
+        isTrue,
+      );
+
+      expect(recorder.navigations, <String>['uuid-old', 'uuid-new']);
+    });
+
+    test('同一令牌从两个入口到达只处理一次，另一个不导航', () async {
+      final recorder = _Recorder();
+      final coordinator = recorder.coordinator();
+      final payload = _payload(noteIdString: 'uuid-a', tapToken: '42-9200');
+
+      // 原生侧就绪切换窗口里，同一次点击同时进了冷启动缓存与热启动直推，
+      // 于是两个入口各调一次 handle。谁先到达谁认领令牌，另一个直接放弃。
+      final first = coordinator.handle(
+        payload,
+        delay: const Duration(milliseconds: 120),
+      );
+      final second = coordinator.handle(
+        payload,
+        delay: const Duration(milliseconds: 20),
+      );
+
+      expect(await first, isTrue);
+      expect(await second, isFalse);
+
+      expect(recorder.navigations, <String>['uuid-a']);
+      expect(recorder.consumed, <String>['uuid-a']);
+      expect(coordinator.handledTapTokenCount, 1);
+    });
+
+    test('同一令牌先到的是热启动入口时，仍然只导航一次', () async {
+      final recorder = _Recorder();
+      final coordinator = recorder.coordinator();
+      final payload = _payload(noteIdString: 'uuid-b', tapToken: '42-9201');
+
+      // 顺序反过来：热启动入口先到，冷启动缓存补投后到。
+      final hot = coordinator.handle(
+        payload,
+        delay: const Duration(milliseconds: 20),
+      );
+      final cold = coordinator.handle(
+        payload,
+        delay: const Duration(milliseconds: 120),
+      );
+
+      expect(await hot, isTrue);
+      expect(await cold, isFalse);
+
+      expect(recorder.navigations, <String>['uuid-b']);
+      expect(coordinator.handledTapTokenCount, 1);
+    });
+
+    test('导航抛异常时不记为已交付，后续点击仍能导航', () async {
+      var failNext = true;
+      final navigations = <String>[];
+      final coordinator = ReminderTapCoordinator(
+        navigate: (noteIdString) {
+          if (failNext) {
+            failNext = false;
+            throw StateError('路由尚未就绪');
+          }
+          navigations.add(noteIdString);
+        },
+      );
+
+      expect(
+        await coordinator.handle(
+          _payload(noteIdString: 'uuid-a', tapToken: '42-9300'),
+        ),
+        isFalse,
+      );
+      expect(coordinator.latestDeliveredSeq, 0);
+
+      expect(
+        await coordinator.handle(
+          _payload(noteIdString: 'uuid-b', tapToken: '43-9301'),
+        ),
+        isTrue,
+      );
+      expect(navigations, <String>['uuid-b']);
+    });
+  });
+
   group('非法载荷', () {
     test('认不出的载荷不导航', () async {
       final recorder = _Recorder();

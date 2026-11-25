@@ -76,15 +76,26 @@ String? _nonEmpty(Object? value) {
 
 /// 通知点击的统一处理入口。
 ///
-/// 两件事：把载荷解析成可导航的笔记字符串 ID，并按点击令牌去重。
-/// 冷启动缓存补投与热启动直推可能把同一次点击送到这里两次，
-/// 令牌相同就只导航一次；同一笔记的两次真实点击令牌不同，各导航一次。
+/// 三件事：把载荷解析成可导航的笔记字符串 ID、按点击令牌去重、按到达顺序
+/// 决定谁最终占住屏幕。
+///
+/// - 冷启动缓存补投与热启动直推可能把同一次点击送到这里两次，令牌相同就只
+///   导航一次；同一笔记的两次真实点击令牌不同，各导航一次。
+/// - 两条入口各有自己的等待时间（冷启动等应用初始化完，热启动等界面就绪），
+///   先到的点击可能后跳。所以每次点击都排一个序号，延迟结束后发现已经有
+///   更新的点击交付过，就放弃这次导航，避免把用户从新笔记拽回旧笔记。
 class ReminderTapCoordinator {
   ReminderTapCoordinator({
     required this.navigate,
     this.onReminderConsumed,
     this.legacyNoteIdLookup,
   });
+
+  /// 热启动（应用已在前台）收到点击后的等待时间。
+  static const Duration hotTapDelay = Duration(milliseconds: 500);
+
+  /// 冷启动取回缓存点击后的等待时间，要等首页把笔记加载出来。
+  static const Duration coldStartTapDelay = Duration(seconds: 1);
 
   /// 真正执行跳转；参数是笔记的字符串 ID。
   final void Function(String noteIdString) navigate;
@@ -98,8 +109,17 @@ class ReminderTapCoordinator {
   /// 已经处理过的点击令牌，用于兜底去重。
   final Set<String> _handledTapTokens = <String>{};
 
+  /// 点击的到达序号，越大越新。
+  int _arrivalCounter = 0;
+
+  /// 已经真正交付过导航的最大到达序号。
+  int _latestDeliveredSeq = 0;
+
   /// 已处理的令牌数量，供测试断言。
   int get handledTapTokenCount => _handledTapTokens.length;
+
+  /// 已经交付过导航的最大到达序号，供测试断言。
+  int get latestDeliveredSeq => _latestDeliveredSeq;
 
   /// 解析载荷并决定这次是否真的需要导航。
   ///
@@ -128,15 +148,42 @@ class ReminderTapCoordinator {
     return legacyNoteIdLookup?.call(noteId);
   }
 
-  /// 处理一次点击：解析、去重、跳转、取消提醒。
+  /// 处理一次点击：解析、去重、等待、跳转、取消提醒。
   ///
-  /// 返回是否发生了跳转。
-  Future<bool> handle(Object? raw) async {
+  /// 这是冷启动缓存补投与热启动直推的**唯一**入口：两处都调它，等待时间由
+  /// [delay] 指定，导航与提醒清理都在这里发生，调用方不再自己写延迟回调。
+  ///
+  /// 返回是否真的发生了跳转。以下情况返回 `false`：
+  /// - 载荷认不出，或老格式且查不到映射；
+  /// - 同一令牌已经处理过；
+  /// - 等待期间有更新的点击先交付了（迟到的旧点击不覆盖新点击）。
+  Future<bool> handle(
+    Object? raw, {
+    Duration delay = Duration.zero,
+  }) async {
     final noteIdString = resolve(raw);
     if (noteIdString == null) {
       return false;
     }
-    navigate(noteIdString);
+
+    final seq = ++_arrivalCounter;
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
+
+    // 等待期间可能有更新的点击已经交付：这次是迟到的旧点击，放弃导航，
+    // 否则会把用户从刚打开的新笔记拽回旧笔记。
+    if (seq <= _latestDeliveredSeq) {
+      return false;
+    }
+
+    try {
+      navigate(noteIdString);
+    } on Object catch (_) {
+      // 路由尚未就绪时跳转会抛，交给上层重试或忽略，不算已交付。
+      return false;
+    }
+    _latestDeliveredSeq = seq;
     final consumed = onReminderConsumed;
     if (consumed != null) {
       try {

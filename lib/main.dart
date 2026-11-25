@@ -17,6 +17,7 @@ import 'package:inkpaper/services/feature_flag_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/observability_service.dart';
 import 'package:inkpaper/services/performance_monitor_service.dart';
+import 'package:inkpaper/services/reminder_tap_entrypoints.dart';
 import 'package:inkpaper/services/reminder_tap_payload.dart';
 import 'package:inkpaper/services/startup_update_service.dart';
 import 'package:inkpaper/services/weread_sync_service.dart';
@@ -330,18 +331,23 @@ Future<void> _initializeApp() async {
   );
 
   // 通知点击的统一入口：冷启动缓存补投与热启动直推都走这里，
-  // 靠点击令牌兜底去重，保证同一次点击只导航一次。
+  // 靠点击令牌兜底去重，保证同一次点击只导航一次；等待时间由调用方按
+  // 冷启动 / 热启动分别指定，导航与提醒清理都在 coordinator 里完成。
   final reminderTapCoordinator = ReminderTapCoordinator(
     navigate: (noteIdString) {
       appRouter.router.go('/note/$noteIdString');
     },
     onReminderConsumed: (noteIdString) async {
-      final note = appProvider.notes.firstWhere((n) => n.id == noteIdString);
-      if (note.reminderTime != null) {
-        await appProvider.cancelNoteReminder(noteIdString);
-      }
+      // 点开的笔记可能不在首页分页窗口里，cancelNoteReminder 会回库按 ID 清理。
+      await appProvider.cancelNoteReminder(noteIdString);
     },
     legacyNoteIdLookup: (noteId) => NotificationService.noteIdMapping[noteId],
+  );
+
+  // 两条原生通道（热启动 openNote / 冷启动 getInitialPayload）共用这一个入口。
+  final reminderTapEntrypoints = ReminderTapEntrypoints(
+    coordinator: reminderTapCoordinator,
+    channel: platform,
   );
 
   platform.setMethodCallHandler((call) async {
@@ -383,28 +389,9 @@ Future<void> _initializeApp() async {
     else if (call.method == 'openNote') {
       // 新格式带字符串 ID 与点击令牌；老格式是裸 int/String，靠内存映射兜底。
       // 解析不出来（老格式且映射已空）就安全回退，不导航到错误的笔记。
-      final noteIdString = reminderTapCoordinator.resolve(call.arguments);
-      if (noteIdString == null) {
-        return;
-      }
-
-      // 等待一小段时间确保应用完全启动
-      await Future.delayed(const Duration(milliseconds: 500));
-
-      // 🔥 使用GoRouter实例直接导航（不需要context）
+      // 等待、导航、提醒清理全部由 coordinator 统一处理，与冷启动入口同一条路径。
       try {
-        appRouter.router.go('/note/$noteIdString');
-
-        // 🔥 取消该笔记的提醒（通知已查看）
-        try {
-          final note =
-              appProvider.notes.firstWhere((n) => n.id == noteIdString);
-          if (note.reminderTime != null) {
-            await appProvider.cancelNoteReminder(noteIdString);
-          }
-        } on Object catch (_) {
-          // The note may no longer exist locally; navigation already succeeded.
-        }
+        await reminderTapEntrypoints.handleOpenNote(call.arguments);
       } on Object catch (_) {
         // Native notification routing is best-effort.
       }
@@ -473,18 +460,12 @@ Future<void> _initializeApp() async {
   // 完全无感，却能在首帧前省下三次 MethodChannel 往返。
   Future<void> checkColdStartPayloads() async {
     try {
-      final initialPayload = await platform.invokeMethod('getInitialPayload');
       // 冷启动的通知点击：原生侧先缓存，由这里一次取走。
       // 载荷可能是新格式（带字符串 ID 与点击令牌）或老格式裸 int，
       // 老格式且内存映射已空时安全回退，不导航。
-      final noteIdString = reminderTapCoordinator.resolve(initialPayload);
-      if (noteIdString != null) {
-        // 延迟跳转，确保应用完全初始化
-        Future.delayed(const Duration(seconds: 1), () {
-          appRouter.router.go('/note/$noteIdString');
-          appProvider.cancelNoteReminder(noteIdString).catchError((_) {});
-        });
-      }
+      // 与热启动入口共用 coordinator：同一令牌只处理一次，且先到但后跳的
+      // 冷启动点击不会覆盖随后到达的新点击。
+      await reminderTapEntrypoints.handleColdStartPayload();
     } on Object catch (_) {
       // Cold-start payload is optional and may be unavailable on some platforms.
     }
