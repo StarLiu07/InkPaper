@@ -26,7 +26,7 @@ class ImportExportMainScreen extends StatelessWidget {
       backgroundColor: backgroundColor,
       appBar: AppBar(
         title: Text(
-          AppLocalizationsSimple.of(context)?.importExport ?? '导入导出',
+          AppLocalizationsSimple.of(context)?.importExport ?? '备份与导入',
           style: TextStyle(color: textColor),
         ),
         backgroundColor: backgroundColor,
@@ -89,6 +89,26 @@ class ImportExportMainScreen extends StatelessWidget {
                     '从 Flomo 导出的 HTML 文件导入笔记',
             onTap: () {
               context.push('/settings/flomo-import');
+            },
+          ),
+
+          const SizedBox(height: 16),
+
+          // 从 Memos 导入
+          _buildOptionCard(
+            context: context,
+            cardColor: cardColor,
+            textColor: textColor,
+            secondaryTextColor: secondaryTextColor,
+            iconColor: iconColor,
+            icon: Icons.download_for_offline_rounded,
+            title:
+                AppLocalizationsSimple.of(context)?.memosImport ?? '从 Memos 导入',
+            description:
+                AppLocalizationsSimple.of(context)?.memosImportDescription ??
+                    '填写服务器地址和访问令牌，把 Memos 里的笔记读到本机',
+            onTap: () {
+              context.push('/settings/memos-import');
             },
           ),
 

@@ -17,6 +17,7 @@ import 'package:inkpaper/screens/image_gallery_screen.dart';
 import 'package:inkpaper/screens/import_export_main_screen.dart';
 import 'package:inkpaper/screens/laboratory_screen.dart';
 import 'package:inkpaper/screens/local_backup_restore_screen.dart';
+import 'package:inkpaper/screens/memos_import_screen.dart';
 import 'package:inkpaper/screens/note_chat_screen.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
 import 'package:inkpaper/screens/note_edit_history_screen.dart';
@@ -688,6 +689,17 @@ class AppRouter {
               context: context,
               state: state,
               child: const FlomoImportScreen(),
+            ),
+          ),
+
+          // 从 Memos 导入页面
+          GoRoute(
+            path: 'memos-import',
+            name: 'memosImport',
+            pageBuilder: (context, state) => buildSlideTransition(
+              context: context,
+              state: state,
+              child: const MemosImportScreen(),
             ),
           ),
 

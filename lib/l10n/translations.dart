@@ -453,7 +453,7 @@ class Translations {
     },
 
     // ===== 导入导出页面 =====
-    'importExport': {'zh': '备份与同步', 'en': 'Backup & Sync'},
+    'importExport': {'zh': '备份与导入', 'en': 'Backup & Import'},
     'localBackupRestore': {'zh': '本地备份与恢复', 'en': 'Local Backup & Restore'},
     'localBackupDescription': {
       'zh': '备份数据到本地文件，或从本地文件恢复数据',
@@ -468,6 +468,102 @@ class Translations {
       'zh': '💡 提示：建议定期备份数据，以防数据丢失。导入数据前请仔细检查文件格式。',
       'en':
           '💡 Tip: Regular backups recommended. Please verify file format before importing.',
+    },
+    'memosImport': {'zh': '从 Memos 导入', 'en': 'Import from Memos'},
+    'memosImportDescription': {
+      'zh': '填写服务器地址和访问令牌，把 Memos 里的笔记读到本机',
+      'en': 'Enter the server address and access token to read Memos notes',
+    },
+    'memosImportIntro': {
+      'zh': '导入是只读的：只会读取笔记，不会修改服务器上的任何内容。访问令牌只用于这一次导入，不会被保存。',
+      'en':
+          'Import is read-only: notes are read, nothing on the server is modified. The access token is used for this import only and is never saved.',
+    },
+    'memosServerAddress': {'zh': '服务器地址', 'en': 'Server address'},
+    'memosAccessToken': {'zh': '访问令牌', 'en': 'Access token'},
+    'memosAccessTokenHint': {
+      'zh': '在 Memos 的「设置 → 访问令牌」里生成',
+      'en': 'Create one in Memos under Settings → Access tokens',
+    },
+    'memosReadScope': {'zh': '读取范围', 'en': 'Read scope'},
+    'memosReadScopeHint': {
+      'zh': '读满选定范围才写库；超出范围会停下并提示，可以调大范围后重试。',
+      'en':
+          'Notes are written only when the whole selected scope is read. If it runs past the scope, nothing is written and you can widen it and retry.',
+    },
+    'memosScopeRecent': {'zh': '最近 100 条', 'en': 'Latest 100'},
+    'memosScopeExtended': {'zh': '约 500 条', 'en': 'About 500'},
+    'memosScopeEverything': {
+      'zh': '全部（最多约 2 万条）',
+      'en': 'Everything (up to ~20,000)',
+    },
+    'memosImportStart': {'zh': '开始导入', 'en': 'Start import'},
+    'memosImportRunning': {'zh': '正在导入…', 'en': 'Importing…'},
+    'memosImportFinished': {'zh': '导入完成', 'en': 'Import finished'},
+    'memosImportNoop': {
+      'zh': '没有需要导入的新笔记',
+      'en': 'No new notes to import',
+    },
+    'memosImportFailed': {
+      'zh': '导入失败，可稍后重试',
+      'en': 'Import failed, you can retry later',
+    },
+    'memosImportResultTitle': {'zh': '导入结果', 'en': 'Import result'},
+    'memosImportFailedTitle': {'zh': '导入未完成', 'en': 'Import not completed'},
+    'memosServerRequired': {
+      'zh': '请填写服务器地址',
+      'en': 'Please enter the server address',
+    },
+    'memosTokenRequired': {
+      'zh': '请填写访问令牌',
+      'en': 'Please enter the access token',
+    },
+    'memosStatInserted': {'zh': '新增', 'en': 'Added'},
+    'memosStatSkipped': {
+      'zh': '跳过（已导入或已在回收站）',
+      'en': 'Skipped (already imported or trashed)',
+    },
+    'memosStatAttachments': {
+      'zh': '已保存附件',
+      'en': 'Attachments saved',
+    },
+    'memosStatReferences': {
+      'zh': '已改写引用',
+      'en': 'References rewritten',
+    },
+    'memosStatUnresolvedRefs': {
+      'zh': '未找到目标的引用',
+      'en': 'References without a target',
+    },
+    'memosStatFailedAttachments': {
+      'zh': '附件不齐而整条跳过',
+      'en': 'Notes skipped for incomplete attachments',
+    },
+    'memosHeadlineNoop': {
+      'zh': '服务器上没有需要导入的新笔记。',
+      'en': 'The server has no new notes to import.',
+    },
+    'memosHeadlineCompleted': {
+      'zh': '已从 {server} 读取并导入。',
+      'en': 'Read and imported from {server}.',
+    },
+    'memosHeadlineIncomplete': {
+      'zh': '笔记清单没有读完（{scope}），为避免导入残缺数据，这次一条都没有写入。',
+      'en':
+          'The note list was not fully read ({scope}). Nothing was written, to avoid importing an incomplete set.',
+    },
+    'memosHeadlineFailedList': {
+      'zh': '读取笔记清单失败，这次一条都没有写入。',
+      'en': 'Reading the note list failed. Nothing was written.',
+    },
+    'memosHeadlineWriteFailed': {
+      'zh': '写入本地数据库失败，改动已回滚，可以直接重试。',
+      'en':
+          'Writing to the local database failed. Changes were rolled back; you can retry directly.',
+    },
+    'memosHeadlineConnectFailed': {
+      'zh': '无法连接到服务器，请检查地址与访问令牌。',
+      'en': 'Could not reach the server. Check the address and access token.',
     },
     'exportTab': {'zh': '导出备份', 'en': 'Export'},
     'importTab': {'zh': '导入历史', 'en': 'Import'},

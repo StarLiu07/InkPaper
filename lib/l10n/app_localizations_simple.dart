@@ -43,7 +43,7 @@ class AppLocalizationsSimple {
       _t('settingsDataManagement', fallback: '数据管理');
   String get settingsSupport => _t('settingsSupport', fallback: '支持');
   String get accountInfo => _t('accountInfo', fallback: '账户信息');
-  String get importExport => _t('importExport', fallback: '备份与同步');
+  String get importExport => _t('importExport', fallback: '备份与导入');
   String get dataCleanup => _t('dataCleanup', fallback: '数据清理');
   String get laboratory => _t('laboratory', fallback: '实验室');
   String get wereadSync => _t('wereadSync', fallback: '微信读书笔记同步');
@@ -1527,6 +1527,67 @@ class AppLocalizationsSimple {
       _t('flomoImportDescription', fallback: '支持从 Flomo 导出的 HTML 文件批量导入笔记内容');
   String get backupTip =>
       _t('backupTip', fallback: '💡 数据安全提示：建议定期备份笔记数据。导入前请确认文件格式正确，避免数据丢失。');
+
+  // 从 Memos 导入相关
+  String get memosImport => _t('memosImport', fallback: '从 Memos 导入');
+  String get memosImportDescription =>
+      _t('memosImportDescription', fallback: '填写服务器地址和访问令牌，把 Memos 里的笔记读到本机');
+  String get memosImportIntro => _t(
+        'memosImportIntro',
+        fallback: '导入是只读的：只会读取笔记，不会修改服务器上的任何内容。'
+            '访问令牌只用于这一次导入，不会被保存。',
+      );
+  String get memosServerAddress => _t('memosServerAddress', fallback: '服务器地址');
+  String get memosAccessToken => _t('memosAccessToken', fallback: '访问令牌');
+  String get memosAccessTokenHint =>
+      _t('memosAccessTokenHint', fallback: '在 Memos 的「设置 → 访问令牌」里生成');
+  String get memosReadScope => _t('memosReadScope', fallback: '读取范围');
+  String get memosReadScopeHint =>
+      _t('memosReadScopeHint', fallback: '读满选定范围才写库；超出范围会停下并提示，可以调大范围后重试。');
+  String get memosScopeRecent => _t('memosScopeRecent', fallback: '最近 100 条');
+  String get memosScopeExtended =>
+      _t('memosScopeExtended', fallback: '约 500 条');
+  String get memosScopeEverything =>
+      _t('memosScopeEverything', fallback: '全部（最多约 2 万条）');
+  String get memosImportStart => _t('memosImportStart', fallback: '开始导入');
+  String get memosImportRunning => _t('memosImportRunning', fallback: '正在导入…');
+  String get memosImportFinished => _t('memosImportFinished', fallback: '导入完成');
+  String get memosImportNoop => _t('memosImportNoop', fallback: '没有需要导入的新笔记');
+  String get memosImportFailed =>
+      _t('memosImportFailed', fallback: '导入失败，可稍后重试');
+  String get memosImportResultTitle =>
+      _t('memosImportResultTitle', fallback: '导入结果');
+  String get memosImportFailedTitle =>
+      _t('memosImportFailedTitle', fallback: '导入未完成');
+  String get memosServerRequired =>
+      _t('memosServerRequired', fallback: '请填写服务器地址');
+  String get memosTokenRequired =>
+      _t('memosTokenRequired', fallback: '请填写访问令牌');
+  String get memosStatInserted => _t('memosStatInserted', fallback: '新增');
+  String get memosStatSkipped =>
+      _t('memosStatSkipped', fallback: '跳过（已导入或已在回收站）');
+  String get memosStatAttachments =>
+      _t('memosStatAttachments', fallback: '已保存附件');
+  String get memosStatReferences =>
+      _t('memosStatReferences', fallback: '已改写引用');
+  String get memosStatUnresolvedRefs =>
+      _t('memosStatUnresolvedRefs', fallback: '未找到目标的引用');
+  String get memosStatFailedAttachments =>
+      _t('memosStatFailedAttachments', fallback: '附件不齐而整条跳过');
+  String get memosHeadlineNoop =>
+      _t('memosHeadlineNoop', fallback: '服务器上没有需要导入的新笔记。');
+  String get memosHeadlineCompleted =>
+      _t('memosHeadlineCompleted', fallback: '已从 {server} 读取并导入。');
+  String get memosHeadlineIncomplete => _t(
+        'memosHeadlineIncomplete',
+        fallback: '笔记清单没有读完（{scope}），为避免导入残缺数据，这次一条都没有写入。',
+      );
+  String get memosHeadlineFailedList =>
+      _t('memosHeadlineFailedList', fallback: '读取笔记清单失败，这次一条都没有写入。');
+  String get memosHeadlineWriteFailed =>
+      _t('memosHeadlineWriteFailed', fallback: '写入本地数据库失败，改动已回滚，可以直接重试。');
+  String get memosHeadlineConnectFailed =>
+      _t('memosHeadlineConnectFailed', fallback: '无法连接到服务器，请检查地址与访问令牌。');
 
   // 标签页面相关
   String get noTagsYet => _t('noTagsYet', fallback: '还没有任何标签');

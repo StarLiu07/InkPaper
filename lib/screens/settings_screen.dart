@@ -119,7 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _buildSettingsItem(
                 context,
                 icon: Icons.backup_outlined,
-                title: l10n?.importExport ?? '备份与同步',
+                title: l10n?.importExport ?? '备份与导入',
                 onTap: () => context.push('/settings/import-export'),
               ),
               _buildSettingsItem(
