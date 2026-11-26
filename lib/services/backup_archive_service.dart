@@ -1209,7 +1209,16 @@ class BackupArchiveService {
     }
 
     if (path.startsWith('file://')) {
-      return exists(Uri.tryParse(path)?.toFilePath() ?? '');
+      final viaUri = Uri.tryParse(path)?.toFilePath() ?? '';
+      final resolved = await exists(viaUri);
+      if (resolved != null) {
+        return resolved;
+      }
+      // 应用里本地媒体统一写成 `file://` + 原生路径（Windows 上是
+      // `file://C:\...`），这不是合法 URI：`toFilePath()` 会得到
+      // `\\c\...`。退回直接去掉协议头再试一次，否则备份打包不上自己
+      // 解包时光是「还原成 file://」的那批图。
+      return exists(path.substring('file://'.length));
     }
     if (isRemoteAttachmentPath(path)) {
       final imagesDir = await _imagesDirectoryProvider();

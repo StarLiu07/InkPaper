@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:inkpaper/models/memos_import_source.dart';
 import 'package:inkpaper/models/memos_remote_note.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/services/memos_attachment_persister.dart';
 import 'package:inkpaper/services/memos_read_session.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -27,6 +29,10 @@ class MemosImportStats {
     this.rewrittenReferences = 0,
     this.unresolvedReferences = 0,
     this.unresolvedTargets = const <String>[],
+    this.attachmentNotes = 0,
+    this.savedAttachments = 0,
+    this.failedAttachmentNotes = 0,
+    this.attachmentFailures = const <String>[],
   });
 
   /// 真正新写进本地库的条数。
@@ -53,6 +59,18 @@ class MemosImportStats {
   /// 没找到目标的引用写法（去重，便于界面提示「这些引用指向了没导入的笔记」）。
   final List<String> unresolvedTargets;
 
+  /// 正文里带服务器附件的笔记条数（只有一个都没有时才不计）。
+  final int attachmentNotes;
+
+  /// 本次真正落盘并改写了路径的附件个数。
+  final int savedAttachments;
+
+  /// 因为附件下载失败而整条跳过的笔记条数。
+  final int failedAttachmentNotes;
+
+  /// 附件失败原因（`远端 ID: 原因`），供界面显示「这几条可以重试」。
+  final List<String> attachmentFailures;
+
   bool get hasChanges => inserted > 0;
 
   @override
@@ -60,7 +78,9 @@ class MemosImportStats {
       'MemosImportStats(inserted: $inserted, skippedExisting: $skippedExisting, '
       'skippedDuplicate: $skippedDuplicate, skippedDeleted: $skippedDeleted, '
       'refs: $rewrittenReferences, '
-      'unresolvedRefs: $unresolvedReferences)';
+      'unresolvedRefs: $unresolvedReferences, '
+      'attachments: $savedAttachments, '
+      'failedAttachmentNotes: $failedAttachmentNotes)';
 }
 
 /// 导入结果。
@@ -194,12 +214,40 @@ class MemosReferenceRewriter {
 /// * 重复导入按「已存在就跳过」处理，**不覆盖**本地行：用户改过的正文、
 ///   打过的置顶、删进回收站的状态都保持原样。关系只由本批真正插入的来源
 ///   笔记建立，本地删掉的引用不会在重导时被补回来。
-/// * 附件下载与媒体持久化不在这一层（MI-03B）；这里只写笔记行与引用关系。
+/// * 附件按笔记处理（MI-03B）：先下载落地、再改写正文与资源路径，然后与该条
+///   笔记行一起提交。任何附件没拿到，这条笔记整条不计入本次导入（用户下次
+///   重试即可），不会写进一条图片全是远端的半成品。
 class MemosLocalImporter {
-  MemosLocalImporter({DatabaseService? database})
-      : _database = database ?? DatabaseService();
+  MemosLocalImporter({
+    DatabaseService? database,
+    MemosAttachmentDownload? attachmentDownload,
+    Future<Directory> Function()? imagesDirectoryProvider,
+  })  : _database = database ?? DatabaseService(),
+        _attachmentDownload = attachmentDownload,
+        _imagesDirectoryProvider = imagesDirectoryProvider;
 
   final DatabaseService _database;
+
+  /// 下载附件的实现。为空表示本次导入一个附件都不落盘——调用方没给会话时
+  /// 就是这种情况，此时笔记按远端路径原样写入，与 MI-03A 的行为一致。
+  final MemosAttachmentDownload? _attachmentDownload;
+
+  final Future<Directory> Function()? _imagesDirectoryProvider;
+
+  /// 给一条来源建附件处理器；没有下载实现时返回 null（跳过附件阶段）。
+  MemosAttachmentPersister? _persisterFor(
+    MemosImportSource source,
+    MemosAttachmentDownload? download,
+  ) {
+    if (download == null) {
+      return null;
+    }
+    return MemosAttachmentPersister(
+      source: source,
+      download: download,
+      imagesDirectoryProvider: _imagesDirectoryProvider,
+    );
+  }
 
   /// 从只读会话拉一份清单并导入。
   Future<MemosImportResult> importFromSession(
@@ -212,13 +260,22 @@ class MemosLocalImporter {
       pageSize: pageSize,
       maxPages: maxPages,
     );
-    return importNotes(source: source, result: list);
+    // 会话自己就是附件下载通道：只有它能按「已验证的同源 URL」带凭据。
+    return importNotes(
+      source: source,
+      result: list,
+      attachmentDownload: _attachmentDownload ?? session.readAttachment,
+    );
   }
 
   /// 导入一份已经拿到的清单。
+  ///
+  /// [attachmentDownload] 只为测试/自定义通道预留；生产路径由
+  /// [importFromSession] 传会话自己的 [MemosReadSession.readAttachment]。
   Future<MemosImportResult> importNotes({
     required MemosImportSource source,
     required MemosNotesResult result,
+    MemosAttachmentDownload? attachmentDownload,
   }) async {
     final List<MemosRemoteNote> remoteNotes;
     switch (result) {
@@ -249,20 +306,81 @@ class MemosLocalImporter {
       );
     }
 
+    // 附件阶段：先按笔记下载落地、改写正文与资源路径，再进事务写库。
+    //
+    // 顺序刻意放在事务外：下载是几百毫秒到几秒的网络操作，放进 SQLite 事务里
+    // 会把整个库锁住。落盘的文件在事务失败时统一清理，见下面的 catch。
+    final persister = _persisterFor(
+      source,
+      attachmentDownload ?? _attachmentDownload,
+    );
+    final prepared = <Note>[];
+    final savedFiles = <String>[];
+    final attachmentFailures = <String>[];
+    var skippedExisting = 0;
+    for (final entry in plan.entries) {
+      // 已经导入过的行在附件阶段之前就跳过：不重复下载，也不覆盖本地正文。
+      // 这里查裸表而不是 active_notes 视图，与事务内的 _noteExists 口径一致
+      // （软删的行同样算「已存在」）。
+      if (await _noteExistsInDatabase(entry.localId)) {
+        skippedExisting++;
+        continue;
+      }
+
+      var content = entry.content;
+      var resourceList = const <Map<String, dynamic>>[];
+      if (persister != null && entry.remote.hasAttachments) {
+        final persisted = await persister.persist(entry.remote);
+        savedFiles.addAll(persisted.savedFiles);
+        if (!persisted.isComplete) {
+          // 附件不齐就整条不写：宁可少一条，也不留下图片全是远端的半成品。
+          // 本条已下载的文件在这里就清掉，不必等到事务结束。
+          await persister.discard(persisted.savedFiles);
+          savedFiles.removeWhere(persisted.savedFiles.contains);
+          attachmentFailures.addAll(
+            persisted.failures.map((failure) => '${entry.remote.id}: $failure'),
+          );
+          continue;
+        }
+        content = persisted.content;
+        resourceList = persisted.resourceList;
+      }
+
+      prepared.add(
+        _buildNote(
+          entry.remote,
+          entry.localId,
+          content,
+          resourceList: resourceList,
+        ),
+      );
+    }
+
+    if (prepared.isEmpty) {
+      return MemosImportCompleted(
+        MemosImportStats(
+          skippedExisting: skippedExisting,
+          skippedDuplicate: plan.skippedDuplicate,
+          skippedDeleted: plan.skippedDeleted,
+          failedAttachmentNotes: attachmentFailures.length,
+          attachmentFailures: List<String>.unmodifiable(attachmentFailures),
+        ),
+      );
+    }
+
     try {
       final stats = await _database.runNoteWriteTransaction((txn) async {
         final insertedIds = <String>{};
-        var skippedExisting = 0;
 
         // 第一遍：只插不改。已存在的行（含软删）一律跳过，本地修改因此不会被
         // 远端旧正文覆盖。
-        for (final entry in plan.entries) {
-          if (await _noteExists(txn, entry.localId)) {
+        for (final note in prepared) {
+          if (await _noteExists(txn, note.id)) {
             skippedExisting++;
             continue;
           }
-          await txn.insert('notes', entry.note.toMap());
-          insertedIds.add(entry.localId);
+          await txn.insert('notes', note.toMap());
+          insertedIds.add(note.id);
         }
 
         // 第二遍：关系。只认「本批真正插进去的来源笔记」发出的关系——关系是
@@ -303,11 +421,21 @@ class MemosLocalImporter {
           rewrittenReferences: plan.rewrittenReferences,
           unresolvedReferences: plan.unresolvedReferences,
           unresolvedTargets: List<String>.unmodifiable(plan.unresolvedTargets),
+          attachmentNotes:
+              prepared.where((note) => note.resourceList.isNotEmpty).length,
+          savedAttachments: savedFiles.length,
+          failedAttachmentNotes: attachmentFailures.length,
+          attachmentFailures: List<String>.unmodifiable(attachmentFailures),
         );
       });
       return MemosImportCompleted(stats);
     } on Object catch (error) {
-      // 事务已经回滚，库还是导入前的样子；调用方可以直接重试。
+      // 事务已经回滚，库还是导入前的样子；这一批落盘的文件没有任何一行引用
+      // 它们，留着只会占空间。清掉之后重试会重新下载，结果与首次一致。
+      if (persister != null && savedFiles.isNotEmpty) {
+        await persister.discard(savedFiles);
+      }
+      // 调用方可以直接重试。
       return MemosImportWriteFailed(error);
     }
   }
@@ -394,7 +522,8 @@ class MemosLocalImporter {
       entries.add(
         _PlannedNote(
           localId: localId,
-          note: _buildNote(remote, localId, rewrite.content),
+          remote: remote,
+          content: rewrite.content,
         ),
       );
     }
@@ -427,7 +556,12 @@ class MemosLocalImporter {
   /// `remoteId` 刻意留空：`remote_id` 的唯一性假设只对单一来源成立，同 uid 的
   /// 两个来源各存一条，写进去会互相抢。来源可追溯性由本地 ID 里的来源指纹 +
   /// uid 提供。
-  Note _buildNote(MemosRemoteNote remote, String localId, String content) {
+  Note _buildNote(
+    MemosRemoteNote remote,
+    String localId,
+    String content, {
+    List<Map<String, dynamic>> resourceList = const <Map<String, dynamic>>[],
+  }) {
     // 远端没带标签就从正文里提：老版本没有 `tags` 字段，全靠正文的 `#标签`。
     final tags = remote.tags.isNotEmpty
         ? List<String>.from(remote.tags)
@@ -442,6 +576,7 @@ class MemosLocalImporter {
       isPinned: remote.pinned,
       visibility: remote.visibility,
       rowStatus: _normalizeRowStatus(remote.rowStatus),
+      resourceList: resourceList.isEmpty ? null : resourceList,
     );
   }
 
@@ -469,6 +604,22 @@ class MemosLocalImporter {
 
   Future<bool> _noteExists(DatabaseExecutor txn, String id) async {
     final rows = await txn.query(
+      'notes',
+      columns: <String>['id'],
+      where: 'id = ?',
+      whereArgs: <Object?>[id],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// 事务外的同一条判断，口径与 [_noteExists] 保持一致：查裸表、软删也算已存在。
+  ///
+  /// 附件阶段在事务开始前跑（下载太慢，不能占着事务），它需要先排除「已经导入
+  /// 过」的行，否则会为一条根本不会写入的笔记白下载一遍。
+  Future<bool> _noteExistsInDatabase(String id) async {
+    final db = await _database.database;
+    final rows = await db.query(
       'notes',
       columns: <String>['id'],
       where: 'id = ?',
@@ -513,8 +664,10 @@ class MemosLocalImporter {
     await txn.update(
       'notes',
       <String, Object?>{
-        'relations':
-            jsonEncode(<Map<String, dynamic>>[...existing, ...additions]),
+        'relations': jsonEncode(<Map<String, dynamic>>[
+          ...existing,
+          ...additions,
+        ]),
       },
       where: 'id = ?',
       whereArgs: <Object?>[ownerId],
@@ -543,11 +696,22 @@ class MemosLocalImporter {
       '${relation['type']}|${relation['memoId']}|${relation['relatedMemoId']}';
 }
 
+/// 计划里的一条：本地 ID + 远端原始记录 + 已重写引用的正文。
+///
+/// 附件要等计划定稿之后才下载（见 [MemosLocalImporter.importNotes]），所以这里
+/// 存远端记录和正文、不存已经组装好的 [Note]——落盘结果会再改一次正文和资源。
 class _PlannedNote {
-  const _PlannedNote({required this.localId, required this.note});
+  const _PlannedNote({
+    required this.localId,
+    required this.remote,
+    required this.content,
+  });
 
   final String localId;
-  final Note note;
+  final MemosRemoteNote remote;
+
+  /// 已经做过 `[[引用]]` 重写、但还没有改写附件路径的正文。
+  final String content;
 }
 
 class _ImportPlan {
