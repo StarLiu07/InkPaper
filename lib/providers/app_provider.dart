@@ -2419,16 +2419,25 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
-  /// 🔥 保存提醒通知到数据库（市场主流做法：通知触发时立即保存）
-  Future<void> saveReminderNotificationToDatabase({
+  /// 把一次已触发的提醒写进提醒记录（通知响的那一刻就写，不等用户点）。
+  ///
+  /// [notificationId] 传同一个值就代表「同一次触发」：重复投递只会命中同一条
+  /// 记录（且用 ignore 保留它的已读状态），不会堆出重复记录。不传则每次新建，
+  /// 保持老调用点的行为。
+  ///
+  /// 返回是否真的写进了库。调用方（`ReminderSaveEntrypoints` 的落库回调）要靠
+  /// 这个结果决定要不要释放触发令牌：写库失败却回报成功，那条事件就再也投不
+  /// 进来了。
+  Future<bool> saveReminderNotificationToDatabase({
     required String noteIdString,
     required String title,
     required String body,
     required DateTime triggerTime,
+    String? notificationId,
   }) async {
     try {
       final reminderNotification = ReminderNotification(
-        id: const Uuid().v4(),
+        id: notificationId ?? const Uuid().v4(),
         noteId: noteIdString,
         noteTitle: title,
         noteContent: body,
@@ -2436,45 +2445,74 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         triggeredAt: DateTime.now(),
       );
 
-      await _reminderStore.reminderService
-          .saveReminderNotification(reminderNotification);
+      await _reminderStore.reminderService.saveReminderNotification(
+        reminderNotification,
+        // 同一次触发的重投不能把已经点过、读过的记录覆盖回未读。
+        keepExisting: notificationId != null,
+      );
+    } on Object catch (_) {
+      // 写库失败要如实回报：吞掉异常会让调用方以为已交付，同一次触发再也
+      // 投不进来。
+      return false;
+    }
 
-      // 更新未读通知数量
+    // 记录已经落库，后面只是界面同步；它失败不该把这次交付判成没写成功。
+    try {
       await _updateUnreadCount();
       notifyListeners();
     } on Object catch (_) {
-      // Persisting triggered reminders is best-effort.
+      // 未读数刷新失败不影响这条记录已经在库里的事实。
     }
+    return true;
   }
 
   /// 取消笔记提醒
+  ///
+  /// 通知点击可能落在首页分页窗口之外的笔记上：那种笔记不在 `notes` 里，
+  /// 但库里还在。以前只查内存列表，查不到就抛「笔记不存在」，提醒时间留在
+  /// 库里、闹钟也没取消。现在内存里没有就按 ID 回库读一次。
+  ///
+  /// 落库只写 `reminder_time` 一列（[DatabaseService.clearNoteReminderTime]）：
+  /// 内存里那份可能是旧版（首页缓存没跟上库里的最新正文），整行覆盖写会把
+  /// 库里的新正文、新 `updatedAt` 顶回旧值。内存里已加载的那份仍就地同步
+  /// 提醒状态，界面上的提醒标记才会立刻消失。
+  ///
+  /// 清库这一步**不看内存里的提醒时间**：内存那份可能是旧快照，`reminderTime`
+  /// 已经显示为空，而库里这条的提醒其实还在（另一台设备设过、或这次会话还没
+  /// 刷新到）。所以每次都按 ID 让数据库自己判断要不要写。
   @override
   Future<void> cancelNoteReminder(String noteId) async {
-    try {
-      // 查找笔记
-      final noteIndex =
-          _notesStore.notes.indexWhere((note) => note.id == noteId);
-      if (noteIndex == -1) {
-        throw Exception('笔记不存在');
-      }
+    final noteIndex = _notesStore.notes.indexWhere((note) => note.id == noteId);
 
-      final note = _notesStore.notes[noteIndex];
-
-      // 清除笔记的提醒时间
-      final updatedNote = note.copyWith(clearReminderTime: true);
-      _notesStore.notes[noteIndex] = updatedNote;
-
-      // 保存到数据库
-      await _databaseService.updateNote(updatedNote);
-
-      // 取消通知（使用hashCode将String ID转为int）
-      await _reminderStore.appNotificationService
-          .cancelNoteReminder(noteId.hashCode);
-
-      notifyListeners();
-    } on Object {
-      rethrow;
+    // 内存里有就用内存那份，没有就回库读——库是这份笔记是否存在的判据。
+    final note = noteIndex != -1
+        ? _notesStore.notes[noteIndex]
+        : await _databaseService.getNoteById(noteId);
+    if (note == null) {
+      throw Exception('笔记不存在');
     }
+
+    // 内存里那份的提醒标记要立刻消失（界面依赖这个通知刷新）。
+    final clearedInMemory = note.reminderTime != null;
+    if (clearedInMemory && noteIndex != -1) {
+      _notesStore.notes[noteIndex] = note.copyWith(clearReminderTime: true);
+    }
+
+    // 库里有没有提醒由 SQL 自己判断：没有提醒的行不进匹配集，不写、不推进
+    // 修订号，重复取消就是彻底的空操作。
+    final clearedInDatabase = await _databaseService.clearNoteReminderTime(
+      noteId,
+    );
+
+    if (clearedInMemory || clearedInDatabase) {
+      notifyListeners();
+    }
+
+    // 取消通知（使用hashCode将String ID转为int）。这里不受上面两个条件影响：
+    // 它是幂等的，能兜住「库里没提醒、原生闹钟还在」的历史脏数据。
+    await _reminderStore.appNotificationService.cancelNoteReminder(
+      noteId.hashCode,
+    );
   }
 
   /// 获取笔记的提醒时间（不自动清理，只返回数据）

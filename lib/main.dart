@@ -12,10 +12,15 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/routes/app_router.dart';
 import 'package:inkpaper/services/app_info_service.dart';
+import 'package:inkpaper/services/cold_start_probes.dart';
+import 'package:inkpaper/services/deep_link_entrypoints.dart';
 import 'package:inkpaper/services/feature_flag_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/observability_service.dart';
 import 'package:inkpaper/services/performance_monitor_service.dart';
+import 'package:inkpaper/services/reminder_save_entrypoints.dart';
+import 'package:inkpaper/services/reminder_tap_entrypoints.dart';
+import 'package:inkpaper/services/reminder_tap_payload.dart';
 import 'package:inkpaper/services/startup_update_service.dart';
 import 'package:inkpaper/services/weread_sync_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
@@ -320,71 +325,77 @@ Future<void> _initializeApp() async {
 
   // 🔥 监听来自原生的通知点击和分享事件
   const platform = MethodChannel(Config.AppConfig.channelNativeAlarm);
+
+  // 深链的两个交付入口（热启动推送 / 冷启动待取）共用这一个落地回调。
+  final deepLinks = DeepLinkEntrypoints(
+    channel: platform,
+    onDeepLink: (rawUrl) => _handleInkPaperDeepLink(appRouter, rawUrl),
+  );
+
+  // 通知点击的统一入口：冷启动缓存补投与热启动直推都走这里，
+  // 靠点击令牌兜底去重，保证同一次点击只导航一次；等待时间由调用方按
+  // 冷启动 / 热启动分别指定，导航与提醒清理都在 coordinator 里完成。
+  final reminderTapCoordinator = ReminderTapCoordinator(
+    navigate: (noteIdString) {
+      appRouter.router.go('/note/$noteIdString');
+    },
+    onReminderConsumed: (noteIdString) async {
+      // 点开的笔记可能不在首页分页窗口里，cancelNoteReminder 会回库按 ID 清理。
+      await appProvider.cancelNoteReminder(noteIdString);
+    },
+    legacyNoteIdLookup: (noteId) => NotificationService.noteIdMapping[noteId],
+  );
+
+  // 两条原生通道（热启动 openNote / 冷启动 getInitialPayload）共用这一个入口。
+  final reminderTapEntrypoints = ReminderTapEntrypoints(
+    coordinator: reminderTapCoordinator,
+    channel: platform,
+  );
+
+  // 提醒记录保存的两个入口：热启动直推与冷启动待取都收敛到这里，按触发令牌
+  // 去重。返回 false 表示这条事件没能落库——可能是旧格式且内存映射已空，也可
+  // 能是写库本身失败。两种情况都按「未交付」处理，令牌会释放以便重投。
+  final reminderSaves = ReminderSaveEntrypoints(
+    channel: platform,
+    onSave: (save) async {
+      final noteIdString =
+          save.noteIdString ?? NotificationService.noteIdMapping[save.noteId];
+      if (noteIdString == null) {
+        Log.service.debug(
+          'Reminder save dropped: note id unknown',
+          data: {'noteId': save.noteId, 'saveToken': save.saveToken},
+        );
+        return false;
+      }
+      // 把真实写库结果交回去：写库失败时入口会释放令牌，同一次触发还能重投。
+      return appProvider.saveReminderNotificationToDatabase(
+        noteIdString: noteIdString,
+        title: save.title,
+        body: save.body,
+        triggerTime: save.triggerTime,
+        notificationId: save.saveToken,
+      );
+    },
+  );
+
   platform.setMethodCallHandler((call) async {
     // 🔥🔥🔥 市场主流做法：通知触发时立即保存到数据库
     if (call.method == 'saveReminderNotification') {
+      // 新格式自带字符串笔记 ID 与触发令牌，不再依赖重启后会清空的内存映射；
+      // 老格式载荷仍靠映射兜底，映射也没有就安全结束。
       try {
-        final data = call.arguments as Map;
-        final noteId = data['noteId'] as int;
-        final title = data['title'] as String;
-        final body = data['body'] as String;
-        final triggerTime = data['triggerTime'] as int;
-
-        Log.service.debug(
-          'Native reminder notification callback',
-          data: {
-            'noteId': noteId,
-            'title': title,
-            'triggerTime':
-                DateTime.fromMillisecondsSinceEpoch(triggerTime).toString(),
-          },
-        );
-
-        // 从映射中获取真实的noteId字符串
-        final noteIdString = NotificationService.noteIdMapping[noteId];
-        if (noteIdString != null) {
-          // 保存到数据库
-          await appProvider.saveReminderNotificationToDatabase(
-            noteIdString: noteIdString,
-            title: title,
-            body: body,
-            triggerTime: DateTime.fromMillisecondsSinceEpoch(triggerTime),
-          );
-        }
+        await reminderSaves.handlePushed(call.arguments);
       } on Object catch (_) {
         // Best-effort native callback handling; never break app startup.
       }
     }
     // 🔥 处理通知点击（用户查看通知）
     else if (call.method == 'openNote') {
-      // 🔥 关键修复：iOS传递的是字符串payload，Android传递的是int hashCode
-      final noteIdString = call.arguments is String
-          ? call.arguments as String
-          : (call.arguments is int
-              ? NotificationService.noteIdMapping[call.arguments as int]
-              : null);
-
-      if (noteIdString == null) {
-        return;
-      }
-
-      // 等待一小段时间确保应用完全启动
-      await Future.delayed(const Duration(milliseconds: 500));
-
-      // 🔥 使用GoRouter实例直接导航（不需要context）
+      // 新格式带字符串 ID 与点击令牌；老格式是裸 int/String，靠内存映射兜底。
+      // 解析不出来（老格式且映射已空）就安全回退，不导航到错误的笔记。
+      // 等待、导航、提醒清理全部由 coordinator 统一处理，与冷启动入口同一条路径。
       try {
-        appRouter.router.go('/note/$noteIdString');
-
-        // 🔥 取消该笔记的提醒（通知已查看）
-        try {
-          final note =
-              appProvider.notes.firstWhere((n) => n.id == noteIdString);
-          if (note.reminderTime != null) {
-            await appProvider.cancelNoteReminder(noteIdString);
-          }
-        } on Object catch (_) {
-          // The note may no longer exist locally; navigation already succeeded.
-        }
+        await reminderTapEntrypoints.handleOpenNote(call.arguments);
       } on Object catch (_) {
         // Native notification routing is best-effort.
       }
@@ -444,12 +455,7 @@ Future<void> _initializeApp() async {
       final content = '分享的文件:\n\n📎 $fileName\n\n路径: $filePath';
       appRouter.router.go('/', extra: {'sharedContent': content});
     } else if (call.method == 'openDeepLink') {
-      final rawUrl = call.arguments as String?;
-      if (rawUrl == null || rawUrl.isEmpty) {
-        return;
-      }
-      await Future.delayed(const Duration(milliseconds: 250));
-      _handleInkPaperDeepLink(appRouter, rawUrl);
+      await deepLinks.handlePushed(call.arguments);
     }
   });
 
@@ -457,44 +463,17 @@ Future<void> _initializeApp() async {
   // ⚡ 三个冷启动载荷探测挪到首帧之后：它们只是延迟导航，晚几百毫秒
   // 完全无感，却能在首帧前省下三次 MethodChannel 往返。
   Future<void> checkColdStartPayloads() async {
-    try {
-      final initialPayload = await platform.invokeMethod('getInitialPayload');
-      if (initialPayload != null && initialPayload is String) {
-        // 延迟跳转，确保应用完全初始化
-        Future.delayed(const Duration(seconds: 1), () {
-          appRouter.router.go('/note/$initialPayload');
-          appProvider.cancelNoteReminder(initialPayload).catchError((_) {});
-        });
-      }
-    } on Object catch (_) {
-      // Cold-start payload is optional and may be unavailable on some platforms.
-    }
-
-    try {
-      final initialSharedPayload =
-          await platform.invokeMethod('getInitialSharedPayload');
-      final initialSharedContent = sharedPayloadToContent(initialSharedPayload);
-      if (initialSharedContent != null &&
-          initialSharedContent.trim().isNotEmpty) {
-        Future.delayed(const Duration(milliseconds: 700), () {
-          appRouter.router
-              .go('/', extra: {'sharedContent': initialSharedContent});
-        });
-      }
-    } on Object catch (_) {
-      // Cold-start share payload is optional and Android-only.
-    }
-
-    try {
-      final initialDeepLink = await platform.invokeMethod('getInitialDeepLink');
-      if (initialDeepLink != null && initialDeepLink is String) {
-        Future.delayed(const Duration(milliseconds: 700), () {
-          _handleInkPaperDeepLink(appRouter, initialDeepLink);
-        });
-      }
-    } on Object catch (_) {
-      // Cold-start deep link is optional and may be unavailable on some platforms.
-    }
+    await ColdStartProbes(
+      reminderTaps: reminderTapEntrypoints,
+      reminderSaves: reminderSaves,
+      channel: platform,
+      onSharedContent: (content) {
+        appRouter.router.go('/', extra: {'sharedContent': content});
+      },
+      // 深链的冷启动取用交给 DeepLinkEntrypoints：它还要处理缓存列表、
+      // 取用窗口内推送进来的点击，以及单条失败隔离，这里不能替它取载荷。
+      onColdStartDeepLink: deepLinks.handleColdStartPayload,
+    ).run();
   }
 
   // 🚀 大厂标准：记录主应用创建

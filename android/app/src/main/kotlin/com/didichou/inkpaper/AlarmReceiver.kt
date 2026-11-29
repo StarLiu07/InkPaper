@@ -13,6 +13,8 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val noteId = intent.getIntExtra("noteId", 0)
         val noteContent = intent.getStringExtra("body") ?: ""
+        // 调度时随闹钟带过来的字符串笔记 ID；老版本排下的闹钟没有这一项。
+        val noteIdString = intent.getStringExtra("noteIdString")
         
         // 🎯 优化通知标题和内容显示
         val title = "📝 笔记提醒"
@@ -152,6 +154,11 @@ class AlarmReceiver : BroadcastReceiver() {
                 // 添加action确保onNewIntent能收到
                 action = "com.didichou.inkpaper.OPEN_NOTE"
                 putExtra("noteId", noteId)
+                // 字符串笔记 ID 一路带到 Dart，进程重启后也能定位原笔记
+                noteIdString?.let { putExtra("noteIdString", it) }
+                // 这次通知的点击令牌：同一次点击被缓存补投与直推各送一次时，
+                // Dart 侧靠它去重。写在 Intent 里，重复处理同一个 Intent 也一致。
+                putExtra("tapToken", "$noteId-${System.currentTimeMillis()}")
             }
             
             val pendingIntent = PendingIntent.getActivity(
@@ -252,10 +259,17 @@ class AlarmReceiver : BroadcastReceiver() {
                 val saveIntent = Intent(context, MainActivity::class.java)
                 saveIntent.action = "com.didichou.inkpaper.SAVE_REMINDER_NOTIFICATION"
                 saveIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                // 这一次触发的时刻，同时也是它的触发令牌：同一份 Intent 被重复
+                // 处理时令牌不变，Dart 侧靠它做幂等，不会堆出重复记录。
+                val saveTriggerTime = System.currentTimeMillis()
                 saveIntent.putExtra("noteId", noteId)
+                // 字符串笔记 ID 随调度一路带过来；老版本排下的闹钟没有这一项，
+                // Dart 侧会退回内存映射，映射也空就安全结束。
+                noteIdString?.let { saveIntent.putExtra("noteIdString", it) }
+                saveIntent.putExtra("saveToken", "$noteId-$saveTriggerTime")
                 saveIntent.putExtra("title", title)
                 saveIntent.putExtra("body", body)
-                saveIntent.putExtra("triggerTime", System.currentTimeMillis())
+                saveIntent.putExtra("triggerTime", saveTriggerTime)
                 saveIntent.putExtra("isSaveNotification", true) // 标记这是保存通知的请求
                 
                 // 使用PendingIntent发送

@@ -15,14 +15,19 @@ class ReminderNotificationService {
   Future<Database> get _database async => _databaseService.database;
 
   /// 保存提醒通知
+  ///
+  /// [keepExisting] 为真时，同主键的行已存在就保持原样（默认覆盖）。同一次触发
+  /// 被重投时用它，已有的那条——可能已经被标成已读、点过——不会被重写回未读。
   Future<void> saveReminderNotification(
-    ReminderNotification notification,
-  ) async {
+    ReminderNotification notification, {
+    bool keepExisting = false,
+  }) async {
     final db = await _database;
     await db.insert(
       'reminder_notifications',
       notification.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm:
+          keepExisting ? ConflictAlgorithm.ignore : ConflictAlgorithm.replace,
     );
   }
 

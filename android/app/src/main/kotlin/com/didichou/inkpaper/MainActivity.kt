@@ -27,10 +27,67 @@ class MainActivity: FlutterActivity() {
     private val THUMB_CHANNEL = "com.didichou.inkpaper/thumbnail"
     private var methodChannel: MethodChannel? = null
     private var thumbnailChannel: MethodChannel? = null
-    private var pendingNoteId: Int? = null
+
+    /**
+     * 冷启动期间缓存的提醒点击载荷，由 Dart 的 `getInitialPayload` 一次取走。
+     *
+     * 载荷形如 `{noteId, noteIdString?, tapToken}`；`noteIdString` 与 `tapToken`
+     * 由新版本闹钟携带，老版本闹钟只有 `noteId`。
+     */
+    private var pendingReminderTap: Map<String, Any>? = null
+
+    /**
+     * Dart 是否已就绪接收提醒点击。
+     *
+     * 冷启动时 Dart 的 handler 还没注册，直接 `invokeMethod` 只会进引擎缓冲
+     * （容量 1，多余的被丢弃），因此这里先缓存；Dart 调用 `getInitialPayload`
+     * 时把标志置真，此后的点击直接推送。
+     *
+     * 置位与读取都在主线程完成：`getInitialPayload` 先置位再取缓存，
+     * 期间到达的点击一定走推送分支，不会漏。
+     */
+    private var reminderTapReady = false
+
     private var pendingSharedPayload: Map<String, Any>? = null
-    private var pendingDeepLink: String? = null
-    private var flutterReadyForNativeEvents = false
+
+    /**
+     * 就绪之前到达的深链缓存。
+     *
+     * 用队列而不是单个槽位：冷启动窗口里连点两次组件（例如桌面「快速记录」）
+     * 是两次独立意图，各自都要开一次编辑器，后到的不能把先到的顶掉。
+     */
+    private val pendingDeepLinks = mutableListOf<String>()
+
+    /**
+     * 分享通道是否已经就绪。
+     *
+     * 与深链分开记：两者各自有独立的冷启动取用方法（`getInitialSharedPayload`
+     * 与 `getInitialDeepLink`），用同一个标志会让先完成的那一方替另一方「代
+     * 就绪」。实测顺序是「旧深链已缓存 → 分享先取用 → 新深链到达」，共用一个
+     * 标志时新深链会被当成已就绪直接推送，而 Dart 随后才去取深链缓存，于是
+     * 两条各交付一次、顺序还可能是反的。
+     */
+    private var shareReady = false
+
+    /// 深链通道是否已经就绪，规则同上。
+    private var deepLinkReady = false
+
+    /**
+     * 冷启动期间缓存的「提醒已触发、记一条提醒记录」载荷，由 Dart 的
+     * `getInitialReminderSave` 一次取走。
+     *
+     * 用队列而不是单个槽位：闹钟可能在应用被杀之后连续响几次，每条都是一次
+     * 独立触发，各要留一条记录。
+     */
+    private val pendingReminderSaves = mutableListOf<Map<String, Any>>()
+
+    /**
+     * 提醒记录保存通道是否已经就绪。
+     *
+     * 与点击、分享、深链各自独立：保存事件以前是不管就绪直接推，冷启动时
+     * 落进容量为 1 的引擎缓冲，很容易被紧随其后的通知点击顶掉。
+     */
+    private var saveReady = false
     private val shareExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val saveBackupRequest = 0x4950
@@ -74,11 +131,12 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "scheduleAlarm" -> {
                     val noteId = call.argument<Int>("noteId") ?: 0
+                    val noteIdString = call.argument<String>("noteIdString")
                     val title = call.argument<String>("title") ?: ""
                     val body = call.argument<String>("body") ?: ""
                     val triggerTime = call.argument<Long>("triggerTime") ?: 0L
                     
-                    val success = scheduleAlarm(noteId, title, body, triggerTime)
+                    val success = scheduleAlarm(noteId, noteIdString, title, body, triggerTime)
                     result.success(success)
                 }
                 "cancelAlarm" -> {
@@ -96,21 +154,43 @@ class MainActivity: FlutterActivity() {
                 }
                 "getInitialNoteId" -> {
                     // 获取初始的noteId（从通知点击进入）
-                    result.success(pendingNoteId)
-                    pendingNoteId = null // 清空以避免重复处理
+                    result.success(pendingReminderTap?.get("noteId") as? Int)
+                    pendingReminderTap = null // 清空以避免重复处理
                 }
                 "getInitialPayload" -> {
-                    result.success(pendingNoteId)
-                    pendingNoteId = null
+                    // 冷启动的通知点击：先把通道标记为就绪，再取走缓存的载荷。
+                    // 置位在读取之前，期间新到达的点击会走推送分支，不会漏。
+                    reminderTapReady = true
+                    result.success(pendingReminderTap)
+                    pendingReminderTap = null
                 }
                 "getInitialSharedPayload" -> {
-                    flutterReadyForNativeEvents = true
+                    shareReady = true
                     result.success(pendingSharedPayload)
                     pendingSharedPayload = null
                 }
                 "getInitialDeepLink" -> {
-                    result.success(pendingDeepLink)
-                    pendingDeepLink = null
+                    // 取用即就绪：这次返回之后到达的深链一律直接推送，
+                    // 不会再有人来取缓存，留在队列里就等于丢掉。
+                    deepLinkReady = true
+                    val drained = if (pendingDeepLinks.isEmpty()) {
+                        null
+                    } else {
+                        pendingDeepLinks.toList()
+                    }
+                    pendingDeepLinks.clear()
+                    result.success(drained)
+                }
+                "getInitialReminderSave" -> {
+                    // 冷启动的保存事件：先置位再取缓存，期间新响的闹钟走推送分支。
+                    saveReady = true
+                    val drained = if (pendingReminderSaves.isEmpty()) {
+                        null
+                    } else {
+                        pendingReminderSaves.toList()
+                    }
+                    pendingReminderSaves.clear()
+                    result.success(drained)
                 }
                 "saveWidgetSnapshot" -> {
                     val key = call.argument<String>("key") ?: "inkpaper_widget_snapshot"
@@ -279,52 +359,94 @@ class MainActivity: FlutterActivity() {
             val isSaveNotification = it.getBooleanExtra("isSaveNotification", false)
             if (isSaveNotification) {
                 val noteId = it.getIntExtra("noteId", 0)
+                val noteIdString = it.getStringExtra("noteIdString")
+                val saveToken = it.getStringExtra("saveToken")
                 val title = it.getStringExtra("title") ?: ""
                 val body = it.getStringExtra("body") ?: ""
                 val triggerTime = it.getLongExtra("triggerTime", 0L)
-                
+
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
                 ReleaseLog.e("MainActivity", "🔥 收到保存提醒通知请求！")
-                ReleaseLog.e("MainActivity", "noteId=$noteId")
+                ReleaseLog.e("MainActivity", "noteId=$noteId noteIdString=$noteIdString token=$saveToken")
+                ReleaseLog.e("MainActivity", "saveReady=$saveReady")
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
-                
-                // 通过MethodChannel通知Flutter保存到数据库
-                try {
-                    val data = mapOf(
-                        "noteId" to noteId,
-                        "title" to title,
-                        "body" to body,
-                        "triggerTime" to triggerTime
+
+                // 与点击、分享、深链同一套规则：就绪就推送，没就绪先缓存等 Dart
+                // 来取。以前不管就绪直接推，冷启动时消息落进容量为 1 的引擎缓冲，
+                // 很容易被紧随其后的通知点击顶掉，这次触发的记录就丢了。
+                val payload = mutableMapOf<String, Any>(
+                    "noteId" to noteId,
+                    "title" to title,
+                    "body" to body,
+                    "triggerTime" to triggerTime
+                )
+                noteIdString?.let { payload["noteIdString"] = it }
+                saveToken?.let { payload["saveToken"] = it }
+
+                if (saveReady && methodChannel != null) {
+                    // 就绪之后的推送失败只报出来，不再塞回缓存：缓存只在冷启动
+                    // 取用前有效，取过之后就没人再来取了，写回去等于把事件丢进
+                    // 一个再也取不到的槽里，日志却看着像已补投。
+                    try {
+                        methodChannel?.invokeMethod("saveReminderNotification", payload)
+                        ReleaseLog.e("MainActivity", "✅ 已通知Flutter保存提醒记录")
+                    } catch (e: Exception) {
+                        ReleaseLog.e(
+                            "MainActivity",
+                            "❌ 推送保存事件失败（不再回退缓存）: ${e.message}"
+                        )
+                    }
+                } else {
+                    pendingReminderSaves.add(payload)
+                    ReleaseLog.e(
+                        "MainActivity",
+                        "⏳ 保存通道未就绪，已缓存（队列 ${pendingReminderSaves.size} 条）"
                     )
-                    methodChannel?.invokeMethod("saveReminderNotification", data)
-                    ReleaseLog.e("MainActivity", "✅ 已通知Flutter保存提醒记录")
-                } catch (e: Exception) {
-                    ReleaseLog.e("MainActivity", "❌ 通知Flutter失败: ${e.message}")
                 }
-                
+
                 return // 处理完就返回，不继续处理openNote
             }
             
             // 🔥 处理通知点击
             val noteId = it.getIntExtra("noteId", -1)
             if (noteId != -1) {
+                // 字符串笔记 ID 随闹钟从调度端一路带到这里；老版本排下的闹钟没有它。
+                val noteIdString = it.getStringExtra("noteIdString")
+                // 点击令牌标识「这一次点击」：冷启动缓存补投与就绪后直推可能把
+                // 同一次点击送两次，Dart 侧靠它兜底去重。老闹钟没有令牌时按
+                // 本次 Intent 生成一个，保证两条交付路径拿到同一个值。
+                val tapToken = it.getStringExtra("tapToken")
+                    ?: "$noteId-${System.currentTimeMillis()}"
+
+                val payload = mutableMapOf<String, Any>(
+                    "noteId" to noteId,
+                    "tapToken" to tapToken
+                )
+                // noteIdString 可能为空（老版本排下的闹钟），只在有值时放进载荷。
+                noteIdString?.let { payload["noteIdString"] = it }
+
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
                 ReleaseLog.e("MainActivity", "🔥 收到通知点击！")
                 ReleaseLog.e("MainActivity", "noteId=$noteId")
-                ReleaseLog.e("MainActivity", "methodChannel is null: ${methodChannel == null}")
+                ReleaseLog.e("MainActivity", "noteIdString=$noteIdString")
+                ReleaseLog.e("MainActivity", "reminderTapReady=$reminderTapReady")
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
-                
-                // 如果Flutter已经准备好，直接通知
-                try {
-                    methodChannel?.invokeMethod("openNote", noteId)
-                    ReleaseLog.e("MainActivity", "✅ 已通过MethodChannel发送openNote消息")
-                } catch (e: Exception) {
-                    ReleaseLog.e("MainActivity", "❌ MethodChannel调用失败: ${e.message}")
+
+                if (reminderTapReady && methodChannel != null) {
+                    // Dart 侧 handler 已注册，直接推送。
+                    try {
+                        methodChannel?.invokeMethod("openNote", payload)
+                        ReleaseLog.e("MainActivity", "✅ 已通过MethodChannel发送openNote消息")
+                    } catch (e: Exception) {
+                        ReleaseLog.e("MainActivity", "❌ MethodChannel调用失败: ${e.message}")
+                    }
+                } else {
+                    // 冷启动：Dart 还没注册 handler，直接 invoke 只会进容量 1 的
+                    // 引擎缓冲（多余的被丢弃）。先缓存，等 Dart 调
+                    // getInitialPayload 时一次取走。
+                    pendingReminderTap = payload
+                    ReleaseLog.e("MainActivity", "pendingReminderTap已缓存: $payload")
                 }
-                
-                // 同时保存noteId等待Flutter查询（备用）
-                pendingNoteId = noteId
-                ReleaseLog.e("MainActivity", "pendingNoteId已设置为: $pendingNoteId")
             } 
             // 🔥 处理分享内容
             else if (
@@ -346,11 +468,23 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun handleDeepLink(url: String) {
-        pendingDeepLink = url
+        // 只看深链自己的就绪状态：分享是否已取用与这里无关，共用标志会让分享
+        // 替深链代就绪，新深链被直推、旧缓存又被 Dart 取走，两条各交付一次。
+        if (!deepLinkReady || methodChannel == null) {
+            pendingDeepLinks.add(url)
+            ReleaseLog.e(
+                "MainActivity",
+                "⏳ 深链通道未就绪，已缓存（队列 ${pendingDeepLinks.size} 条）: $url"
+            )
+            return
+        }
         try {
             methodChannel?.invokeMethod("openDeepLink", url)
         } catch (e: Exception) {
-            ReleaseLog.e("MainActivity", "❌ 处理深链失败: ${e.message}")
+            // 推送失败说明 Flutter 侧此刻并不可用。这里不再写回缓存：缓存只有
+            // 冷启动那一次取用，写回去没人会来取，反而让日志看着像已补投。
+            // 直接记为投递失败，下次点击会重新走一遍完整流程。
+            ReleaseLog.e("MainActivity", "❌ 深链推送失败，本次点击未交付: $url (${e.message})")
         }
     }
 
@@ -666,7 +800,7 @@ class MainActivity: FlutterActivity() {
 
     private fun deliverSharedPayload(payload: Map<String, Any>) {
         pendingSharedPayload = payload
-        if (!flutterReadyForNativeEvents || methodChannel == null) {
+        if (!shareReady || methodChannel == null) {
             ReleaseLog.e("MainActivity", "📦 Flutter未就绪，分享内容已缓存")
             return
         }
@@ -857,12 +991,23 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun scheduleAlarm(noteId: Int, title: String, body: String, triggerTime: Long): Boolean {
+    private fun scheduleAlarm(
+        noteId: Int,
+        noteIdString: String?,
+        title: String,
+        body: String,
+        triggerTime: Long
+    ): Boolean {
         return try {
             val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             
             val intent = Intent(this, AlarmReceiver::class.java).apply {
                 putExtra("noteId", noteId)
+                // 字符串笔记 ID 存进闹钟 Intent，闹钟触发时再写进通知点击 Intent，
+                // 这样进程重启后仍能定位原笔记。
+                if (noteIdString != null) {
+                    putExtra("noteIdString", noteIdString)
+                }
                 putExtra("title", title)
                 putExtra("body", body)
             }
