@@ -8,36 +8,36 @@ Welcome to InkPaper! This guide will help you get started and make the most of a
 
 ### Getting Started
 - [Quick Start Guide](getting-started.md) - First steps with InkPaper
-- [Installation](../installation.md) - How to install on your device
-- [First Note](tutorials/first-note.md) - Create your first note
+- [Installation](getting-started.md#-installation) - How to install on your device
+- [First Note](getting-started.md#-creating-your-first-note) - Create your first note
 
 ### Core Features
-- [Markdown Support](features/markdown.md) - Writing with Markdown
-- [Todo Lists](features/todo-lists.md) - Task management
-- [Voice Input](features/voice-input.md) - Speech-to-text
-- [Image Management](features/images.md) - Working with images
-- [Tags & Organization](features/tags.md) - Organizing your notes
+- [Markdown Support](getting-started.md#-creating-your-first-note) - Writing with Markdown
+- [Todo Lists](getting-started.md#-essential-features) - Task management
+- [Voice Input](getting-started.md#-essential-features) - Speech-to-text
+- [Image Management](getting-started.md#-essential-features) - Working with images
+- [Tags & Organization](getting-started.md#-essential-features) - Organizing your notes
 
 ### Advanced Features
-- [AI Assistant](features/ai-assistant.md) - Smart writing help
-- [Note References](features/references.md) - Linking notes together
-- [Smart Reminders](features/reminders.md) - Never forget important items
+- [AI Assistant](getting-started.md#-customizing-inkpaper) - Smart writing help
+- [Note References](getting-started.md#-essential-features) - Linking notes together
+- [Smart Reminders](getting-started.md#-essential-features) - Never forget important items
 
 ### Backup & Import
-- [Local Mode](sync/local-mode.md) - Using without a server
+- [Local Notes](getting-started.md#-first-launch) - Using without a server
 - [Import from Memos](getting-started.md#-migrating-notes-from-memos-optional) - One-time migration of old notes
-- [WebDAV Backup](sync/webdav.md) - Back up to your own storage
-- [Import & Export](sync/import-export.md) - Backup your data
+- [WebDAV Backup](../../README.md) - Back up to your own storage
+- [Import & Export](../../README.md) - Backup your data
 
 ### Customization
-- [Themes & Fonts](customization/themes.md) - Personalize your experience
-- [Settings](customization/settings.md) - Configure InkPaper
-- [Language](customization/language.md) - Choose your language
+- [Themes & Fonts](getting-started.md#-customizing-inkpaper) - Personalize your experience
+- [Settings](getting-started.md#-customizing-inkpaper) - Configure InkPaper
+- [Language](getting-started.md#-customizing-inkpaper) - Choose your language
 
 ### Help & Troubleshooting
-- [FAQ](faq.md) - Frequently asked questions
-- [Troubleshooting](troubleshooting.md) - Common issues and solutions
-- [Contact Support](support.md) - Get help
+- [FAQ](https://inkpaper.cn/pages/faq.html) - Frequently asked questions
+- [Troubleshooting](getting-started.md#-having-issues) - Common issues and solutions
+- [Contact Support](getting-started.md#-having-issues) - Get help
 
 ---
 
@@ -88,20 +88,20 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 
 ### For Beginners
 1. [Quick Start Guide](getting-started.md)
-2. [Creating Your First Note](tutorials/first-note.md)
-3. [Basic Markdown](features/markdown.md#basic-syntax)
-4. [Using Tags](features/tags.md)
+2. [Creating Your First Note](getting-started.md#-creating-your-first-note)
+3. [Basic Markdown](getting-started.md#-creating-your-first-note)
+4. [Using Tags](getting-started.md#-essential-features)
 
 ### For Intermediate Users
-1. [Todo Lists](features/todo-lists.md)
-2. [Voice Input](features/voice-input.md)
-3. [Note References](features/references.md)
+1. [Todo Lists](getting-started.md#-essential-features)
+2. [Voice Input](getting-started.md#-essential-features)
+3. [Note References](getting-started.md#-essential-features)
 4. [Import from Memos](getting-started.md#-migrating-notes-from-memos-optional)
 
 ### For Advanced Users
-2. [AI Assistant](features/ai-assistant.md)
-3. [Advanced Markdown](features/markdown.md#advanced-features)
-4. [Custom Themes](customization/themes.md)
+2. [AI Assistant](../../README.md)
+3. [Advanced Markdown](getting-started.md#-creating-your-first-note)
+4. [Custom Themes](getting-started.md#-customizing-inkpaper)
 
 ---
 
@@ -111,36 +111,36 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 
 | Feature | Description | Guide |
 |---------|-------------|-------|
-| 📝 Markdown | Full Markdown syntax support | [Learn More](features/markdown.md) |
-| ✅ Todo Lists | Interactive task management | [Learn More](features/todo-lists.md) |
-| 🎤 Voice Input | Speech-to-text conversion | [Learn More](features/voice-input.md) |
-| 📷 Images | Upload and manage images | [Learn More](features/images.md) |
+| 📝 Markdown | Full Markdown syntax support | [Learn More](getting-started.md#-creating-your-first-note) |
+| ✅ Todo Lists | Interactive task management | [Learn More](getting-started.md#-essential-features) |
+| 🎤 Voice Input | Speech-to-text conversion | [Learn More](getting-started.md#-essential-features) |
+| 📷 Images | Upload and manage images | [Learn More](getting-started.md#-essential-features) |
 
 ### Organization
 
 | Feature | Description | Guide |
 |---------|-------------|-------|
-| 🏷️ Tags | Categorize with tags | [Learn More](features/tags.md) |
-| 📌 Pin Notes | Keep important notes on top | [Learn More](features/pin-notes.md) |
-| 🔍 Search | Find notes quickly | [Learn More](features/search.md) |
-| 📁 Organize | Sort and filter notes | [Learn More](features/organization.md) |
+| 🏷️ Tags | Categorize with tags | [Learn More](getting-started.md#-essential-features) |
+| 📌 Pin Notes | Keep important notes on top | [Learn More](getting-started.md#-essential-features) |
+| 🔍 Search | Find notes quickly | [Learn More](getting-started.md#-essential-features) |
+| 📁 Organize | Sort and filter notes | [Learn More](getting-started.md#-essential-features) |
 
 ### Advanced Features
 
 | Feature | Description | Guide |
 |---------|-------------|-------|
-| 🤖 AI Assistant | Smart suggestions | [Learn More](features/ai-assistant.md) |
-| 📊 Heatmap | Track activity | [Learn More](features/heatmap.md) |
-| 🔗 References | Link notes together | [Learn More](features/references.md) |
+| 🤖 AI Assistant | Smart suggestions | [Learn More](../../README.md) |
+| 📊 Heatmap | Track activity | [Learn More](../../README.md) |
+| 🔗 References | Link notes together | [Learn More](getting-started.md#-essential-features) |
 
 ### Backup & Import
 
 | Feature | Description | Guide |
 |---------|-------------|-------|
-| 💾 Local Mode | No server needed | [Learn More](sync/local-mode.md) |
+| 💾 Local Notes | No server needed | [Learn More](getting-started.md#-first-launch) |
 | 📥 Import from Memos | One-time migration of old notes | [Learn More](getting-started.md#-migrating-notes-from-memos-optional) |
-| 📤 Export | Backup your data | [Learn More](sync/import-export.md) |
-| 🔄 WebDAV | Back up to your own storage | [Learn More](sync/webdav.md) |
+| 📤 Export | Backup your data | [Learn More](../../README.md) |
+| 🔄 WebDAV | Back up to your own storage | [Learn More](../../README.md) |
 
 ---
 
@@ -218,8 +218,8 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 ## 🆘 Need Help?
 
 ### Common Questions
-- [FAQ](faq.md) - Frequently asked questions
-- [Troubleshooting](troubleshooting.md) - Fix common issues
+- [FAQ](https://inkpaper.cn/pages/faq.html) - Frequently asked questions
+- [Troubleshooting](getting-started.md#-having-issues) - Fix common issues
 
 ### Get Support
 - 📧 Email: [rsbgbn@126.com](mailto:rsbgbn@126.com)
@@ -241,9 +241,8 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 
 ## 🔄 Stay Updated
 
-- Check [Release Notes](../../RELEASE_NOTES.md) for latest updates
-- Follow [Roadmap](../../README.md#-roadmap) for upcoming features
-- Read [Changelog](../../CHANGELOG.md) for version history
+- Check [Changelog](../../CHANGELOG.md) for latest updates and version history
+- Read the [project README](../../README.md) for features and download links
 
 ---
 

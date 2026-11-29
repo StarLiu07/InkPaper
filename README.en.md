@@ -20,7 +20,7 @@ The current source has passed Android device installation checks. See the releas
 - Random Walk follows related notes offline, lets you go back a step, and summarizes your path.
 - Swipe left on a home card to find related notes offline and see what connects them.
 - Image upload, preview, saving, and multi-image browsing.
-- WebDAV backup and restore, with optional image backup.
+- WebDAV backup and restore, with optional automatic backups. Attachments must have the attachment-backup option enabled, a usable local copy, and be successfully packed into the backup before they can be restored for offline use.
 - Import from Flomo, WeRead, and other sources, plus "Import from Memos".
 - Android system share targets.
 - Quick-note and random-review widgets.

@@ -465,7 +465,7 @@ class _HelpScreenState extends State<HelpScreen> {
 
   String _gettingStartedOverview() => _helpText(
         zh: '''
-InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签、引用都存在你自己的手机上，不依赖任何笔记服务器；需要带走时再导出本地备份或同步到 WebDAV。
+InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签、引用都存在你自己的手机上，不依赖任何笔记服务器，日常记笔记不需要联网；需要带走时再导出本地备份或备份到 WebDAV。
 
 ### 当前核心能力
 - **快速记录**：主页直接创建、编辑、删除和搜索笔记
@@ -477,7 +477,7 @@ InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签、引�
 - **AI 辅助**：可配置兼容 OpenAI 格式的服务，用于点评、续写和周期回顾
         ''',
         en: '''
-InkPaper is a local-first Android note app. Notes, tags, and references live on your own phone without a notes server; when you want to move them, export a local backup or sync to WebDAV.
+InkPaper is a local-first Android note app. Notes, tags, and references live on your own phone without a notes server, and daily note-taking needs no network; when you want to move them, export a local backup or back up to WebDAV.
 
 ### Core capabilities
 - **Fast capture**: create, edit, delete, and search notes from the home screen

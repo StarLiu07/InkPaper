@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InkPaper 常见问题</title>
-  <meta name="description" content="InkPaper 常见问题：平台安装、本地记录、Memos 同步、WebDAV 备份、导入导出、系统分享、小组件、AI 设置和账号数据删除。">
+  <meta name="description" content="InkPaper 常见问题：平台安装、本地记录、从 Memos 只读导入、WebDAV 备份、导入导出、系统分享、小组件、AI 设置和账号数据删除。">
   <link rel="icon" href="/assets/icons/logo.png">
   <link rel="stylesheet" href="/assets/css/site-20260622-product.css">
 </head>
@@ -28,7 +28,7 @@
       <div class="container">
         <p class="eyebrow">FAQ</p>
         <h1>常见问题</h1>
-        <p class="lead">这里整理 InkPaper 的安装、记录、同步、备份、迁移和隐私问题。没有覆盖到的情况，请带上平台、InkPaper 版本、Memos 版本和错误提示提交 Issue。</p>
+        <p class="lead">这里整理 InkPaper 的安装、记录、导入、备份、迁移和隐私问题。没有覆盖到的情况，请带上平台、InkPaper 版本和错误提示提交 Issue。</p>
       </div>
     </section>
 
@@ -41,7 +41,7 @@
 
       <div class="faq-item">
         <h3>换设备后数据会自动互通吗？</h3>
-        <p>本地模式下数据只保存在当前设备。需要跨设备同步时，可以登录官方服务器或自部署 Memos；需要备份和迁移时，可以使用导出、本地备份或 WebDAV 备份。</p>
+        <p>不会自动互通。笔记只保存在当前设备；换设备时用本地备份或 WebDAV 备份迁移。如果你以前的笔记在 Memos 上，可以在新设备上发起一次「从 Memos 导入」把它们取回来。</p>
       </div>
 
       <h2>记录与编辑</h2>
@@ -52,7 +52,7 @@
 
       <div class="faq-item">
         <h3>可以离线记录吗？</h3>
-        <p>可以。InkPaper 默认本地优先，网络不可用时仍可记录。连接恢复后，再按你选择的服务器或同步方式处理。</p>
+        <p>可以。日常记笔记完全不依赖网络，写下来即生效，保存在本机。只有你主动发起「从 Memos 导入」、备份到 WebDAV 或使用 AI 时，才需要网络。</p>
       </div>
 
       <div class="faq-item">
@@ -60,41 +60,51 @@
         <p>支持。笔记内容可以包含待办、链接、图片和标签；标签支持多级路径；图片支持上传、预览、保存和多图浏览。</p>
       </div>
 
-      <h2>Memos 与同步</h2>
+      <h2>从 Memos 导入</h2>
+      <div class="faq-item">
+        <h3>InkPaper 还会同步到 Memos 吗？</h3>
+        <p>不会。InkPaper 现在只在本机保存笔记，不在后台连接任何笔记服务器。和 Memos 的接触点只有一个：你亲手点开的「从 Memos 导入」，而且它只读不写。</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>从 Memos 导入会改动服务器上的数据吗？</h3>
+        <p>不会。整个导入过程只用只读请求：读取清单、读取笔记、下载附件。它不会新建、修改或删除服务器上的任何笔记和附件。</p>
+      </div>
+
       <div class="faq-item">
         <h3>自部署 Memos 只用 IP + 端口可以吗？</h3>
-        <p>可以。服务器地址可以是 <code>http://192.168.x.x:5230</code> 这类内网地址，也可以是域名。关键是手机或电脑必须能访问这个地址；如果在外网使用内网 IP，通常无法连接。</p>
+        <p>可以。服务器地址可以是 <code>http://192.168.x.x:5230</code> 这类内网地址，也可以是域名。关键是手机必须能访问这个地址；如果在外网使用内网 IP，通常无法连接。</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>导入失败或只读到一部分怎么办？</h3>
+        <p>InkPaper 会先把整个清单读完再写库。如果清单超出本次读取上限，或者中途请求失败，这一次就不会写入任何笔记，界面上会提示原因。你可以调大读取上限或检查网络后重试。已经导入过的笔记会跳过，不会重复，也不会覆盖你在本地的修改。</p>
       </div>
 
       <div class="faq-item">
         <h3>支持哪些 Memos 版本？</h3>
-        <p>当前兼容重点覆盖 Memos 0.21.0 之后的常见版本。不同版本在登录、当前用户、资源、附件和引用接口上有差异，InkPaper 会自动做回退处理。遇到问题请提供 Memos 版本号。</p>
+        <p>导入会读取服务器版本并选择对应的账号接口，覆盖 Memos 0.21.0 之后的常见版本。如果某个版本无法识别或返回异常，界面会给出具体错误信息，请带上版本号和提示提交 Issue。</p>
       </div>
 
       <div class="faq-item">
-        <h3>官方服务器和自部署 Memos 有什么区别？</h3>
-        <p>官方服务器适合希望快速开始同步的用户；自部署 Memos 适合已经有自己服务器、NAS 或私有化部署需求的用户。无论选择哪种方式，都建议定期备份重要数据。</p>
-      </div>
-
-      <div class="faq-item">
-        <h3>为什么登录成功后仍可能同步失败？</h3>
-        <p>常见原因包括服务器地址无法被当前网络访问、Memos 版本接口差异、反向代理路径配置、Token 或 Cookie 鉴权差异、附件资源接口不可用。请先确认浏览器能访问同一地址，再提交具体版本和错误提示。</p>
+        <h3>导入后还需要保留 Memos 服务器吗？</h3>
+        <p>不需要。导入完成后笔记就在本机，InkPaper 不会再访问那个服务器。之后是否停用 Memos 由你自己决定。</p>
       </div>
 
       <h2>备份、恢复与迁移</h2>
       <div class="faq-item">
         <h3>WebDAV 会备份图片吗？</h3>
-        <p>可以。WebDAV 配置里有图片附件备份选项。图片较多时，首次备份会更慢，也会占用更多空间。</p>
+        <p>可以，但需要三个条件同时满足：在 WebDAV 配置里启用附件备份选项、本机存在该附件的可用副本、打包时成功写进备份。三项都满足，恢复后才能离线看到图片；缺任何一项，恢复后只会留下失效路径。</p>
       </div>
 
       <div class="faq-item">
         <h3>WebDAV 是实时同步吗？</h3>
-        <p>不是。WebDAV 在 InkPaper 中主要用于备份和恢复，不等同于多人协作或实时双向同步。恢复前建议先导出当前数据，避免误覆盖。</p>
+        <p>不是。WebDAV 在 InkPaper 中用于备份和恢复，不是实时双向同步，也不做冲突合并。可以在设置里按间隔自动备份；恢复前建议先导出当前数据，避免误覆盖。</p>
       </div>
 
       <div class="faq-item">
         <h3>可以从其他笔记工具迁移吗？</h3>
-        <p>当前提供 Flomo、微信读书和本地备份等导入路径。不同工具导出的格式不完全一致，导入前建议保留原始备份文件。</p>
+        <p>当前提供 Flomo、微信读书、从 Memos 导入和本地备份等导入路径。不同工具导出的格式不完全一致，导入前建议保留原始备份文件。</p>
       </div>
 
       <h2>分享、图片与小组件</h2>
@@ -115,7 +125,7 @@
 
       <div class="faq-item">
         <h3>图片会怎么保存和展示？</h3>
-        <p>图片可以作为笔记附件上传和预览，也可以在图片查看器中放大、浏览多图和保存。自部署 Memos、离线发布和 WebDAV 备份场景下，图片能否远端显示取决于服务器资源接口和备份配置。</p>
+        <p>图片可以作为笔记附件上传和预览，也可以在图片查看器中放大、浏览多图和保存。附件默认保存在本机；启用 WebDAV 附件备份并成功打包后，恢复时才能一并带回。正文里的普通外链图片不随备份落地，仍需联网查看。</p>
       </div>
 
       <h2>整理与 AI</h2>
@@ -126,7 +136,7 @@
 
       <div class="faq-item">
         <h3>AI 功能必须配置吗？</h3>
-        <p>不必须。记录、同步、备份、标签、搜索和相关笔记可以在不配置 AI 的情况下使用。AI 功能需要用户自己填写 API 地址、模型名和 Key。</p>
+        <p>不必须。记录、备份、标签、搜索和相关笔记可以在不配置 AI 的情况下使用。AI 功能需要用户自己填写 API 地址、模型名和 Key。</p>
       </div>
 
       <div class="faq-item">
@@ -137,12 +147,12 @@
       <h2>隐私与账号</h2>
       <div class="faq-item">
         <h3>如何删除账号和数据？</h3>
-        <p>本机数据可在应用内删除。官方服务器账号可通过 <a href="/account-deletion.html">账号与数据删除页面</a> 提交申请。自部署 Memos、WebDAV 或第三方 AI 服务中的数据，需要到对应服务里删除。</p>
+        <p>本机数据在应用内直接删除即可，卸载应用也会清空本机数据。早期注册过 InkPaper 官方服务器账号的用户，该账号体系已经下线、不再同步笔记，可以通过 <a href="/account-deletion.html">账号与数据删除页面</a> 提交删除申请。Memos 服务、WebDAV 或第三方 AI 服务中的数据，需要到对应服务里删除。</p>
       </div>
 
       <div class="faq-item">
         <h3>InkPaper 会读取我的私人笔记做广告分析吗？</h3>
-        <p>不会。隐私政策中明确说明不会出售个人信息，也不会读取或分析私人笔记用于广告画像。只有当你主动登录、同步、备份、启用 AI 或提交反馈时，相关数据才会发送到对应服务。</p>
+        <p>不会。隐私政策中明确说明不会出售个人信息，也不会读取或分析私人笔记用于广告画像。只有当你主动发起「从 Memos 导入」、备份到 WebDAV、启用 AI 或提交反馈时，相关数据才会发送到对应服务。</p>
       </div>
     </article>
   </main>
@@ -156,7 +166,7 @@
             <strong>InkPaper</strong>
           </div>
           <span>静待沉淀，蓄势而鸣</span>
-          <p>本地优先的 Android 笔记应用，支持自部署 Memos、WebDAV 备份、系统分享、小组件和可选 AI。</p>
+          <p>本地优先的 Android 笔记应用。笔记保存在本机，可从 Memos 一次性只读导入，支持 WebDAV 备份、系统分享、小组件和可选 AI。</p>
         </div>
         <div class="footer-nav" aria-label="站点导航">
           <div class="footer-column">
@@ -167,9 +177,9 @@
             <a href="/pages/changelog.html">更新日志</a>
           </div>
           <div class="footer-column">
-            <h2>数据与同步</h2>
-            <a href="/pages/guide.html#mode">使用模式</a>
-            <a href="/pages/guide.html#memos">Memos 同步</a>
+            <h2>数据与备份</h2>
+            <a href="/pages/guide.html#local">本地笔记</a>
+            <a href="/pages/guide.html#memos">从 Memos 导入</a>
             <a href="/pages/guide.html#webdav">WebDAV 备份</a>
             <a href="/pages/guide.html#import">导入与迁移</a>
           </div>

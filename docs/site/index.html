@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InkPaper - 本地优先的 Android 笔记应用</title>
-  <meta name="description" content="InkPaper，本地优先的 Android 笔记应用。支持本地记录、官方服务器、自部署 Memos、WebDAV 备份、系统分享、小组件、导入迁移和可选 AI。">
+  <meta name="description" content="InkPaper，本地优先的 Android 笔记应用。笔记保存在本机，可从 Memos 一次性只读导入，支持 WebDAV 备份、系统分享、小组件、导入迁移和可选 AI。">
   <meta property="og:title" content="InkPaper">
-  <meta property="og:description" content="静待沉淀，蓄势而鸣。本地优先，连接 Memos，保留自己的记录方式。">
+  <meta property="og:description" content="静待沉淀，蓄势而鸣。本地优先，笔记留在本机，需要时从 Memos 一次性导入。">
   <meta property="og:image" content="https://inkpaper.cn/assets/images/og.png">
   <link rel="icon" href="/assets/icons/logo.png">
   <link rel="stylesheet" href="/assets/css/site-20260622-product.css">
@@ -35,14 +35,14 @@
         <div>
           <p class="eyebrow">InkPaper</p>
           <h1><span>静待沉淀，</span><span>蓄势而鸣</span></h1>
-          <p class="lead">面向长期记录的 Android 笔记应用。你可以只在本机保存，也可以连接官方服务器或自部署 Memos，把记录、图片、标签、备份和回顾留在自己可掌控的工作流里。</p>
+          <p class="lead">面向长期记录的 Android 笔记应用。笔记默认保存在本机，日常记录不需要联网；如果以前用过 Memos，可以手动发起一次只读导入，把旧笔记取回来，之后继续在本机记录、备份和回顾。</p>
           <div class="hero-actions">
             <a class="button primary" href="/pages/download/">下载 InkPaper</a>
             <a class="button" href="/pages/guide.html">查看使用指南</a>
           </div>
           <div class="hero-pills" aria-label="核心能力">
             <span>本地优先</span>
-            <span>自部署 Memos</span>
+            <span>从 Memos 导入</span>
             <span>WebDAV 备份</span>
             <span>系统分享</span>
           </div>
@@ -62,20 +62,20 @@
       <div class="container">
         <div class="section-head">
           <h2>把记录留在自己手里</h2>
-          <p class="lead">InkPaper 的核心不是把笔记变复杂，而是让记录可以稳定留下来，并且能按你的方式同步、备份和迁移。</p>
+          <p class="lead">InkPaper 的核心不是把笔记变复杂，而是让记录稳定留在本机，并且能按你的方式备份和迁移。</p>
         </div>
         <div class="grid three">
           <article class="card">
             <h3>本地优先</h3>
-            <p>没有网络也能写。笔记、图片和设置优先保存在设备上，适合灵感、摘录、待办和日常备忘。</p>
+            <p>没有网络也能写。笔记、图片和设置保存在设备上，不连接任何笔记服务器，也不会在后台自动同步。</p>
           </article>
           <article class="card">
-            <h3>连接自部署 Memos</h3>
-            <p>支持官方服务器，也支持自部署 Memos。兼容 Memos 0.21.0 之后的常见登录、同步、资源和引用接口差异。</p>
+            <h3>从 Memos 导入</h3>
+            <p>以前用过 Memos 的话，可以填写服务器地址和访问令牌，发起一次性的只读导入。导入过程中只读取、不写入，笔记取回后就在本机继续用。</p>
           </article>
           <article class="card">
             <h3>备份自己掌握</h3>
-            <p>WebDAV 可备份笔记和图片附件，适合把资料放到自己的云盘或 NAS。导入导出也保留迁移路径。</p>
+            <p>WebDAV 可按配置自动备份笔记；启用附件备份并成功打包后，本地副本也会一起进备份，恢复后可以离线查看。导入导出也保留迁移路径。</p>
           </article>
         </div>
       </div>
@@ -90,8 +90,8 @@
         <div class="note-list">
           <div class="note"><strong>系统分享</strong><p>从浏览器、阅读器、相册、文件等入口接收文本、链接、图片和附件，减少复制粘贴。</p></div>
           <div class="note"><strong>小组件</strong><p>快速记录和随机回顾分成两个组件。随机回顾展示真实笔记快照，适合把旧记录重新带回视野。</p></div>
-          <div class="note"><strong>离线发布</strong><p>网络不稳定时先保存，恢复连接后再同步，适合自部署服务不在同一网络的场景。</p></div>
-          <div class="note"><strong>图片与附件</strong><p>支持图片上传、预览、保存和多图浏览，图片附件也可以随 WebDAV 备份。</p></div>
+          <div class="note"><strong>离线记录</strong><p>记笔记本来就不需要网络。灵感、摘录、待办和日常备忘保存在本机，写下来就生效，不存在等待上传的状态。</p></div>
+          <div class="note"><strong>图片与附件</strong><p>支持图片上传、预览、保存和多图浏览。本地附件在启用备份选项后会随 WebDAV 备份；正文里的普通外链仍需联网查看。</p></div>
         </div>
       </div>
     </section>
@@ -126,7 +126,7 @@
           <p class="lead">你可以从已有工具迁移，也可以只使用本地记录。AI 是可选能力，模型和接口由用户自行配置。</p>
         </div>
         <div class="note-list">
-          <div class="note"><strong>导入迁移</strong><p>支持 Flomo、微信读书和本地备份等导入路径，降低从旧工具迁移的成本。</p></div>
+          <div class="note"><strong>导入迁移</strong><p>支持 Flomo、微信读书、从 Memos 导入和本地备份等路径，降低从旧工具迁移的成本。</p></div>
           <div class="note"><strong>可选 AI</strong><p>摘要、续写、标签推荐、点评和洞察使用用户自填 API 地址、模型名和 Key，不把模型选择写死。</p></div>
           <div class="note"><strong>单平台聚焦</strong><p>只做 Android，发布流程产出 APK 与 AAB，所有迭代都发生在真机上，不做跨端妥协。</p></div>
         </div>
@@ -142,7 +142,7 @@
         <div class="tag-row">
           <span class="tag">Android APK / AAB</span>
           <span class="tag">WebDAV</span>
-          <span class="tag">Memos 0.21+</span>
+          <span class="tag">Memos 只读导入</span>
         </div>
       </div>
     </section>
@@ -157,7 +157,7 @@
             <strong>InkPaper</strong>
           </div>
           <span>静待沉淀，蓄势而鸣</span>
-          <p>本地优先的 Android 笔记应用，支持自部署 Memos、WebDAV 备份、系统分享、小组件和可选 AI。</p>
+          <p>本地优先的 Android 笔记应用。笔记保存在本机，可从 Memos 一次性只读导入，支持 WebDAV 备份、系统分享、小组件和可选 AI。</p>
         </div>
         <div class="footer-nav" aria-label="站点导航">
           <div class="footer-column">
@@ -168,9 +168,9 @@
             <a href="/pages/changelog.html">更新日志</a>
           </div>
           <div class="footer-column">
-            <h2>数据与同步</h2>
-            <a href="/pages/guide.html#mode">使用模式</a>
-            <a href="/pages/guide.html#memos">Memos 同步</a>
+            <h2>数据与备份</h2>
+            <a href="/pages/guide.html#local">本地笔记</a>
+            <a href="/pages/guide.html#memos">从 Memos 导入</a>
             <a href="/pages/guide.html#webdav">WebDAV 备份</a>
             <a href="/pages/guide.html#import">导入与迁移</a>
           </div>

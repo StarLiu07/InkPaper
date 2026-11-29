@@ -242,7 +242,7 @@ Now that you're set up, explore these features:
 ### Data Safety
 - Export notes regularly (Settings → Import/Export)
 - Keep backups of important notes
-- Optionally configure WebDAV and back up to your own storage
+- Optionally configure WebDAV backup, and enable attachment backup if you want images to travel with the archive (only attachments with a usable local copy that are successfully packed can be restored offline)
 
 ---
 
@@ -272,8 +272,8 @@ Now that you're set up, explore these features:
 - Restart app
 
 ### Get Help
-- 📖 Read [FAQ](faq.md)
-- 🔧 Check [Troubleshooting](troubleshooting.md)
+- 📖 Read [FAQ](https://inkpaper.cn/pages/faq.html)
+- 🔧 Check [Troubleshooting](#-having-issues)
 - 📧 Email: rsbgbn@126.com
 - 💬 GitHub: [Discussions](https://github.com/liudengxing/InkPaper/discussions)
 
@@ -283,9 +283,9 @@ Now that you're set up, explore these features:
 
 Ready to dive deeper? Check out:
 
-- [Markdown Guide](features/markdown.md) - Master Markdown syntax
-- [Todo Lists](features/todo-lists.md) - Advanced task management
-- [AI Assistant](features/ai-assistant.md) - Smart writing help
+- [Markdown Guide](#-creating-your-first-note) - Master Markdown syntax
+- [Todo Lists](#-essential-features) - Advanced task management
+- [AI Assistant](../../README.md) - Smart writing help
 
 ---
 
@@ -295,7 +295,7 @@ Ready to dive deeper? Check out:
 
 Start writing amazing notes with InkPaper.
 
-[View All Features](README.md) | [FAQ](faq.md) | [Get Support](support.md)
+[View All Features](README.md) | [FAQ](https://inkpaper.cn/pages/faq.html) | [Get Support](https://github.com/liudengxing/InkPaper/issues)
 
 </div>
 

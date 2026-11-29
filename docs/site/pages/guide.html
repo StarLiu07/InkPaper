@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InkPaper 使用指南</title>
-  <meta name="description" content="InkPaper 使用指南：本地模式、官方服务器、自部署 Memos、WebDAV、分享入口、小组件和 AI 设置。">
+  <meta name="description" content="InkPaper 使用指南：本地笔记、从 Memos 只读导入、WebDAV 备份、分享入口、小组件和 AI 设置。">
   <link rel="icon" href="/assets/icons/logo.png">
   <link rel="stylesheet" href="/assets/css/site-20260622-product.css">
 </head>
@@ -28,47 +28,46 @@
       <div class="container">
         <p class="eyebrow">Guide</p>
         <h1>使用指南</h1>
-        <p class="lead">先选使用模式，再配置同步和备份。InkPaper 可以只做本地笔记，也可以作为 Memos 客户端使用。</p>
+        <p class="lead">InkPaper 的日常使用只有两件事：在本机记笔记，按需配置备份。以前用过 Memos 的话，可以额外发起一次只读导入，把旧笔记取回本地。</p>
       </div>
     </section>
 
     <article class="article">
-      <h2 id="mode">1. 选择使用模式</h2>
-      <div class="panel">
-        <strong>本地模式</strong>
-        <p>适合先记录、后整理。无需登录，笔记保存在设备本地。建议定期导出或开启 WebDAV 备份。</p>
-      </div>
-      <div class="panel">
-        <strong>官方服务器</strong>
-        <p>适合想快速同步的用户。登录官方服务器后，笔记和附件会同步到官方服务。</p>
-      </div>
-      <div class="panel">
-        <strong>自部署 Memos</strong>
-        <p>适合已有 Memos 服务的用户。服务器地址可以是域名，也可以是内网 IP + 端口；如果使用 HTTP，请确认设备能访问该地址。</p>
-      </div>
+      <h2 id="local">1. 在本机记笔记</h2>
+      <p>安装后不需要登录任何账号。笔记、图片、标签和设置都保存在本机，写下来即生效，不依赖网络，也不会在后台自动上传到任何笔记服务器。</p>
+      <ul>
+        <li>建议定期导出备份，或开启 WebDAV 备份。</li>
+        <li>卸载应用会删除本机数据，卸载前请先备份。</li>
+        <li>换设备时可用本地备份或 WebDAV 备份迁移。</li>
+      </ul>
 
-      <h2 id="memos">2. 登录 Memos 或官方服务器</h2>
+      <h2 id="memos">2. 从 Memos 导入旧笔记</h2>
+      <p>如果你以前把笔记放在 Memos 官方服务器或自部署 Memos 上，可以手动发起一次导入，把笔记取回本机。导入是一次性的只读操作：只读取清单、笔记和附件，不写入、不修改、不删除服务器上的任何内容。</p>
       <ol>
-        <li>进入设置中的服务器或账号入口。</li>
-        <li>填写服务器地址、账号和密码。</li>
-        <li>如果是自部署服务，确认浏览器也能打开同一地址。</li>
-        <li>登录后下拉刷新或点击同步，确认笔记能正常读取。</li>
+        <li>在 Memos 里生成一个访问令牌。</li>
+        <li>打开 InkPaper 的「备份与导入」，进入「从 Memos 导入」，填写服务器地址和访问令牌。</li>
+        <li>选择读取上限，确认后开始导入。</li>
+        <li>导入结束后查看结果：成功多少条、跳过多少条、哪些附件没下载成功。</li>
       </ol>
-      <p>InkPaper 会自动尝试兼容 Memos 0.21.0 之后的常见 API 差异。如果某个自部署版本仍无法登录，请在 GitHub Issue 中提供版本号、服务器地址格式和错误提示。</p>
+      <p>导入时会先读完整个清单再写库。清单没读全就整次不写库，可以调大读取上限后重试。已经在本机库里的笔记会跳过，不会覆盖你在本地的编辑。服务器地址可以是域名，也可以是内网 IP + 端口；如果使用 HTTP，请确认设备能访问该地址。</p>
+      <p>导入完成后，笔记就是本机的了。InkPaper 不会在后台继续访问那个服务器，之后的记录、备份和恢复都走本机 + WebDAV。</p>
 
       <h2 id="webdav">3. 配置 WebDAV 备份</h2>
-      <p>WebDAV 用于把本地数据备份到你自己的云盘或 NAS。当前支持笔记数据和图片附件备份，可在设置中选择是否备份图片。</p>
+      <p>WebDAV 用于把本地数据备份到你自己的云盘或 NAS。备份里包含笔记；附件需要先在设置里启用备份选项，并且本机存在可用副本、成功打包进备份，恢复后才能离线使用。</p>
       <ul>
         <li>先测试连接，再执行备份。</li>
         <li>坚果云等服务通常需要应用专用密码。</li>
+        <li>可以选择是否按设定的间隔自动备份。</li>
         <li>恢复前建议先导出当前数据，避免误覆盖。</li>
+        <li>正文里的普通外链不会随备份落地，恢复后仍需联网查看。</li>
       </ul>
 
       <h2 id="import">4. 导入与迁移</h2>
-      <p>InkPaper 提供 Flomo、微信读书和本地备份等导入路径。导入前建议保留原始导出文件，导入后再检查标签、图片和换行排版是否符合预期。</p>
+      <p>InkPaper 提供 Flomo、微信读书、从 Memos 导入和本地备份等导入路径。导入前建议保留原始导出文件，导入后再检查标签、图片和换行排版是否符合预期。</p>
       <ul>
         <li>Flomo 导入适合迁移历史闪念笔记。</li>
         <li>微信读书导入适合整理书摘和阅读想法。</li>
+        <li>从 Memos 导入适合把旧 Memos 里的笔记一次性取回本机。</li>
         <li>本地备份适合设备迁移或恢复前留存快照。</li>
       </ul>
 
@@ -76,7 +75,7 @@
       <p>支持从浏览器、阅读器、相册、文件管理器等入口分享文本、网页、图片和文件到 InkPaper，具体入口以系统分享面板为准。</p>
 
       <h2>6. 使用桌面小组件</h2>
-      <p>小组件分为记录和随机回顾两类。随机回顾显示的是应用生成的笔记快照；如果刚安装或刚恢复数据，先打开 InkPaper 同步一次小组件。</p>
+      <p>小组件分为记录和随机回顾两类。随机回顾显示的是应用生成的笔记快照；如果刚安装或刚恢复数据，先打开 InkPaper 刷新一次小组件数据。</p>
 
       <h2>7. 配置 AI</h2>
       <p>AI 功能不是必需项。需要时在设置中填写 API 地址、模型名和 API Key。模型名使用输入框，是为了适配快速变化的模型列表。</p>
@@ -98,7 +97,7 @@
             <strong>InkPaper</strong>
           </div>
           <span>静待沉淀，蓄势而鸣</span>
-          <p>本地优先的 Android 笔记应用，支持自部署 Memos、WebDAV 备份、系统分享、小组件和可选 AI。</p>
+          <p>本地优先的 Android 笔记应用。笔记保存在本机，可从 Memos 一次性只读导入，支持 WebDAV 备份、系统分享、小组件和可选 AI。</p>
         </div>
         <div class="footer-nav" aria-label="站点导航">
           <div class="footer-column">
@@ -109,9 +108,9 @@
             <a href="/pages/changelog.html">更新日志</a>
           </div>
           <div class="footer-column">
-            <h2>数据与同步</h2>
-            <a href="/pages/guide.html#mode">使用模式</a>
-            <a href="/pages/guide.html#memos">Memos 同步</a>
+            <h2>数据与备份</h2>
+            <a href="/pages/guide.html#local">本地笔记</a>
+            <a href="/pages/guide.html#memos">从 Memos 导入</a>
             <a href="/pages/guide.html#webdav">WebDAV 备份</a>
             <a href="/pages/guide.html#import">导入与迁移</a>
           </div>
