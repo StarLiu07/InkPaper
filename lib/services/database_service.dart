@@ -1198,6 +1198,43 @@ class DatabaseService {
     return maps.map(Note.fromMap).toList();
   }
 
+  // 搜索笔记：只取数据库中的一段行，供首页分批呈现。
+  //
+  // 匹配语义与 [searchNotes] 完全一致（正文或标签子串、>LIKE<、% 与 _ 不转义），
+  // 差别只是把「一次取全部」换成「按游标取一段」。排序在 createdAt 之外补
+  // id DESC，游标也按同一个 `(createdAt, id)` 组合推进：并列时间有确定的次序，
+  // 中途有笔记被删导致行整体前移时也不会跳过下一条（OFFSET 会）。
+  Future<List<Map<String, dynamic>>> searchNoteRowsAfter(
+    String query, {
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async {
+    final normalizedQuery = query.trim();
+    if (normalizedQuery.isEmpty || limit <= 0) {
+      return const [];
+    }
+
+    final db = await database;
+    final pattern = '%$normalizedQuery%';
+    final hasCursor = afterCreatedAt != null && afterId != null;
+    final where = hasCursor
+        ? '(content LIKE ? OR tags LIKE ?) AND '
+            '(createdAt < ? OR (createdAt = ? AND id < ?))'
+        : '(content LIKE ? OR tags LIKE ?)';
+    final whereArgs = hasCursor
+        ? <Object?>[pattern, pattern, afterCreatedAt, afterCreatedAt, afterId]
+        : <Object?>[pattern, pattern];
+
+    return db.query(
+      viewActiveNotes,
+      where: where,
+      whereArgs: whereArgs,
+      orderBy: 'createdAt DESC, id DESC',
+      limit: limit,
+    );
+  }
+
   // 获取数据库大小（估算值，单位：字节）
   Future<int> getDatabaseSize() async {
     final db = await database;
