@@ -440,8 +440,11 @@ void main() {
       expect(await sharedFile.readAsBytes(), _tinyPng);
 
       // 乙：这一批引用 X 和 Y，Y 下载失败，整条被跳过。
+      //
+      // X 这次下回来的是另一份字节（服务端上的图换过了）：文件名是确定性的，
+      // 复用它就得连字节一起保住，否则甲那边引用着的图就被悄悄改掉了。
       final second = _Downloader(
-        bytes: <String, List<int>>{sharedPath: _tinyPng},
+        bytes: <String, List<int>>{sharedPath: _otherPng},
       )..failures[badPath] = Exception('断网');
       final secondResult = await importer(second).importNotes(
         source: _source(),
@@ -458,15 +461,19 @@ void main() {
       );
 
       final stats = (secondResult as MemosImportCompleted).stats;
-      expect(stats.inserted, 0);
+      expect(stats.inserted, 0, reason: '乙整条跳过');
       expect(stats.failedAttachmentNotes, 1);
       expect(stats.savedAttachments, 0);
 
-      // 甲仍在库里，它引用的 X 必须还能离线打开。
+      // 甲仍在库里，它引用的 X 必须还能离线打开，字节还是最初那份。
       final kept = (await DatabaseService().getNotes()).single;
       expect(kept.content, contains('file://'));
       expect(await sharedFile.exists(), isTrue, reason: '甲还在引用它');
-      expect(await sharedFile.readAsBytes(), _tinyPng);
+      expect(
+        await sharedFile.readAsBytes(),
+        _tinyPng,
+        reason: '复用同名文件不等于可以覆盖它：换了字节就把甲正在用的图改坏了',
+      );
       expect(savedFiles(), hasLength(1));
     });
 
@@ -539,13 +546,16 @@ void main() {
       );
       expect(await keptFile.readAsBytes(), _tinyPng);
 
+      // 新笔记同时引用一份旧附件（复用，不该回滚）和一份新附件（本次新建，
+      // 写库失败时要回滚）。
       final freshDownloader = _Downloader(
-        bytes: <String, List<int>>{freshPath: _otherPng},
+        bytes: <String, List<int>>{keptPath: _tinyPng, freshPath: _otherPng},
       );
       final freshNote = _remote(
         'memo_fresh',
-        content: '新图 ![]($freshPath)',
+        content: '旧图 ![]($keptPath) 新图 ![]($freshPath)',
         attachments: <MemosRemoteAttachment>[
+          _attachment(keptPath, filename: 'keep.png'),
           _attachment(freshPath, filename: 'fresh.png'),
         ],
       );
@@ -570,16 +580,26 @@ void main() {
       );
       expect(await keptFile.readAsBytes(), _tinyPng);
 
-      // 解除失败后重试：只补新笔记，旧文件原样。
+      // 解除失败后重试：两条附件都到位，旧文件字节仍是原样。
       final retried = await importer(freshDownloader).importNotes(
         source: _source(),
         result: _complete(<MemosRemoteNote>[freshNote]),
       );
       final stats = (retried as MemosImportCompleted).stats;
       expect(stats.inserted, 1);
-      expect(stats.savedAttachments, 1);
+      expect(stats.savedAttachments, 2);
       expect(savedFiles(), hasLength(2));
       expect(await keptFile.readAsBytes(), _tinyPng);
+
+      final freshStored = (await DatabaseService().getNotes()).firstWhere(
+        (note) => note.id != keptStored.id,
+      );
+      for (final entry in freshStored.resourceList) {
+        final path = (entry['localPath'] as String).substring(
+          'file://'.length,
+        );
+        expect(await File(path).exists(), isTrue, reason: '两张图都要能离线打开');
+      }
     });
   });
 

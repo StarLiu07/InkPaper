@@ -481,7 +481,11 @@ class MemosReadSession {
     }
     final maxNotes = pageSize * maxPages;
     if (_serverVersion >= 22) {
-      return _listPaged(pageSize: pageSize, maxPages: maxPages);
+      return _listPaged(
+        pageSize: pageSize,
+        maxPages: maxPages,
+        maxNotes: maxNotes,
+      );
     }
     return _listLegacy(maxNotes: maxNotes);
   }
@@ -551,9 +555,14 @@ class MemosReadSession {
   }
 
   /// v0.22+：`pageToken` 续拉，直到服务端不再给令牌。
+  ///
+  /// [maxPages] 管页数、[maxNotes]（`pageSize * maxPages`）管条数。两个都要管：
+  /// 服务端可能不理会 `pageSize`，一页就把整份清单吐回来，这时页数没超而条数
+  /// 早超了。判超限时不返回任何笔记，交由上层整次不写库。
   Future<MemosNotesResult> _listPaged({
     required int pageSize,
     required int maxPages,
+    required int maxNotes,
   }) async {
     final endpoint = Uri.parse('$baseUrl/api/v1/memos');
     final notes = <MemosRemoteNote>[];
@@ -653,6 +662,16 @@ class MemosReadSession {
       final nextToken = page['nextPageToken']?.toString() ?? '';
       if (nextToken.isEmpty) {
         // 唯一的完整出口：服务端明确表示没有下一页。
+        //
+        // 终止页不等于「读全了」：服务端可能一页就塞回超出上限的条目，也会
+        // 无视 pageSize。累计条数超了按超限上报，交由上层整次不写库。
+        if (notes.length > maxNotes) {
+          return MemosNotesPartial(
+            notes: const <MemosRemoteNote>[],
+            reason: MemosNotesPartialReason.pageLimitReached,
+            detail: '服务器上共 ${notes.length} 条，超出本次上限 $maxNotes 条',
+          );
+        }
         return _finishList(notes, invalidEntries);
       }
 

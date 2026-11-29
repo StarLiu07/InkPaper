@@ -67,7 +67,8 @@ class MemosAttachmentPersistResult {
 ///   用 [discard] 清掉，下次重试重新下载。
 /// * **回滚只清自己新建的文件**。文件名是确定性的，同一远端资源在多次导入里
 ///   落到同一个文件上；早先批次已提交的笔记可能正引用着它，因此「写之前就
-///   存在」的文件一律只算复用、不算新建，回滚时不碰。
+///   存在」的文件一律只算复用、不算新建：既不重写（服务端换了字节也不能把
+///   早先笔记正在用的那份改坏），回滚时也不删。
 class MemosAttachmentPersister {
   MemosAttachmentPersister({
     required this.source,
@@ -136,12 +137,14 @@ class MemosAttachmentPersister {
 
       final target = File('${directory.path}/${fileNameFor(attachment.path)}');
       try {
-        // 覆盖判断要在写之前做：确定性命名意味着同一个远端资源每次都是同一个
-        // 文件名，早先批次留下的文件会被这次覆盖写。那个文件的所有权属于
-        // 早先的笔记，回滚时不能删。
+        // 确定性命名意味着同一个远端资源每次都是同一个文件名。早先批次已经
+        // 落地的文件属于早先的笔记：这里既不覆盖（换了字节就把它改坏了），
+        // 也不在回滚时删除（那是别人的文件）。
         final existedBefore = await target.exists();
         final data = await download(attachment.path);
-        await _writeVerified(target, data.bytes);
+        if (!existedBefore) {
+          await _writeVerified(target, data.bytes);
+        }
         final localPath = 'file://${target.path}';
         savedFiles.add(target.path);
         if (!existedBefore) {

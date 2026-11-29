@@ -617,6 +617,38 @@ void main() {
     expect(retried.stats.inserted, 101);
   });
 
+  test('MIR-19 现代分页「终止页超量」：一页塞回 101 条且没有续页 → 整次不写，也不下载附件', () async {
+    // 服务端不理会 pageSize：终止页一次把 101 条吐回来，且不下发续页令牌。
+    // 页数是够的，但条数超过 recent 的 100 条上限，不能当读全了写库。
+    final server = _FakeServer(
+      pages: <List<Map<String, dynamic>>>[
+        <Map<String, dynamic>>[
+          for (var i = 0; i < 101; i++)
+            _memoJsonWithAttachment(
+              'n$i',
+              '第 $i 条 ![](/file/attachments/n$i/n$i.png)',
+            ),
+        ],
+      ],
+    );
+
+    final summary = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+
+    expect(summary.outcome, MemosImportOutcome.incompleteList);
+    expect(summary.needsRetry, isTrue);
+    expect(summary.errorDetail, contains('101'));
+    expect(await DatabaseService().getNotes(), isEmpty);
+    expect(
+      server.attachmentCalls,
+      0,
+      reason: '清单没读全就停下，不该先下载附件',
+    );
+  });
+
   test('MIR-12 导入器可注入：不碰真实服务器也能给出完整结局', () async {
     final source = MemosImportSource(baseUrl: _baseUrl, accountId: 'u1');
     expect(source.fingerprint, isNotEmpty);

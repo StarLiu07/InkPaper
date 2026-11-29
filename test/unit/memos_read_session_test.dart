@@ -895,6 +895,45 @@ void main() {
       );
     });
 
+    test('MS-44 现代分页：终止页没有续页但条数超限 → 超限，一条都不给', () async {
+      final server = _Server((request) async {
+        switch (request.url.path) {
+          case '/api/v1/workspace/profile':
+            return _jsonResponse(_profile('v0.28.0'));
+          case '/api/v1/auth/me':
+            return _jsonResponse(<String, dynamic>{
+              'user': <String, dynamic>{'id': 'u1'},
+            });
+          case '/api/v1/memos':
+            // 服务端不理会 pageSize：一页就把两条塞回来，而且不再下发续页。
+            return _jsonResponse(<String, dynamic>{
+              'memos': <Map<String, dynamic>>[
+                _modernMemo('a'),
+                _modernMemo('b'),
+              ],
+              'nextPageToken': '',
+            });
+        }
+        return _notFound();
+      });
+
+      final session = await MemosReadSession.connect(
+        serverUrl: _base,
+        accessToken: _token,
+        client: server.client,
+      );
+      addTearDown(session.close);
+
+      // 上限 1 条：终止页确实到了，但拿回来 2 条，不能当读全了。
+      final result = await session.listNotes(pageSize: 1, maxPages: 1);
+      expect(result, isA<MemosNotesPartial>());
+      final partial = result as MemosNotesPartial;
+      expect(partial.reason, MemosNotesPartialReason.pageLimitReached);
+      expect(partial.notes, isEmpty, reason: '截断的清单会让引用改写指向不存在的目标');
+      expect(partial.detail, contains('2 条'));
+      expect(partial.detail, contains('1 条'));
+    });
+
     test('MS-18 清单页不是 JSON 对象 → 失败态', () async {
       final server = _Server((request) async {
         switch (request.url.path) {
