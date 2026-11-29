@@ -14,11 +14,15 @@
 // 隔离都在它里面，这里只是按顺序触发，不能替它读载荷。
 // ============================================================
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/config/app_config.dart' as Config;
 import 'package:inkpaper/services/cold_start_probes.dart';
 import 'package:inkpaper/services/deep_link_entrypoints.dart';
+import 'package:inkpaper/services/reminder_save_entrypoints.dart';
+import 'package:inkpaper/services/reminder_save_payload.dart';
 import 'package:inkpaper/services/reminder_tap_entrypoints.dart';
 import 'package:inkpaper/services/reminder_tap_payload.dart';
 
@@ -33,11 +37,15 @@ class _ChannelSpy {
   Object? initialPayload;
   Object? sharedPayload;
   Object? initialDeepLinks;
+  Object? initialSaves;
 
   final List<String> calls = <String>[];
 
   /// 通知点击那次取载荷要卡多久才返回；模拟「原生侧就绪判断还没走完」。
   Duration initialPayloadLatency = Duration.zero;
+
+  /// 保存通道那次取载荷要卡多久才返回；模拟冷启动补记录时库里还没打开。
+  Duration initialSaveLatency = Duration.zero;
 
   void install() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -53,6 +61,11 @@ class _ChannelSpy {
           return sharedPayload;
         case DeepLinkEntrypoints.initialDeepLinkMethod:
           return initialDeepLinks;
+        case ReminderSaveEntrypoints.initialSaveMethod:
+          if (initialSaveLatency > Duration.zero) {
+            await Future<void>.delayed(initialSaveLatency);
+          }
+          return initialSaves;
       }
       return null;
     });
@@ -72,6 +85,7 @@ void main() {
   late List<String> consumed;
   late List<String> sharedContents;
   late List<String> deepLinks;
+  late List<ReminderSave> saves;
 
   setUp(() {
     spy = _ChannelSpy();
@@ -79,6 +93,7 @@ void main() {
     consumed = <String>[];
     sharedContents = <String>[];
     deepLinks = <String>[];
+    saves = <ReminderSave>[];
   });
 
   tearDown(() => spy.remove());
@@ -98,6 +113,13 @@ void main() {
       reminderTaps: ReminderTapEntrypoints(
         coordinator: coordinator,
         channel: spy.channel,
+      ),
+      reminderSaves: ReminderSaveEntrypoints(
+        channel: spy.channel,
+        onSave: (save) async {
+          saves.add(save);
+          return true;
+        },
       ),
       channel: spy.channel,
       onSharedContent: sharedContents.add,
@@ -217,6 +239,75 @@ void main() {
         'inkpaper://quick-note?tag=old',
         'inkpaper://note/later',
       ]);
+    });
+
+    test('保存探测也发出去了，且不耽误分享与深链', () async {
+      spy.install();
+      spy.initialPayloadLatency = const Duration(milliseconds: 300);
+      spy.sharedPayload = <String, Object?>{'type': 'text', 'content': '分享正文'};
+      spy.initialDeepLinks = <String>['inkpaper://note/abc'];
+      spy.initialSaves = <Object?>[
+        <String, Object?>{
+          'noteId': 7,
+          'noteIdString': 'uuid-7',
+          'saveToken': '7-1700000000000',
+          'triggerTime': 1700000000000,
+          'title': '提醒标题',
+          'body': '提醒正文',
+        },
+      ];
+
+      await buildProbes().run();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // 保存事件自己落地了。
+      expect(saves, hasLength(1));
+      expect(saves.single.noteIdString, 'uuid-7');
+      // 分享与深链没有被保存链路挡住。
+      expect(sharedContents, hasLength(1));
+      expect(deepLinks, <String>['inkpaper://note/abc']);
+    });
+
+    test('保存通道卡住时，分享与深链的探测已经发出', () async {
+      spy.install();
+      // 保存通道卡住 150ms：冷启动补记录要等数据库打开。
+      spy.initialSaveLatency = const Duration(milliseconds: 150);
+      spy.sharedPayload = <String, Object?>{
+        'type': 'text',
+        'content': '来自微信的分享',
+      };
+      spy.initialDeepLinks = <String>['inkpaper://note/abc'];
+      spy.initialSaves = <Object?>[
+        <String, Object?>{
+          'noteId': 7,
+          'noteIdString': 'uuid-7',
+          'saveToken': '7-1700000000000',
+          'triggerTime': 1700000000000,
+          'title': '提醒标题',
+          'body': '提醒正文',
+        },
+      ];
+
+      unawaited(buildProbes().run());
+
+      // 保存通道那次调用还没返回，分享与深链应当已经在路上。
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        spy.calls,
+        contains(ColdStartProbes.sharedPayloadMethod),
+        reason: '分享探测不能被保存链路的落库时间挡住',
+      );
+      expect(
+        spy.calls,
+        contains(DeepLinkEntrypoints.initialDeepLinkMethod),
+        reason: '深链探测不能被保存链路的落库时间挡住',
+      );
+
+      // run() 不等保存链路，保存那次取用要等它自己回来。
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(saves, hasLength(1));
+      expect(sharedContents, hasLength(1));
+      expect(deepLinks, <String>['inkpaper://note/abc']);
     });
   });
 }

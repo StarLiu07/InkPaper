@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:inkpaper/services/reminder_save_entrypoints.dart';
 import 'package:inkpaper/services/reminder_tap_entrypoints.dart';
 import 'package:inkpaper/services/reminder_tap_payload.dart';
 import 'package:inkpaper/utils/shared_payload_utils.dart';
@@ -22,6 +23,7 @@ import 'package:inkpaper/utils/shared_payload_utils.dart';
 class ColdStartProbes {
   ColdStartProbes({
     required this.reminderTaps,
+    required this.reminderSaves,
     required this.channel,
     required this.onSharedContent,
     required this.onColdStartDeepLink,
@@ -30,6 +32,10 @@ class ColdStartProbes {
 
   /// 通知点击的两个入口（冷启动待取 / 就绪后直推）共用的那一个。
   final ReminderTapEntrypoints reminderTaps;
+
+  /// 提醒记录保存的两个入口共用的那一个。与通知点击同理：这里只是把取用
+  /// 发出去，不等它落库，免得旧触发记录拖慢分享与深链。
+  final ReminderSaveEntrypoints reminderSaves;
 
   /// 原生闹钟 / 通知通道（`Config.AppConfig.channelNativeAlarm`），用于读
   /// 分享的冷启动载荷。
@@ -60,6 +66,13 @@ class ColdStartProbes {
     // 这里刻意不 await：它内部要等 1 秒才导航，等它会拖慢下面两项。
     unawaited(
       reminderTaps.handleColdStartPayload().catchError((Object _) => false),
+    );
+
+    // 提醒记录保存：同样是「发出去就不管」。闹钟可能是在应用被杀之后响的，
+    // 那次触发的记录要等 Flutter 起来才补得上；让它挡在分享 / 深链前面，
+    // 用户从分享进来就会多等一段完全没有必要的落库时间。
+    unawaited(
+      reminderSaves.handleColdStartPayload().catchError((Object _) => 0),
     );
 
     try {

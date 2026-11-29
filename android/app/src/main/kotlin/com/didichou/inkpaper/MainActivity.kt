@@ -71,6 +71,23 @@ class MainActivity: FlutterActivity() {
 
     /// 深链通道是否已经就绪，规则同上。
     private var deepLinkReady = false
+
+    /**
+     * 冷启动期间缓存的「提醒已触发、记一条提醒记录」载荷，由 Dart 的
+     * `getInitialReminderSave` 一次取走。
+     *
+     * 用队列而不是单个槽位：闹钟可能在应用被杀之后连续响几次，每条都是一次
+     * 独立触发，各要留一条记录。
+     */
+    private val pendingReminderSaves = mutableListOf<Map<String, Any>>()
+
+    /**
+     * 提醒记录保存通道是否已经就绪。
+     *
+     * 与点击、分享、深链各自独立：保存事件以前是不管就绪直接推，冷启动时
+     * 落进容量为 1 的引擎缓冲，很容易被紧随其后的通知点击顶掉。
+     */
+    private var saveReady = false
     private val shareExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val saveBackupRequest = 0x4950
@@ -162,6 +179,17 @@ class MainActivity: FlutterActivity() {
                         pendingDeepLinks.toList()
                     }
                     pendingDeepLinks.clear()
+                    result.success(drained)
+                }
+                "getInitialReminderSave" -> {
+                    // 冷启动的保存事件：先置位再取缓存，期间新响的闹钟走推送分支。
+                    saveReady = true
+                    val drained = if (pendingReminderSaves.isEmpty()) {
+                        null
+                    } else {
+                        pendingReminderSaves.toList()
+                    }
+                    pendingReminderSaves.clear()
                     result.success(drained)
                 }
                 "saveWidgetSnapshot" -> {
@@ -331,29 +359,46 @@ class MainActivity: FlutterActivity() {
             val isSaveNotification = it.getBooleanExtra("isSaveNotification", false)
             if (isSaveNotification) {
                 val noteId = it.getIntExtra("noteId", 0)
+                val noteIdString = it.getStringExtra("noteIdString")
+                val saveToken = it.getStringExtra("saveToken")
                 val title = it.getStringExtra("title") ?: ""
                 val body = it.getStringExtra("body") ?: ""
                 val triggerTime = it.getLongExtra("triggerTime", 0L)
-                
+
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
                 ReleaseLog.e("MainActivity", "🔥 收到保存提醒通知请求！")
-                ReleaseLog.e("MainActivity", "noteId=$noteId")
+                ReleaseLog.e("MainActivity", "noteId=$noteId noteIdString=$noteIdString token=$saveToken")
+                ReleaseLog.e("MainActivity", "saveReady=$saveReady")
                 ReleaseLog.e("MainActivity", "════════════════════════════════")
-                
-                // 通过MethodChannel通知Flutter保存到数据库
-                try {
-                    val data = mapOf(
-                        "noteId" to noteId,
-                        "title" to title,
-                        "body" to body,
-                        "triggerTime" to triggerTime
+
+                // 与点击、分享、深链同一套规则：就绪就推送，没就绪先缓存等 Dart
+                // 来取。以前不管就绪直接推，冷启动时消息落进容量为 1 的引擎缓冲，
+                // 很容易被紧随其后的通知点击顶掉，这次触发的记录就丢了。
+                val payload = mutableMapOf<String, Any>(
+                    "noteId" to noteId,
+                    "title" to title,
+                    "body" to body,
+                    "triggerTime" to triggerTime
+                )
+                noteIdString?.let { payload["noteIdString"] = it }
+                saveToken?.let { payload["saveToken"] = it }
+
+                if (saveReady && methodChannel != null) {
+                    try {
+                        methodChannel?.invokeMethod("saveReminderNotification", payload)
+                        ReleaseLog.e("MainActivity", "✅ 已通知Flutter保存提醒记录")
+                    } catch (e: Exception) {
+                        pendingReminderSaves.add(payload)
+                        ReleaseLog.e("MainActivity", "❌ 推送失败，已退回缓存: ${e.message}")
+                    }
+                } else {
+                    pendingReminderSaves.add(payload)
+                    ReleaseLog.e(
+                        "MainActivity",
+                        "⏳ 保存通道未就绪，已缓存（队列 ${pendingReminderSaves.size} 条）"
                     )
-                    methodChannel?.invokeMethod("saveReminderNotification", data)
-                    ReleaseLog.e("MainActivity", "✅ 已通知Flutter保存提醒记录")
-                } catch (e: Exception) {
-                    ReleaseLog.e("MainActivity", "❌ 通知Flutter失败: ${e.message}")
                 }
-                
+
                 return // 处理完就返回，不继续处理openNote
             }
             

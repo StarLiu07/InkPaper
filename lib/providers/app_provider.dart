@@ -4341,16 +4341,21 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
-  /// 🔥 保存提醒通知到数据库（市场主流做法：通知触发时立即保存）
+  /// 把一次已触发的提醒写进提醒记录（通知响的那一刻就写，不等用户点）。
+  ///
+  /// [notificationId] 传同一个值就代表「同一次触发」：重复投递只会命中同一条
+  /// 记录（且用 ignore 保留它的已读状态），不会堆出重复记录。不传则每次新建，
+  /// 保持老调用点的行为。
   Future<void> saveReminderNotificationToDatabase({
     required String noteIdString,
     required String title,
     required String body,
     required DateTime triggerTime,
+    String? notificationId,
   }) async {
     try {
       final reminderNotification = ReminderNotification(
-        id: const Uuid().v4(),
+        id: notificationId ?? const Uuid().v4(),
         noteId: noteIdString,
         noteTitle: title,
         noteContent: body,
@@ -4358,8 +4363,11 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         triggeredAt: DateTime.now(),
       );
 
-      await _reminderStore.reminderService
-          .saveReminderNotification(reminderNotification);
+      await _reminderStore.reminderService.saveReminderNotification(
+        reminderNotification,
+        // 同一次触发的重投不能把已经点过、读过的记录覆盖回未读。
+        keepExisting: notificationId != null,
+      );
 
       // 更新未读通知数量
       await _updateUnreadCount();

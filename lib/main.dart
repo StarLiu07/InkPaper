@@ -18,6 +18,7 @@ import 'package:inkpaper/services/feature_flag_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/observability_service.dart';
 import 'package:inkpaper/services/performance_monitor_service.dart';
+import 'package:inkpaper/services/reminder_save_entrypoints.dart';
 import 'package:inkpaper/services/reminder_tap_entrypoints.dart';
 import 'package:inkpaper/services/reminder_tap_payload.dart';
 import 'package:inkpaper/services/startup_update_service.dart';
@@ -351,37 +352,39 @@ Future<void> _initializeApp() async {
     channel: platform,
   );
 
+  // 提醒记录保存的两个入口：热启动直推与冷启动待取都收敛到这里，按触发令牌
+  // 去重。返回 false 表示这条事件没能落库（旧格式且内存映射已空），调用方按
+  // 「未交付」处理。
+  final reminderSaves = ReminderSaveEntrypoints(
+    channel: platform,
+    onSave: (save) async {
+      final noteIdString =
+          save.noteIdString ?? NotificationService.noteIdMapping[save.noteId];
+      if (noteIdString == null) {
+        Log.service.debug(
+          'Reminder save dropped: note id unknown',
+          data: {'noteId': save.noteId, 'saveToken': save.saveToken},
+        );
+        return false;
+      }
+      await appProvider.saveReminderNotificationToDatabase(
+        noteIdString: noteIdString,
+        title: save.title,
+        body: save.body,
+        triggerTime: save.triggerTime,
+        notificationId: save.saveToken,
+      );
+      return true;
+    },
+  );
+
   platform.setMethodCallHandler((call) async {
     // 🔥🔥🔥 市场主流做法：通知触发时立即保存到数据库
     if (call.method == 'saveReminderNotification') {
+      // 新格式自带字符串笔记 ID 与触发令牌，不再依赖重启后会清空的内存映射；
+      // 老格式载荷仍靠映射兜底，映射也没有就安全结束。
       try {
-        final data = call.arguments as Map;
-        final noteId = data['noteId'] as int;
-        final title = data['title'] as String;
-        final body = data['body'] as String;
-        final triggerTime = data['triggerTime'] as int;
-
-        Log.service.debug(
-          'Native reminder notification callback',
-          data: {
-            'noteId': noteId,
-            'title': title,
-            'triggerTime':
-                DateTime.fromMillisecondsSinceEpoch(triggerTime).toString(),
-          },
-        );
-
-        // 从映射中获取真实的noteId字符串
-        final noteIdString = NotificationService.noteIdMapping[noteId];
-        if (noteIdString != null) {
-          // 保存到数据库
-          await appProvider.saveReminderNotificationToDatabase(
-            noteIdString: noteIdString,
-            title: title,
-            body: body,
-            triggerTime: DateTime.fromMillisecondsSinceEpoch(triggerTime),
-          );
-        }
+        await reminderSaves.handlePushed(call.arguments);
       } on Object catch (_) {
         // Best-effort native callback handling; never break app startup.
       }
@@ -462,6 +465,7 @@ Future<void> _initializeApp() async {
   Future<void> checkColdStartPayloads() async {
     await ColdStartProbes(
       reminderTaps: reminderTapEntrypoints,
+      reminderSaves: reminderSaves,
       channel: platform,
       onSharedContent: (content) {
         appRouter.router.go('/', extra: {'sharedContent': content});
