@@ -37,7 +37,20 @@ class MainActivity: FlutterActivity() {
      * 是两次独立意图，各自都要开一次编辑器，后到的不能把先到的顶掉。
      */
     private val pendingDeepLinks = mutableListOf<String>()
-    private var flutterReadyForNativeEvents = false
+
+    /**
+     * 分享通道是否已经就绪。
+     *
+     * 与深链分开记：两者各自有独立的冷启动取用方法（`getInitialSharedPayload`
+     * 与 `getInitialDeepLink`），用同一个标志会让先完成的那一方替另一方「代
+     * 就绪」。实测顺序是「旧深链已缓存 → 分享先取用 → 新深链到达」，共用一个
+     * 标志时新深链会被当成已就绪直接推送，而 Dart 随后才去取深链缓存，于是
+     * 两条各交付一次、顺序还可能是反的。
+     */
+    private var shareReady = false
+
+    /// 深链通道是否已经就绪，规则同上。
+    private var deepLinkReady = false
     private val shareExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val saveBackupRequest = 0x4950
@@ -111,14 +124,14 @@ class MainActivity: FlutterActivity() {
                     pendingNoteId = null
                 }
                 "getInitialSharedPayload" -> {
-                    flutterReadyForNativeEvents = true
+                    shareReady = true
                     result.success(pendingSharedPayload)
                     pendingSharedPayload = null
                 }
                 "getInitialDeepLink" -> {
                     // 取用即就绪：这次返回之后到达的深链一律直接推送，
                     // 不会再有人来取缓存，留在队列里就等于丢掉。
-                    flutterReadyForNativeEvents = true
+                    deepLinkReady = true
                     val drained = if (pendingDeepLinks.isEmpty()) {
                         null
                     } else {
@@ -361,24 +374,23 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun handleDeepLink(url: String) {
-        // 与分享一致的就绪门控：冷启动期间 Flutter 的 handler 还没注册，
-        // 直接 invoke 只会落进容量为 1 的引擎缓冲（甚至被后来的消息挤掉），
-        // 所以未就绪时只缓存，由 getInitialDeepLink 一次取走。
-        if (!flutterReadyForNativeEvents || methodChannel == null) {
+        // 只看深链自己的就绪状态：分享是否已取用与这里无关，共用标志会让分享
+        // 替深链代就绪，新深链被直推、旧缓存又被 Dart 取走，两条各交付一次。
+        if (!deepLinkReady || methodChannel == null) {
             pendingDeepLinks.add(url)
             ReleaseLog.e(
                 "MainActivity",
-                "⏳ Flutter 未就绪，深链已缓存（队列 ${pendingDeepLinks.size} 条）: $url"
+                "⏳ 深链通道未就绪，已缓存（队列 ${pendingDeepLinks.size} 条）: $url"
             )
             return
         }
         try {
             methodChannel?.invokeMethod("openDeepLink", url)
         } catch (e: Exception) {
-            // 推送失败说明 Flutter 侧此刻并不可用，退回缓存等下一次取用，
-            // 否则这次点击就静默消失了。
-            pendingDeepLinks.add(url)
-            ReleaseLog.e("MainActivity", "❌ 处理深链失败，已退回缓存: ${e.message}")
+            // 推送失败说明 Flutter 侧此刻并不可用。这里不再写回缓存：缓存只有
+            // 冷启动那一次取用，写回去没人会来取，反而让日志看着像已补投。
+            // 直接记为投递失败，下次点击会重新走一遍完整流程。
+            ReleaseLog.e("MainActivity", "❌ 深链推送失败，本次点击未交付: $url (${e.message})")
         }
     }
 
@@ -694,7 +706,7 @@ class MainActivity: FlutterActivity() {
 
     private fun deliverSharedPayload(payload: Map<String, Any>) {
         pendingSharedPayload = payload
-        if (!flutterReadyForNativeEvents || methodChannel == null) {
+        if (!shareReady || methodChannel == null) {
             ReleaseLog.e("MainActivity", "📦 Flutter未就绪，分享内容已缓存")
             return
         }

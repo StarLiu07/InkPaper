@@ -110,12 +110,82 @@ void main() {
       final cold = entry.handleColdStartPayload();
       final hot = entry.handlePushed('inkpaper://note/late');
 
-      expect(await cold, 1);
+      // handled 数的是这一批实际交付的条数，含取用期间补上的推送。
+      expect(await cold, 2);
       expect(await hot, isTrue);
       expect(delivered, <String>[
         'inkpaper://quick-note',
         'inkpaper://note/late',
       ]);
+    });
+
+    test('分享已就绪、深链仍未取用时，旧目标先落地、新目标后落地并最终留在屏幕上', () async {
+      // 复现顺序：旧深链已缓存 → 分享先完成取用（原生置的是分享自己的就绪位，
+      // 深链仍是未就绪）→ 新深链到达 → Dart 才开始取深链缓存。
+      // 原生把新深链排进了缓存队列，同时 Dart 正在 await 这次取用，于是这条
+      // 推送落在「已开始、未结束」的窗口里，必须先攒着、排在缓存之后落地。
+      spy.initialDeepLinks = <String>['inkpaper://quick-note?tag=old'];
+      spy.initialDeepLinkLatency = const Duration(milliseconds: 60);
+      final entry = build(
+        coldStartDelay: const Duration(milliseconds: 40),
+      );
+
+      final cold = entry.handleColdStartPayload();
+      // 让取用先进入等待通道返回的状态，再模拟新深链被推送进来。
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final hot = entry.handlePushed('inkpaper://quick-note?tag=new');
+
+      expect(await cold, 2);
+      expect(await hot, isTrue);
+      expect(delivered, <String>[
+        'inkpaper://quick-note?tag=old',
+        'inkpaper://quick-note?tag=new',
+      ]);
+      expect(
+        delivered.last,
+        'inkpaper://quick-note?tag=new',
+        reason: '最终要停在用户最后那次意图上',
+      );
+    });
+
+    test('取不到深链缓存时，取用期间推送进来的点击仍然落地', () async {
+      spy.throwOnInitialDeepLink = true;
+      // 也要有延迟，否则异常在调用推送之前就抛完了，窗口根本不存在。
+      spy.initialDeepLinkLatency = const Duration(milliseconds: 60);
+      final entry = build(
+        coldStartDelay: const Duration(milliseconds: 40),
+      );
+
+      final cold = entry.handleColdStartPayload();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final hot = entry.handlePushed('inkpaper://note/late');
+
+      expect(await cold, 1);
+      expect(await hot, isTrue);
+      expect(delivered, <String>['inkpaper://note/late']);
+    });
+  });
+
+  group('冷启动批次的错误隔离', () {
+    test('第一条跳转抛异常，后面那条仍然落地', () async {
+      spy.initialDeepLinks = <String>[
+        'inkpaper://note/boom',
+        'inkpaper://note/ok',
+      ];
+      final entry = DeepLinkEntrypoints(
+        channel: spy.channel,
+        onDeepLink: (rawUrl) {
+          if (rawUrl.endsWith('boom')) {
+            throw StateError('路由还没准备好');
+          }
+          delivered.add(rawUrl);
+        },
+      );
+
+      final handled = await entry.handleColdStartPayload();
+
+      expect(handled, 1, reason: '只有成功那条计入交付数');
+      expect(delivered, <String>['inkpaper://note/ok']);
     });
   });
 
@@ -175,6 +245,13 @@ class _ChannelSpy {
 
   Object? initialDeepLinks;
 
+  /// 让 `getInitialDeepLink` 晚一点返回，用来复现「取用还没完成、新深链已被
+  /// 推送进来」的窗口。
+  Duration initialDeepLinkLatency = Duration.zero;
+
+  /// 模拟取用缓存本身失败。
+  bool throwOnInitialDeepLink = false;
+
   final List<String> calls = <String>[];
 
   void install() {
@@ -182,6 +259,12 @@ class _ChannelSpy {
         .setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       if (call.method == DeepLinkEntrypoints.initialDeepLinkMethod) {
+        if (initialDeepLinkLatency > Duration.zero) {
+          await Future<void>.delayed(initialDeepLinkLatency);
+        }
+        if (throwOnInitialDeepLink) {
+          throw PlatformException(code: 'boom');
+        }
         return initialDeepLinks;
       }
       return null;

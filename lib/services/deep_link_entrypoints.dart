@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 /// 深链的两个交付入口：热启动推送（`openDeepLink`）与冷启动待取
 /// （`getInitialDeepLink`）。
 ///
-/// 原生侧现在按「Flutter 就绪与否」二选一交付，同一次点击只会走其中一条；
-/// 这里把两条路径的落地动作收敛到同一个回调，避免两边各自维护一套延迟与
-/// 跳转逻辑（此前一处 250ms、一处 700ms，各自调用一次处理函数，于是同一次
-/// 点击会开出两个编辑器）。
+/// 原生侧按「深链通道是否就绪」二选一交付，同一次点击只会走其中一条；这里把
+/// 两条路径的落地动作收敛到同一个回调，避免两边各自维护一套延迟与跳转逻辑
+/// （此前一处 250ms、一处 700ms，各自调用一次处理函数，于是同一次点击会开出
+/// 两个编辑器）。
 ///
 /// 刻意不按 URL 做去重：两次独立点击同一个组件链接（例如连点两次桌面
 /// 「快速记录」）是两次用户意图，必须各开一次编辑器。
@@ -46,35 +46,82 @@ class DeepLinkEntrypoints {
   /// 去了。
   Future<void> _tail = Future<void>.value();
 
-  /// 原生就绪后推送过来的深链。
+  /// 冷启动取用是否已经开始 / 结束。
+  ///
+  /// 分享与深链的就绪状态在原生侧是分开管理的，所以「分享已经取用完成」不再
+  /// 意味着深链也就绪：那之后到达的深链仍会被原生缓存，等这一次取用一并带走。
+  /// 但原生置位与 Dart 取用之间存在一个瞬间窗口，期间推送进来的点击必须排在
+  /// 缓存里那些**之后**落地，否则最终会停在旧目标上。
+  bool _coldStartStarted = false;
+  bool _coldStartDone = false;
+
+  /// 取用期间推送进来的点击，等缓存里的那些交付完再按到达顺序补上。
+  final List<String> _pushedDuringColdStart = <String>[];
+
+  /// 深链通道就绪后推送过来的那一条。
+  ///
+  /// 取用窗口内先攒着，由 [handleColdStartPayload] 排在缓存之后落地。
   Future<bool> handlePushed(Object? arguments) {
     if (arguments is! String || arguments.isEmpty) {
       return Future<bool>.value(false);
+    }
+    if (_coldStartStarted && !_coldStartDone) {
+      _pushedDuringColdStart.add(arguments);
+      return Future<bool>.value(true);
     }
     return _enqueue(() async {
       if (hotDelay > Duration.zero) {
         await Future<void>.delayed(hotDelay);
       }
       onDeepLink(arguments);
-    }).then((_) => true);
+    }).then((_) => true, onError: (Object _) => false);
   }
 
   /// 冷启动时从原生缓存里取走的那些（就绪前连点几次就有几条）。
   ///
-  /// 原生侧在返回缓存的同时把「就绪」置位，所以取用期间新到的点击会被直接
-  /// 推送，不会落在两处之间丢掉。返回实际交付的条数。
+  /// 原生侧在返回缓存的同时把深链就绪置位，所以取用期间新到的点击会被直接
+  /// 推送，不会落在两处之间丢掉；那些推送会先攒起来，排在缓存之后落地。
+  /// 返回本次实际交付的条数（含取用期间补上的推送）。
   Future<int> handleColdStartPayload() {
     var handled = 0;
+    _coldStartStarted = true;
     return _enqueue(() async {
-      final cached = await channel.invokeMethod<Object?>(initialDeepLinkMethod);
-      for (final rawUrl in _cachedUrls(cached)) {
-        if (coldStartDelay > Duration.zero) {
-          await Future<void>.delayed(coldStartDelay);
+      try {
+        final cached = await channel.invokeMethod<Object?>(
+          initialDeepLinkMethod,
+        );
+        for (final rawUrl in _cachedUrls(cached)) {
+          if (await _deliver(rawUrl, coldStartDelay)) {
+            handled++;
+          }
         }
-        onDeepLink(rawUrl);
-        handled++;
+      } on Object catch (_) {
+        // 取不到缓存不该把已经推送进来的那些一起丢掉。
+      } finally {
+        _coldStartDone = true;
+      }
+      // 缓存里的旧目标先落地，取用期间到的新的排在后面，最终停在新的那条。
+      while (_pushedDuringColdStart.isNotEmpty) {
+        final rawUrl = _pushedDuringColdStart.removeAt(0);
+        if (await _deliver(rawUrl, coldStartDelay)) {
+          handled++;
+        }
       }
     }).then((_) => handled);
+  }
+
+  /// 交付一条。单条跳转失败只跳过它自己，不能让整批停下来——否则第一条出
+  /// 问题，用户后面点的那些就全都丢了。
+  Future<bool> _deliver(String rawUrl, Duration delay) async {
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
+    try {
+      onDeepLink(rawUrl);
+      return true;
+    } on Object catch (_) {
+      return false;
+    }
   }
 
   /// 兼容两种缓存形态：早期原生只回一条 `String`，现在回 `List`。
