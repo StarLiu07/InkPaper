@@ -94,7 +94,7 @@ InkPaper uses the following third-party services:
 ### Permissions
 
 #### Android Permissions
-- **INTERNET** - For features you start yourself: import, WebDAV backup, AI, and update checks
+- **INTERNET** - For Memos import, configured WebDAV backups including automatic backups, and online features such as AI and update checks
 - **RECORD_AUDIO** - For voice-to-text feature
 - **READ_EXTERNAL_STORAGE** / **WRITE_EXTERNAL_STORAGE** - For image management
 - **CAMERA** - For taking photos

@@ -501,8 +501,8 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 
 ### 注意
 - 数据只在这台手机上：卸载应用、清除数据都会删掉笔记，请先备份
-- 照片、视频、语音存在应用私有目录，WebDAV 备份可一并带走
-- 只有你自己配置的 AI、Notion、微信读书功能会联网
+- 媒体文件保存在本机，WebDAV 附件备份范围见「数据与备份」
+- 记笔记可以离线使用。从 Memos 导入、WebDAV 备份和在线服务需要网络
         ''',
         en: '''
 ### Recommended flow
@@ -514,8 +514,8 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 
 ### Notes
 - Your data lives on this phone only: uninstalling the app or clearing data deletes it, so back up first
-- Photos, videos, and audio live in the app's private directory and are included in WebDAV backups
-- Only the AI, Notion, and WeRead features you configure yourself use the network
+- Media files are stored on this device. See Data and Backup for WebDAV attachment options
+- You can take notes offline. Memos import, WebDAV backup, and online services require a connection
         ''',
       );
 
@@ -662,24 +662,24 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
         zh: '''
 ### 笔记存在哪里
 - 笔记、标签、引用关系都在本机数据库里，卸载应用会一起删掉，请定期备份
-- 图片、视频、语音存在应用私有目录，WebDAV 备份会把它们一并带走
+- 媒体文件保存在本机，WebDAV 可选备份本地图片和视频
 - 删除先进回收站，可以随时还原
 
 ### 不需要服务器
 - 应用不再连接任何笔记服务器：启动、下拉刷新、新建、编辑、删除都不会发同步请求
 - 唯一会主动读旧服务器的是你亲手点开的「从 Memos 导入」，它只用一次性的只读会话
-- 只有你自己打开的 AI 洞察、Notion、微信读书等功能才会联网，它们各自需要独立的 API Key
+- 启用 WebDAV 自动备份后，应用会按配置连接你的备份服务器。在线服务和正文外链也需要网络
         ''',
         en: '''
 ### Where notes live
 - Notes, tags, and references live in the local database; uninstalling the app deletes them, so back up regularly
-- Images, videos, and audio live in the app's private directory and are included in WebDAV backups
+- Media files are stored on this device. WebDAV can optionally back up local images and videos
 - Deleted notes go to the recycle bin first and can be restored at any time
 
 ### No server required
 - The app no longer connects to any notes server: launch, pull-to-refresh, create, edit, and delete make no sync requests
 - The only thing that reaches an old server is "Import from Memos", which you start yourself and which uses a one-off read-only session
-- Only the features you enable yourself (AI insight, Notion, WeRead) use the network, each with its own API key
+- When automatic WebDAV backup is enabled, the app connects to your backup server according to your settings. Online services and external links also require a connection
         ''',
       );
 
@@ -687,28 +687,26 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
         zh: '''
 ### 能做什么
 - **立即备份**：单向上传本地笔记到 WebDAV
-- **从 WebDAV 恢复**：单向下载云端备份并覆盖本地
-- **图片附件**：可选备份本地图片，以及已下载到本机的旧版服务器图片
+- **从 WebDAV 恢复**：下载云端备份并合并到本地
+- **附件**：可选备份本地图片和视频，包括已有本地副本的旧版附件
 - **自动备份**：可选择每次启动或定时备份
 
 ### 注意
 - WebDAV 是备份/恢复，不是实时双向协作
 - 恢复是合并而不是替换：本地独有的笔记保留，两边都有的笔记取较新版本；恢复前应用会先在 WebDAV emergency 目录保存一份本地应急快照
-- 视频和无法访问的远程图片不会被备份
-- 备份里包含已下载到本机的附件，恢复后可以离线使用；正文里的普通外链仍需联网
+- 开启附件备份后，已有可用本地副本且成功打包的附件，恢复后可离线使用。正文里的普通外链仍需联网
         ''',
         en: '''
 ### What it does
 - **Backup now**: one-way upload of local notes to WebDAV
 - **Restore from WebDAV**: downloads the cloud backup and merges it into local notes
-- **Image attachments**: optionally backs up local images plus legacy server images already cached on this device
+- **Attachments**: optionally backs up local images and videos, including legacy attachments with a local copy
 - **Automatic backup**: run on app launch or at scheduled intervals
 
 ### Notes
 - WebDAV is backup/restore, not real-time two-way collaboration
 - Restore merges into local notes instead of replacing them: local-only notes are kept and notes on both sides keep the newer version; the app first saves a local emergency snapshot under the WebDAV emergency folder
-- Videos and inaccessible remote images are not backed up
-- Backups include attachments already downloaded to this device, so they work offline after a restore; ordinary external links in note content still need a network connection
+- When attachment backup is enabled, attachments with a usable local copy that were included in the backup work offline after restore. Ordinary external links still require a connection
         ''',
       );
 

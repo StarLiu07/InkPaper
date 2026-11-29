@@ -22,8 +22,8 @@ When you first open InkPaper, you start in local mode: notes are stored on your 
 
 #### Local Mode
 - ✅ No setup required
-- ✅ All data stored on your device
-- ✅ No network requests in daily use
+- ✅ Notes stored on your device
+- ✅ Take notes offline. Memos import, optional automatic WebDAV backup, and other online features require a connection
 
 **Choose this if:**
 - You want to start immediately
@@ -31,7 +31,7 @@ When you first open InkPaper, you start in local mode: notes are stored on your 
 
 #### Coming from Memos?
 
-InkPaper no longer syncs with a Memos server. Notes stop on the device. If you used Memos before, open **Backup & Import → Import from Memos** and read your old notes into the app once. Attachments downloaded during that import are available offline; ordinary external links in note content still need a network connection.
+InkPaper stores notes on your device. If you used Memos before, open **Backup & Import → Import from Memos** and read your old notes into the app once. Attachments downloaded during that import are available offline; ordinary external links in note content still need a network connection.
 
 ### 2. Privacy Policy
 

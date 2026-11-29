@@ -59,9 +59,9 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 ### 1. Choose Your Mode
 
 **Local Mode** (Default)
-- All data stays on your device
+- Notes are stored on your device
 - No account required
-- No network requests in daily use
+- Take notes offline. Memos import, optional automatic WebDAV backup, and other online features require a connection
 
 **Coming from Memos?** (Optional)
 - Open **Backup & Import → Import from Memos** to read old notes into the app once

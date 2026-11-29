@@ -11,7 +11,7 @@ Google Play requires apps with account creation to provide an in-app path for de
 Current app-side status:
 
 - The app has no account system: notes live in the local database and the app never registers or signs in to a note server. There is therefore no in-app account to delete, and no in-app account-deletion screen.
-- The one server contact is "Import from Memos", which the user starts explicitly with their own server address and access token; the token is used only inside that import session and is not stored afterwards.
+- Access to a Memos server is limited to "Import from Memos", which the user starts explicitly with their own server address and access token; the token is used only inside that import session and is not stored afterwards.
 - Public deletion URL is `https://inkpaper.cn/account-deletion.html` (covers the removed account system and any data a user may have stored on our services).
 - Android manifest does not request broad photo/video access or exact-alarm special access. User-created reminders fall back to normal system alarms when exact scheduling is unavailable.
 
