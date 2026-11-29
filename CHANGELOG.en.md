@@ -17,6 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.150] - 2026-11-30
+
+### Added
+
+- **Import from Memos**: bring old notes and available attachments onto your device.
+
+### Improved
+
+- **Home search**: get the first results sooner and scroll to load more.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
+### Removed
+
+- **Memos sync**: removed the old sign-in and sync options.
+
+---
+
 ## [1.1.149] - 2026-11-25
 
 ### Improved
