@@ -21,6 +21,7 @@ class MemosAttachmentPersistResult {
     required this.content,
     required this.resourceList,
     required this.savedFiles,
+    required this.createdFiles,
     required this.failures,
   });
 
@@ -31,8 +32,17 @@ class MemosAttachmentPersistResult {
   /// `file://` 绝对路径，普通外链原样保留。
   final List<Map<String, dynamic>> resourceList;
 
-  /// 本次真正写进磁盘的文件（绝对路径），供调用方在事务失败时清理。
+  /// 本条笔记引用到的本地文件（绝对路径），含此前批次已经落地的同名文件。
+  ///
+  /// 只用于展示与统计，**不可以**拿它去做回滚：里面可能混着别的笔记正在
+  /// 引用的文件，删掉就会连带毁掉别人的图。
   final List<String> savedFiles;
+
+  /// 本次调用**新创建**的文件（绝对路径），此前不存在的那些。
+  ///
+  /// 回滚只能清这一份：它有明确的所有权——由本次导入写出、此前无人引用。
+  /// 已存在的同名文件（`savedFiles` 里被复用的情况）不在此列。
+  final List<String> createdFiles;
 
   /// 失败原因（人类可读），非空即表示这条笔记的附件不齐、不该提交。
   final List<String> failures;
@@ -53,8 +63,11 @@ class MemosAttachmentPersistResult {
 ///   路径：与编辑器保存本地图片、以及备份解包后的写法完全一致，离线播放与
 ///   ZIP/WebDAV 往返都走同一条链路。
 /// * **单条笔记要么全齐、要么全不写**。任一附件失败就记录失败原因并返回
-///   `isComplete == false`，由导入器把整条笔记计入失败；本条已下载的文件由
-///   调用方用 [discard] 清掉，下次重试重新下载。
+///   `isComplete == false`，由导入器把整条笔记计入失败；本次新建的文件由调用方
+///   用 [discard] 清掉，下次重试重新下载。
+/// * **回滚只清自己新建的文件**。文件名是确定性的，同一远端资源在多次导入里
+///   落到同一个文件上；早先批次已提交的笔记可能正引用着它，因此「写之前就
+///   存在」的文件一律只算复用、不算新建，回滚时不碰。
 class MemosAttachmentPersister {
   MemosAttachmentPersister({
     required this.source,
@@ -87,8 +100,9 @@ class MemosAttachmentPersister {
   /// 下载并改写一条笔记的全部附件。
   ///
   /// 不做「部分成功」：任意一个服务器资源下载失败就把 `failures` 填上并返回，
-  /// 调用方据此跳过整条笔记。已写下的文件列在 `savedFiles` 里，调用方决定
-  /// 保留（成功提交）还是 [discard]（放弃）。
+  /// 调用方据此跳过整条笔记。本次**新创建**的文件列在 `createdFiles` 里，调用方
+  /// 回滚时只清这一份；此前已存在、这次被复用的同名文件不在此列，避免把上一批
+  /// 笔记还在引用的图删掉。
   Future<MemosAttachmentPersistResult> persist(MemosRemoteNote note) async {
     final attachments = note.attachments;
     if (attachments.isEmpty) {
@@ -96,12 +110,14 @@ class MemosAttachmentPersister {
         content: note.content,
         resourceList: const <Map<String, dynamic>>[],
         savedFiles: const <String>[],
+        createdFiles: const <String>[],
         failures: const <String>[],
       );
     }
 
     final directory = await _imagesDirectory();
     final savedFiles = <String>[];
+    final createdFiles = <String>[];
     final failures = <String>[];
     final replacements = <String, String>{};
     final resourceList = <Map<String, dynamic>>[];
@@ -120,10 +136,17 @@ class MemosAttachmentPersister {
 
       final target = File('${directory.path}/${fileNameFor(attachment.path)}');
       try {
+        // 覆盖判断要在写之前做：确定性命名意味着同一个远端资源每次都是同一个
+        // 文件名，早先批次留下的文件会被这次覆盖写。那个文件的所有权属于
+        // 早先的笔记，回滚时不能删。
+        final existedBefore = await target.exists();
         final data = await download(attachment.path);
         await _writeVerified(target, data.bytes);
         final localPath = 'file://${target.path}';
         savedFiles.add(target.path);
+        if (!existedBefore) {
+          createdFiles.add(target.path);
+        }
         for (final alias in _sourceAliases(attachment.path)) {
           replacements[alias] = localPath;
         }
@@ -139,6 +162,7 @@ class MemosAttachmentPersister {
         content: note.content,
         resourceList: resourceList,
         savedFiles: savedFiles,
+        createdFiles: createdFiles,
         failures: failures,
       );
     }
@@ -147,14 +171,17 @@ class MemosAttachmentPersister {
       content: rewriteContent(note.content, replacements),
       resourceList: resourceList,
       savedFiles: savedFiles,
+      createdFiles: createdFiles,
       failures: const <String>[],
     );
   }
 
-  /// 删掉 [persist] 写下但最终没被任何笔记引用的文件。
+  /// 删掉本次新建、但最终没被任何笔记引用的文件。
   ///
-  /// 只在「笔记行没提交成功」或「该笔记因附件不齐放弃」时调用；失败静默——
-  /// 清理是尽力而为，留下一个没人引用的文件只会占空间，不会让数据变错。
+  /// 只接受 [MemosAttachmentPersistResult.createdFiles]，不接受 `savedFiles`：
+  /// 后者含被复用的旧文件，删掉会连带毁掉早先批次笔记里的图（共享附件误删
+  /// 的根因就在这里）。失败静默——清理是尽力而为，留下一个没人引用的文件只会
+  /// 占空间，不会让数据变错。
   Future<void> discard(Iterable<String> paths) async {
     for (final path in paths) {
       try {

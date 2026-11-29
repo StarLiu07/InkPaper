@@ -461,8 +461,14 @@ class MemosReadSession {
   /// 读取服务器上的笔记清单。
   ///
   /// 结果区分四种：完整、完整空、部分、失败。**只有拿到终止页**（服务端不再
-  /// 下发续页令牌）才可能是完整；重复令牌、页数上限、中途失败一律是「部分」，
+  /// 下发续页令牌）才是完整；重复令牌、页数上限、中途失败一律是「部分」，
   /// 调用方据此决定要不要提示「只导入了前 N 条」。
+  ///
+  /// [pageSize] 与 [maxPages] 共同定出这次读清单的**条数上限**
+  /// （`pageSize * maxPages`，即调用方选的范围）。两代接口都必须执行它：新版
+  /// 按页拉，页数到上限就停；旧版一次返回整份数组，条数超了同样判为超限。
+  /// 超限一律返回 [MemosNotesPartial]（`pageLimitReached`），导入器据此整次
+  /// 不写库——半份清单比没有更难收拾。
   Future<MemosNotesResult> listNotes({
     int pageSize = 100,
     int maxPages = 200,
@@ -473,14 +479,18 @@ class MemosReadSession {
     if (maxPages <= 0) {
       throw ArgumentError.value(maxPages, 'maxPages', '必须为正数');
     }
+    final maxNotes = pageSize * maxPages;
     if (_serverVersion >= 22) {
       return _listPaged(pageSize: pageSize, maxPages: maxPages);
     }
-    return _listLegacy();
+    return _listLegacy(maxNotes: maxNotes);
   }
 
   /// v0.21：一次返回裸数组，没有分页也没有续页令牌。
-  Future<MemosNotesResult> _listLegacy() async {
+  ///
+  /// 拿到的总数超过 [maxNotes] 时不得装作读全了：这里返回 `pageLimitReached`
+  /// 的部分结果，导入器会在下载附件和写库之前停下。
+  Future<MemosNotesResult> _listLegacy({required int maxNotes}) async {
     final http.Response response;
     try {
       response = await _send(
@@ -523,6 +533,16 @@ class MemosReadSession {
           MemosReadErrorKind.malformedResponse,
           '旧版笔记接口返回的不是数组',
         ),
+      );
+    }
+
+    if (decoded.length > maxNotes) {
+      // 旧版没有分页，只能整份拿回来再比条数。超限时连「前 N 条」都不给：
+      // 截断的清单会让引用改写指向不存在的目标，不如整次不写。
+      return MemosNotesPartial(
+        reason: MemosNotesPartialReason.pageLimitReached,
+        detail: '服务器上共 ${decoded.length} 条，超出本次上限 $maxNotes 条',
+        notes: const <MemosRemoteNote>[],
       );
     }
 

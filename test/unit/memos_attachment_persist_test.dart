@@ -410,6 +410,177 @@ void main() {
       );
       expect(savedFiles(), hasLength(1));
     });
+
+    test('MB-12 上一批笔记引用的图，不会被这一批的失败连带删掉', () async {
+      const sharedPath = '/file/attachments/shared/x.png';
+      const badPath = '/file/attachments/bad/y.png';
+
+      // 甲：上一批已经提交，正文引用 X。
+      final first = _Downloader(
+        bytes: <String, List<int>>{sharedPath: _tinyPng},
+      );
+      final firstResult = await importer(first).importNotes(
+        source: _source(),
+        result: _complete(<MemosRemoteNote>[
+          _remote(
+            'memo1',
+            content: '图 ![]($sharedPath)',
+            attachments: <MemosRemoteAttachment>[
+              _attachment(sharedPath, filename: 'x.png'),
+            ],
+          ),
+        ]),
+      );
+      expect((firstResult as MemosImportCompleted).stats.inserted, 1);
+      final firstStored = (await DatabaseService().getNotes()).single;
+      final sharedFile = File(
+        (firstStored.resourceList.single['localPath'] as String)
+            .substring('file://'.length),
+      );
+      expect(await sharedFile.readAsBytes(), _tinyPng);
+
+      // 乙：这一批引用 X 和 Y，Y 下载失败，整条被跳过。
+      final second = _Downloader(
+        bytes: <String, List<int>>{sharedPath: _tinyPng},
+      )..failures[badPath] = Exception('断网');
+      final secondResult = await importer(second).importNotes(
+        source: _source(),
+        result: _complete(<MemosRemoteNote>[
+          _remote(
+            'memo2',
+            content: '两张 ![a]($sharedPath) ![b]($badPath)',
+            attachments: <MemosRemoteAttachment>[
+              _attachment(sharedPath, filename: 'x.png'),
+              _attachment(badPath, filename: 'y.png'),
+            ],
+          ),
+        ]),
+      );
+
+      final stats = (secondResult as MemosImportCompleted).stats;
+      expect(stats.inserted, 0);
+      expect(stats.failedAttachmentNotes, 1);
+      expect(stats.savedAttachments, 0);
+
+      // 甲仍在库里，它引用的 X 必须还能离线打开。
+      final kept = (await DatabaseService().getNotes()).single;
+      expect(kept.content, contains('file://'));
+      expect(await sharedFile.exists(), isTrue, reason: '甲还在引用它');
+      expect(await sharedFile.readAsBytes(), _tinyPng);
+      expect(savedFiles(), hasLength(1));
+    });
+
+    test('MB-13 同一批里共享的图，乙失败后甲仍能导入并离线打开', () async {
+      const sharedPath = '/file/attachments/shared/x.png';
+      const badPath = '/file/attachments/bad/y.png';
+
+      final downloader = _Downloader(
+        bytes: <String, List<int>>{sharedPath: _tinyPng},
+      )..failures[badPath] = Exception('断网');
+
+      // 甲先处理：它会新建 X。乙随后引用 X 和 Y，Y 失败。
+      final jia = _remote(
+        'memo1',
+        content: '图 ![]($sharedPath)',
+        attachments: <MemosRemoteAttachment>[
+          _attachment(sharedPath, filename: 'x.png'),
+        ],
+      );
+      final yi = _remote(
+        'memo2_same_batch',
+        content: '两张 ![a]($sharedPath) ![b]($badPath)',
+        attachments: <MemosRemoteAttachment>[
+          _attachment(sharedPath, filename: 'x.png'),
+          _attachment(badPath, filename: 'y.png'),
+        ],
+      );
+
+      final result = await importer(downloader).importNotes(
+        source: _source(),
+        result: _complete(<MemosRemoteNote>[jia, yi]),
+      );
+
+      final stats = (result as MemosImportCompleted).stats;
+      expect(stats.inserted, 1, reason: '甲成功、乙整条跳过');
+      expect(stats.failedAttachmentNotes, 1);
+      expect(await DatabaseService().getNotes(), hasLength(1));
+
+      final stored = (await DatabaseService().getNotes()).single;
+      final localPath = stored.resourceList.single['localPath'] as String;
+      expect(stored.content, contains(localPath));
+      final file = File(localPath.substring('file://'.length));
+      expect(await file.exists(), isTrue, reason: '甲引用了这张图，不能删');
+      expect(await file.readAsBytes(), _tinyPng);
+    });
+
+    test('MB-14 写库失败只清本次新建的文件，之前批次留下的文件不受影响', () async {
+      const keptPath = '/file/attachments/keep/keep.png';
+      const freshPath = '/file/attachments/fresh/fresh.png';
+
+      final keptDownloader = _Downloader(
+        bytes: <String, List<int>>{keptPath: _tinyPng},
+      );
+      await importer(keptDownloader).importNotes(
+        source: _source(),
+        result: _complete(<MemosRemoteNote>[
+          _remote(
+            'memo_keep',
+            content: '旧图 ![]($keptPath)',
+            attachments: <MemosRemoteAttachment>[
+              _attachment(keptPath, filename: 'keep.png'),
+            ],
+          ),
+        ]),
+      );
+      final keptStored = (await DatabaseService().getNotes()).single;
+      final keptFile = File(
+        (keptStored.resourceList.single['localPath'] as String)
+            .substring('file://'.length),
+      );
+      expect(await keptFile.readAsBytes(), _tinyPng);
+
+      final freshDownloader = _Downloader(
+        bytes: <String, List<int>>{freshPath: _otherPng},
+      );
+      final freshNote = _remote(
+        'memo_fresh',
+        content: '新图 ![]($freshPath)',
+        attachments: <MemosRemoteAttachment>[
+          _attachment(freshPath, filename: 'fresh.png'),
+        ],
+      );
+
+      await db.execute('PRAGMA query_only = ON');
+      final failed = await importer(freshDownloader).importNotes(
+        source: _source(),
+        result: _complete(<MemosRemoteNote>[freshNote]),
+      );
+      await db.execute('PRAGMA query_only = OFF');
+
+      expect(failed, isA<MemosImportWriteFailed>());
+      expect(
+        savedFiles(),
+        hasLength(1),
+        reason: '本次新建的那个要清掉，早先批次的留下',
+      );
+      expect(
+        await keptFile.exists(),
+        isTrue,
+        reason: '已有文件不该被回滚删掉',
+      );
+      expect(await keptFile.readAsBytes(), _tinyPng);
+
+      // 解除失败后重试：只补新笔记，旧文件原样。
+      final retried = await importer(freshDownloader).importNotes(
+        source: _source(),
+        result: _complete(<MemosRemoteNote>[freshNote]),
+      );
+      final stats = (retried as MemosImportCompleted).stats;
+      expect(stats.inserted, 1);
+      expect(stats.savedAttachments, 1);
+      expect(savedFiles(), hasLength(2));
+      expect(await keptFile.readAsBytes(), _tinyPng);
+    });
   });
 
   group('备份往返与引用扫描', () {

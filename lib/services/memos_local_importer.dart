@@ -315,7 +315,12 @@ class MemosLocalImporter {
       attachmentDownload ?? _attachmentDownload,
     );
     final prepared = <Note>[];
+    // 附件文件名是确定性的：同一远端资源在多次导入里落到同一个文件上。早先
+    // 批次已提交的笔记可能正引用着那个文件，所以**回滚只能清本次新建的文件**
+    // （`createdFiles`）；`savedAttachments` 统计的是本次写成功的全部文件，
+    // 含复用旧文件的那些，两者不能混用。
     final savedFiles = <String>[];
+    final createdFiles = <String>[];
     final attachmentFailures = <String>[];
     var skippedExisting = 0;
     for (final entry in plan.entries) {
@@ -332,10 +337,17 @@ class MemosLocalImporter {
       if (persister != null && entry.remote.hasAttachments) {
         final persisted = await persister.persist(entry.remote);
         savedFiles.addAll(persisted.savedFiles);
+        createdFiles.addAll(persisted.createdFiles);
         if (!persisted.isComplete) {
           // 附件不齐就整条不写：宁可少一条，也不留下图片全是远端的半成品。
-          // 本条已下载的文件在这里就清掉，不必等到事务结束。
-          await persister.discard(persisted.savedFiles);
+          // 只清本次新建的文件——复用到的旧文件还归早先那批笔记所有，删了
+          // 就会把别人正文里的图弄丢。清之前再让已备好的笔记过一遍，万一
+          // 同一批里有别的笔记引用了它，同样留着。
+          final orphaned = persisted.createdFiles
+              .where((path) => !_isReferencedByPrepared(path, prepared))
+              .toList();
+          await persister.discard(orphaned);
+          createdFiles.removeWhere(orphaned.contains);
           savedFiles.removeWhere(persisted.savedFiles.contains);
           attachmentFailures.addAll(
             persisted.failures.map((failure) => '${entry.remote.id}: $failure'),
@@ -430,10 +442,12 @@ class MemosLocalImporter {
       });
       return MemosImportCompleted(stats);
     } on Object catch (error) {
-      // 事务已经回滚，库还是导入前的样子；这一批落盘的文件没有任何一行引用
+      // 事务已经回滚，库还是导入前的样子；本次新建的文件没有任何一行引用
       // 它们，留着只会占空间。清掉之后重试会重新下载，结果与首次一致。
-      if (persister != null && savedFiles.isNotEmpty) {
-        await persister.discard(savedFiles);
+      // 只清 `createdFiles`：复用到的旧文件归早先那批笔记所有，删了会把它们
+      // 正文里的图一起弄丢。
+      if (persister != null && createdFiles.isNotEmpty) {
+        await persister.discard(createdFiles);
       }
       // 调用方可以直接重试。
       return MemosImportWriteFailed(error);
@@ -627,6 +641,29 @@ class MemosLocalImporter {
       limit: 1,
     );
     return rows.isNotEmpty;
+  }
+
+  /// 同一个文件是否已被本批已备好的笔记引用。
+  ///
+  /// 附件文件名是确定性的，两条远端笔记可以指向同一张图：先处理的那条已经成功
+  /// 并排进了 [prepared]，后处理的那条失败时，这个文件就不再是「没人引用」的
+  /// 孤儿，必须留着。正文与 `resourceList` 都要看——`file://` 路径在两处都会
+  /// 出现，以哪一处为准取决于笔记有没有结构化资源。
+  bool _isReferencedByPrepared(String path, List<Note> prepared) {
+    final marker = 'file://$path';
+    for (final note in prepared) {
+      if (note.content.contains(marker)) {
+        return true;
+      }
+      if (note.resourceList.any((entry) {
+        final localPath = entry['localPath'];
+        final entryPath = entry['path'];
+        return localPath == marker || entryPath == marker;
+      })) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// 给已经存在的行补「被引用」关系。

@@ -1541,14 +1541,16 @@ class AppLocalizationsSimple {
   String get memosAccessToken => _t('memosAccessToken', fallback: '访问令牌');
   String get memosAccessTokenHint =>
       _t('memosAccessTokenHint', fallback: '在 Memos 的「设置 → 访问令牌」里生成');
-  String get memosReadScope => _t('memosReadScope', fallback: '读取范围');
-  String get memosReadScopeHint =>
-      _t('memosReadScopeHint', fallback: '读满选定范围才写库；超出范围会停下并提示，可以调大范围后重试。');
-  String get memosScopeRecent => _t('memosScopeRecent', fallback: '最近 100 条');
+  String get memosReadScope => _t('memosReadScope', fallback: '读取上限');
+  String get memosReadScopeHint => _t(
+        'memosReadScopeHint',
+        fallback: '这是本次要读取的完整清单上限。清单没读全就整次不写库，可以调大上限后重试。',
+      );
+  String get memosScopeRecent => _t('memosScopeRecent', fallback: '最多 100 条');
   String get memosScopeExtended =>
-      _t('memosScopeExtended', fallback: '约 500 条');
+      _t('memosScopeExtended', fallback: '最多 500 条');
   String get memosScopeEverything =>
-      _t('memosScopeEverything', fallback: '全部（最多约 2 万条）');
+      _t('memosScopeEverything', fallback: '最多 2 万条');
   String get memosImportStart => _t('memosImportStart', fallback: '开始导入');
   String get memosImportRunning => _t('memosImportRunning', fallback: '正在导入…');
   String get memosImportFinished => _t('memosImportFinished', fallback: '导入完成');

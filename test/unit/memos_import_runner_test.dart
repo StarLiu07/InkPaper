@@ -54,6 +54,40 @@ Map<String, dynamic> _memoJson(String id, String content) => <String, dynamic>{
       'updateTime': '2026-03-02T10:00:00Z',
     };
 
+/// 带附件的现代笔记：正文引用服务器资源，触发器一导入就会去下载。
+Map<String, dynamic> _memoJsonWithAttachment(String id, String content) =>
+    <String, dynamic>{
+      ..._memoJson(id, content),
+      'attachments': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'attachments/$id',
+          'filename': '$id.png',
+          'type': 'image/png',
+          'size': '1024',
+        },
+      ],
+    };
+
+/// v0.21 形状：数字 id、`createdTs`、`resourceList`（默认带一个可下载的附件）。
+Map<String, dynamic> _legacyMemoJson(int id, {bool withAttachment = true}) =>
+    <String, dynamic>{
+      'id': id,
+      'content': '旧笔记 $id ![](/o/r/9)',
+      'createdTs': 1700000000,
+      'updatedTs': 1700000100,
+      'visibility': 'PUBLIC',
+      'tags': <String>['旧'],
+      'resourceList': <Map<String, dynamic>>[
+        if (withAttachment)
+          <String, dynamic>{
+            'id': 9,
+            'filename': 'p.jpg',
+            'type': 'image/jpeg',
+            'size': '1024',
+          },
+      ],
+    };
+
 /// 一台假 Memos：探测版本、验账号、分页清单都由用例自己定。
 class _FakeServer {
   _FakeServer({
@@ -61,10 +95,16 @@ class _FakeServer {
     this.nextTokens = const <String>[],
     this.listStatus,
     this.accountStatus,
+    this.version = 'v0.28.0',
+    this.legacyMemos = const <Map<String, dynamic>>[],
   });
 
   /// `/api/v1/workspace/profile` 里的版本号（v22 以上走分页清单）。
-  final String version = 'v0.28.0';
+  /// 传 `v0.21.0` 时改走旧版裸数组接口（[legacyMemos]）。
+  final String version;
+
+  /// 旧版接口 `/api/v1/memo` 一次返回的整份数组。
+  final List<Map<String, dynamic>> legacyMemos;
 
   /// 每一页的笔记；页数由它决定。
   final List<List<Map<String, dynamic>>> pages;
@@ -99,6 +139,33 @@ class _FakeServer {
           });
         }
 
+        if (path == '/api/v1/user/me') {
+          if (accountStatus != null) {
+            return _json(const <String, Object?>{}, status: accountStatus!);
+          }
+          return _json(<String, Object?>{
+            'id': 7,
+            'username': 'old-user',
+          });
+        }
+
+        if (path == '/api/v1/memo') {
+          if (listStatus != null) {
+            return _json(const <String, Object?>{}, status: listStatus!);
+          }
+          listCalls++;
+          return _json(legacyMemos);
+        }
+
+        if (path.startsWith('/file/attachments/') || path.startsWith('/o/r/')) {
+          // 附件本体：用例靠请求条数判断「有没有真的去下载」。
+          return http.Response.bytes(
+            const <int>[0x89, 0x50, 0x4E, 0x47],
+            200,
+            headers: const <String, String>{'content-type': 'image/png'},
+          );
+        }
+
         if (path == '/api/v1/memos') {
           if (listStatus != null) {
             return _json(const <String, Object?>{}, status: listStatus!);
@@ -120,6 +187,15 @@ class _FakeServer {
   /// 请求里出现过的全部文本，用来断言令牌没被带进日志/地址。
   String get wireDump =>
       requests.map((request) => '${request.method} ${request.url}').join('\n');
+
+  /// 附件本体被请求过几次。超限用例靠它证明「没去下载」。
+  int get attachmentCalls => requests
+      .where(
+        (request) =>
+            request.url.path.startsWith('/file/attachments/') ||
+            request.url.path.startsWith('/o/r/'),
+      )
+      .length;
 }
 
 void main() {
@@ -390,6 +466,155 @@ void main() {
       expect(preset.pageSize, greaterThan(0));
       expect(preset.maxPages, greaterThan(0));
     }
+  });
+
+  test('MIR-13 现代分页「等于上限」：一页正好读满 100 条且没有续页 → 写库', () async {
+    final server = _FakeServer(
+      pages: <List<Map<String, dynamic>>>[
+        <Map<String, dynamic>>[
+          for (var i = 0; i < 100; i++) _memoJson('n$i', '第 $i 条'),
+        ],
+      ],
+    );
+
+    final summary = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+
+    expect(summary.outcome, MemosImportOutcome.completed);
+    expect(summary.stats.inserted, 100);
+    expect(server.listCalls, 1);
+  });
+
+  test('MIR-14 现代分页「超过上限」：还有续页就整次不写，也不下载附件', () async {
+    // recent 只允许 1 页；这一页读满 100 条后服务端还有续页。
+    final server = _FakeServer(
+      pages: <List<Map<String, dynamic>>>[
+        <Map<String, dynamic>>[
+          for (var i = 0; i < 100; i++)
+            _memoJsonWithAttachment(
+              'n$i',
+              '第 $i 条 ![](/file/attachments/n$i/n$i.png)',
+            ),
+        ],
+      ],
+      nextTokens: const <String>['page-2'],
+    );
+
+    final summary = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+
+    expect(summary.outcome, MemosImportOutcome.incompleteList);
+    expect(summary.needsRetry, isTrue);
+    expect(await DatabaseService().getNotes(), isEmpty);
+    expect(
+      server.attachmentCalls,
+      0,
+      reason: '清单没读全就停下，不该先下载附件',
+    );
+  });
+
+  test('MIR-15 现代分页：放宽上限后重试 → 读全并写库', () async {
+    final server = _FakeServer(
+      pages: <List<Map<String, dynamic>>>[
+        <Map<String, dynamic>>[_memoJson('m1', '第一页')],
+        <Map<String, dynamic>>[_memoJson('m2', '第二页')],
+      ],
+      nextTokens: const <String>['page-2'],
+    );
+
+    final limited = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+    expect(limited.outcome, MemosImportOutcome.incompleteList);
+    expect(await DatabaseService().getNotes(), isEmpty);
+
+    server.listCalls = 0;
+    final retried = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.extended,
+    );
+    expect(retried.outcome, MemosImportOutcome.completed);
+    expect(retried.stats.inserted, 2);
+    expect(await DatabaseService().getNotes(), hasLength(2));
+  });
+
+  test('MIR-16 旧版数组「等于上限」：整份 100 条正好读满 → 写库', () async {
+    final server = _FakeServer(
+      version: 'v0.21.0',
+      legacyMemos: <Map<String, dynamic>>[
+        for (var i = 0; i < 100; i++)
+          _legacyMemoJson(1000 + i, withAttachment: false),
+      ],
+    );
+
+    final summary = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+
+    expect(summary.outcome, MemosImportOutcome.completed);
+    expect(summary.stats.inserted, 100);
+  });
+
+  test('MIR-17 旧版数组「超过上限」：101 条超限 → 整次不写，也不下载附件', () async {
+    // 旧版一次给整份数组，recent 的上限是 100 条。
+    final server = _FakeServer(
+      version: 'v0.21.0',
+      legacyMemos: <Map<String, dynamic>>[
+        for (var i = 0; i < 101; i++) _legacyMemoJson(2000 + i),
+      ],
+    );
+
+    final summary = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+
+    expect(summary.outcome, MemosImportOutcome.incompleteList);
+    expect(summary.errorDetail, contains('101'));
+    expect(await DatabaseService().getNotes(), isEmpty);
+    expect(
+      server.attachmentCalls,
+      0,
+      reason: '超限要在下载附件之前停下',
+    );
+  });
+
+  test('MIR-18 旧版数组：放宽上限后重试 → 读全并写库', () async {
+    final server = _FakeServer(
+      version: 'v0.21.0',
+      legacyMemos: <Map<String, dynamic>>[
+        for (var i = 0; i < 101; i++)
+          _legacyMemoJson(3000 + i, withAttachment: false),
+      ],
+    );
+
+    final limited = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.recent,
+    );
+    expect(limited.outcome, MemosImportOutcome.incompleteList);
+    expect(await DatabaseService().getNotes(), isEmpty);
+
+    final retried = await runnerFor(server).run(
+      serverUrl: _baseUrl,
+      accessToken: _token,
+      scope: MemosImportScopePreset.extended,
+    );
+    expect(retried.outcome, MemosImportOutcome.completed);
+    expect(retried.stats.inserted, 101);
   });
 
   test('MIR-12 导入器可注入：不碰真实服务器也能给出完整结局', () async {

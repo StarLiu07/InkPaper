@@ -105,14 +105,14 @@ Future<void> _fillForm(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('MIU-01 三种读取范围都摆出来，默认是「约 500 条」', (tester) async {
+  testWidgets('MIU-01 三种读取上限都摆出来，默认是「最多 500 条」', (tester) async {
     final provider = _PassiveProvider();
     addTearDown(provider.dispose);
     await _pump(tester, _RecordingRunner(_summary(inserted: 1)), provider);
 
-    expect(find.text('最近 100 条'), findsOneWidget);
-    expect(find.text('约 500 条'), findsOneWidget);
-    expect(find.text('全部（最多约 2 万条）'), findsOneWidget);
+    expect(find.text('最多 100 条'), findsOneWidget);
+    expect(find.text('最多 500 条'), findsOneWidget);
+    expect(find.text('最多 2 万条'), findsOneWidget);
 
     final chips = tester
         .widgetList<ChoiceChip>(find.byType(ChoiceChip))
@@ -128,7 +128,7 @@ void main() {
     await _pump(tester, runner, provider);
 
     await _fillForm(tester);
-    await tester.tap(find.text('全部（最多约 2 万条）'));
+    await tester.tap(find.text('最多 2 万条'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('开始导入'));
     await tester.pumpAndSettle();

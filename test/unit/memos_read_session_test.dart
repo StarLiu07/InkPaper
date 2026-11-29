@@ -706,6 +706,195 @@ void main() {
       expect(result.notes, hasLength(2));
     });
 
+    test('MS-39 现代分页：正好读满上限且没有续页 → 完整清单', () async {
+      final server = _Server((request) async {
+        switch (request.url.path) {
+          case '/api/v1/workspace/profile':
+            return _jsonResponse(_profile('v0.28.0'));
+          case '/api/v1/auth/me':
+            return _jsonResponse(<String, dynamic>{
+              'user': <String, dynamic>{'id': 'u1'},
+            });
+          case '/api/v1/memos':
+            final hasToken = request.url.queryParameters['pageToken'] != null;
+            return _jsonResponse(<String, dynamic>{
+              'memos': <Map<String, dynamic>>[
+                _modernMemo(hasToken ? 'b' : 'a'),
+              ],
+              'nextPageToken': hasToken ? '' : 'p2',
+            });
+        }
+        return _notFound();
+      });
+
+      final session = await MemosReadSession.connect(
+        serverUrl: _base,
+        accessToken: _token,
+        client: server.client,
+      );
+      addTearDown(session.close);
+
+      // 两页正好等于 maxPages，但服务端不再下发续页令牌：这就是读全了。
+      final result = await session.listNotes(pageSize: 10, maxPages: 2);
+      expect(result, isA<MemosNotesComplete>());
+      expect(result.notes.map((note) => note.id).toList(), <String>['a', 'b']);
+      expect(server.countTo('/api/v1/memos'), 2);
+    });
+
+    test('MS-40 现代分页：放宽页数上限后重试 → 完整清单', () async {
+      var pageIndex = 0;
+      final server = _Server((request) async {
+        switch (request.url.path) {
+          case '/api/v1/workspace/profile':
+            return _jsonResponse(_profile('v0.28.0'));
+          case '/api/v1/auth/me':
+            return _jsonResponse(<String, dynamic>{
+              'user': <String, dynamic>{'id': 'u1'},
+            });
+          case '/api/v1/memos':
+            pageIndex++;
+            final isLast = pageIndex >= 3;
+            return _jsonResponse(<String, dynamic>{
+              'memos': <Map<String, dynamic>>[_modernMemo('a$pageIndex')],
+              'nextPageToken': isLast ? '' : 'p$pageIndex',
+            });
+        }
+        return _notFound();
+      });
+
+      final session = await MemosReadSession.connect(
+        serverUrl: _base,
+        accessToken: _token,
+        client: server.client,
+      );
+      addTearDown(session.close);
+
+      final limited = await session.listNotes(pageSize: 10, maxPages: 2);
+      expect(limited, isA<MemosNotesPartial>());
+      expect(
+        (limited as MemosNotesPartial).reason,
+        MemosNotesPartialReason.pageLimitReached,
+      );
+
+      pageIndex = 0;
+      final retried = await session.listNotes(pageSize: 10, maxPages: 3);
+      expect(retried, isA<MemosNotesComplete>());
+      expect(
+        retried.notes.map((note) => note.id).toList(),
+        <String>['a1', 'a2', 'a3'],
+      );
+    });
+
+    test('MS-41 旧版：条数正好等于上限 → 完整清单', () async {
+      final server = _Server((request) async {
+        switch (request.url.path) {
+          case '/api/v1/workspace/profile':
+            return _jsonResponse(_profile('v0.21.0'));
+          case '/api/v1/user/me':
+            return _jsonResponse(<String, dynamic>{
+              'id': 7,
+              'username': 'old-user',
+            });
+          case '/api/v1/memo':
+            return _jsonResponse(<Map<String, dynamic>>[
+              _legacyMemo(101),
+              _legacyMemo(102),
+            ]);
+        }
+        return _notFound();
+      });
+
+      final session = await MemosReadSession.connect(
+        serverUrl: _base,
+        accessToken: _token,
+        client: server.client,
+      );
+      addTearDown(session.close);
+
+      // 旧版一次给整份数组：2 条正好等于上限（2 页 × 每页 1 条）。
+      final result = await session.listNotes(pageSize: 1, maxPages: 2);
+      expect(result, isA<MemosNotesComplete>());
+      expect(
+        result.notes.map((note) => note.id).toList(),
+        <String>['101', '102'],
+      );
+    });
+
+    test('MS-42 旧版：整份数组超过上限 → 部分清单，一条都不给', () async {
+      final server = _Server((request) async {
+        switch (request.url.path) {
+          case '/api/v1/workspace/profile':
+            return _jsonResponse(_profile('v0.21.0'));
+          case '/api/v1/user/me':
+            return _jsonResponse(<String, dynamic>{
+              'id': 7,
+              'username': 'old-user',
+            });
+          case '/api/v1/memo':
+            return _jsonResponse(<Map<String, dynamic>>[
+              _legacyMemo(101),
+              _legacyMemo(102),
+              _legacyMemo(103),
+            ]);
+        }
+        return _notFound();
+      });
+
+      final session = await MemosReadSession.connect(
+        serverUrl: _base,
+        accessToken: _token,
+        client: server.client,
+      );
+      addTearDown(session.close);
+
+      final result = await session.listNotes(pageSize: 1, maxPages: 2);
+      expect(result, isA<MemosNotesPartial>());
+      final partial = result as MemosNotesPartial;
+      expect(partial.reason, MemosNotesPartialReason.pageLimitReached);
+      // 截断的清单会让引用改写指向不存在的目标，所以一条都不返回。
+      expect(partial.notes, isEmpty);
+      expect(partial.detail, contains('3 条'));
+      expect(partial.detail, contains('2 条'));
+    });
+
+    test('MS-43 旧版：放宽上限后重试 → 完整清单', () async {
+      final server = _Server((request) async {
+        switch (request.url.path) {
+          case '/api/v1/workspace/profile':
+            return _jsonResponse(_profile('v0.21.0'));
+          case '/api/v1/user/me':
+            return _jsonResponse(<String, dynamic>{
+              'id': 7,
+              'username': 'old-user',
+            });
+          case '/api/v1/memo':
+            return _jsonResponse(<Map<String, dynamic>>[
+              _legacyMemo(101),
+              _legacyMemo(102),
+              _legacyMemo(103),
+            ]);
+        }
+        return _notFound();
+      });
+
+      final session = await MemosReadSession.connect(
+        serverUrl: _base,
+        accessToken: _token,
+        client: server.client,
+      );
+      addTearDown(session.close);
+
+      final limited = await session.listNotes(pageSize: 1, maxPages: 2);
+      expect(limited, isA<MemosNotesPartial>());
+
+      final retried = await session.listNotes(pageSize: 3, maxPages: 1);
+      expect(retried, isA<MemosNotesComplete>());
+      expect(
+        retried.notes.map((note) => note.id).toList(),
+        <String>['101', '102', '103'],
+      );
+    });
+
     test('MS-18 清单页不是 JSON 对象 → 失败态', () async {
       final server = _Server((request) async {
         switch (request.url.path) {

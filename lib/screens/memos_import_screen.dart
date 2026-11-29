@@ -226,12 +226,13 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
             ),
             const SizedBox(height: 20),
             Text(
-              l10n?.memosReadScope ?? '读取范围',
+              l10n?.memosReadScope ?? '读取上限',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             Text(
-              l10n?.memosReadScopeHint ?? '读满选定范围才写库；超出范围会停下并提示，可以调大范围后重试。',
+              l10n?.memosReadScopeHint ??
+                  '这是本次要读取的完整清单上限。清单没读全就整次不写库，可以调大上限后重试。',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.4,
@@ -278,11 +279,11 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
   ) {
     switch (preset) {
       case MemosImportScopePreset.recent:
-        return l10n?.memosScopeRecent ?? '最近 100 条';
+        return l10n?.memosScopeRecent ?? '最多 100 条';
       case MemosImportScopePreset.extended:
-        return l10n?.memosScopeExtended ?? '约 500 条';
+        return l10n?.memosScopeExtended ?? '最多 500 条';
       case MemosImportScopePreset.everything:
-        return l10n?.memosScopeEverything ?? '全部（最多约 2 万条）';
+        return l10n?.memosScopeEverything ?? '最多 2 万条';
     }
   }
 
