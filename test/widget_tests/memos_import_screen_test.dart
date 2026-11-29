@@ -185,7 +185,7 @@ void main() {
     expect(find.textContaining('没有写入'), findsWidgets);
     expect(provider.refreshCount, 0);
 
-    // 点结果卡上的重试会真的再跑一次（提示条里也有一个「重试」，所以按 key 定位）。
+    // 点结果卡上的重试会真的再跑一次。
     // 结果卡在测试视口外，先滚到可见位置再点。
     final retryButton =
         find.byKey(const ValueKey<String>('memosImportRetryButton'));
@@ -212,9 +212,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('导入未完成'), findsOneWidget);
-    // 结果卡与提示条会同时出现，所以这里是 findsWidgets 而不是 findsOneWidget。
-    expect(find.text('访问令牌无效或已过期'), findsWidgets);
-    expect(find.text('重试'), findsWidgets);
+    expect(find.text('访问令牌无效或已过期'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'http://192.168.0.2:5230/',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('导入未完成'), findsNothing);
+    expect(find.text('访问令牌无效或已过期'), findsNothing);
+    expect(runner.runCount, 1);
   });
 
   testWidgets('MIU-06 地址或令牌没填就不发请求，只提示', (tester) async {

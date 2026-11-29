@@ -41,6 +41,12 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
 
   MemosImportRunner get _runner => widget.runner ?? MemosImportRunner();
 
+  void _clearFailedResult() {
+    if (_summary?.isSuccess == false) {
+      setState(() => _summary = null);
+    }
+  }
+
   Future<void> _runImport() async {
     if (_isRunning) {
       return;
@@ -82,7 +88,7 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
         return;
       }
       setState(() => _isRunning = false);
-      SnackBarUtils.showError(context, '$e', onRetry: _runImport);
+      SnackBarUtils.showError(context, '$e', maxLines: 3);
       return;
     }
 
@@ -110,13 +116,6 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
         result.isNoop
             ? (l10n?.memosImportNoop ?? '没有需要导入的新笔记')
             : (l10n?.memosImportFinished ?? '导入完成'),
-      );
-    } else {
-      SnackBarUtils.showError(
-        context,
-        result.errorDetail ?? (l10n?.memosImportFailed ?? '导入失败，可稍后重试'),
-        onRetry: _runImport,
-        maxLines: 3,
       );
     }
   }
@@ -200,6 +199,7 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
             TextField(
               controller: _serverController,
               enabled: !_isRunning,
+              onChanged: (_) => _clearFailedResult(),
               keyboardType: TextInputType.url,
               autocorrect: false,
               decoration: InputDecoration(
@@ -213,6 +213,7 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
             TextField(
               controller: _tokenController,
               enabled: !_isRunning,
+              onChanged: (_) => _clearFailedResult(),
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
@@ -352,6 +353,13 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
                     ),
                   ),
                 ),
+                if (!summary.isSuccess)
+                  IconButton(
+                    tooltip:
+                        MaterialLocalizations.of(context).closeButtonTooltip,
+                    onPressed: _clearFailedResult,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
               ],
             ),
             const SizedBox(height: 8),
@@ -439,7 +447,6 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  // 提示条里也有一个「重试」，给结果卡上的这个一个稳定的 key。
                   key: const ValueKey<String>('memosImportRetryButton'),
                   onPressed: _isRunning ? null : _runImport,
                   icon: const Icon(Icons.refresh_rounded, size: 18),
