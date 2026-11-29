@@ -2750,7 +2750,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              l10n?.searchResultsCount(count) ?? '找到 $count 条结果',
+              _searchHasMore
+                  ? l10n?.searchLoadedCount(count) ?? '已显示 $count 条结果'
+                  : l10n?.searchResultsCount(count) ?? '找到 $count 条结果',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

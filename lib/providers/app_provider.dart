@@ -2353,47 +2353,41 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
   /// 为笔记设置提醒时间
   Future<bool> setNoteReminder(String noteId, DateTime reminderTime) async {
-    try {
-      // 查找笔记
-      final noteIndex =
-          _notesStore.notes.indexWhere((note) => note.id == noteId);
-      if (noteIndex == -1) {
-        throw Exception('笔记不存在');
-      }
-
-      final note = _notesStore.notes[noteIndex];
-
-      // 设置通知（传递原始noteId字符串）
-      final success =
-          await _reminderStore.appNotificationService.scheduleNoteReminder(
-        noteId: noteId.hashCode,
-        noteIdString: noteId, // 🔥 传递原始字符串ID
-        title: '📝 笔记提醒',
-        body: note.content.length > 50
-            ? '${note.content.substring(0, 50)}...'
-            : note.content,
-        reminderTime: reminderTime,
-      );
-
-      if (!success) {
-        return false;
-      }
-
-      // 通知调度成功后再写入提醒时间，避免失败时 UI 显示假提醒。
-      final updatedNote = note.copyWith(reminderTime: reminderTime);
-      _notesStore.notes[noteIndex] = updatedNote;
-      await _databaseService.updateNote(updatedNote);
-
-      notifyListeners();
-
-      if (kDebugMode) {
-        debugPrint('AppProvider: 成功设置笔记提醒，时间: $reminderTime');
-      }
-
-      return success;
-    } on Object {
-      rethrow;
+    // 搜索和详情可以打开不在首页分页窗口中的笔记。
+    final note =
+        getNoteById(noteId) ?? await _databaseService.getNoteById(noteId);
+    if (note == null) {
+      throw Exception('笔记不存在');
     }
+
+    final notificationId = noteId.hashCode;
+    final notifications = _reminderStore.appNotificationService;
+    final scheduled = await notifications.scheduleNoteReminder(
+      noteId: notificationId,
+      noteIdString: noteId,
+      title: '📝 笔记提醒',
+      body: note.content.length > 50
+          ? '${note.content.substring(0, 50)}...'
+          : note.content,
+      reminderTime: reminderTime,
+    );
+    if (!scheduled) {
+      return false;
+    }
+
+    final saved =
+        await _databaseService.setNoteReminderTime(noteId, reminderTime);
+    if (!saved) {
+      await notifications.cancelNoteReminder(notificationId);
+      return false;
+    }
+    final noteIndex = _notesStore.notes.indexWhere((note) => note.id == noteId);
+    if (noteIndex != -1) {
+      _notesStore.notes[noteIndex] =
+          _notesStore.notes[noteIndex].copyWith(reminderTime: reminderTime);
+    }
+    notifyListeners();
+    return true;
   }
 
   /// 🔥 清理过期的提醒通知（保留最近30天的记录）

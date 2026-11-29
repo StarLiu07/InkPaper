@@ -11,10 +11,12 @@
 // - 库里也没有的 ID 才抛「笔记不存在」。
 // ============================================================
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/services/notification_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<Database> _openTestDb() async {
@@ -64,6 +66,49 @@ void main() {
     provider.dispose();
     DatabaseService.debugOverrideDatabase(null);
     await db.close();
+  });
+
+  test('首页窗口外的笔记可设置提醒，落库不覆盖正文', () async {
+    final note = _noteWithReminder('off-window-schedule');
+    await DatabaseService.upsertNote(db, note);
+    expect(provider.getNoteById(note.id), isNull);
+    final when = DateTime.now().add(const Duration(minutes: 5));
+    MethodCall? nativeCall;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const plugin = MethodChannel('dexterous.com/flutter/local_notifications');
+    messenger.setMockMethodCallHandler(plugin, (_) async => true);
+    messenger.setMockMethodCallHandler(
+      NotificationService.platform,
+      (call) async {
+        if (call.method != 'scheduleAlarm') {
+          return true;
+        }
+        nativeCall = call;
+        await db.update(
+          'notes',
+          {'content': '调度期间编辑的正文'},
+          where: 'id = ?',
+          whereArgs: [note.id],
+        );
+        return true;
+      },
+    );
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(plugin, null);
+      messenger.setMockMethodCallHandler(NotificationService.platform, null);
+      NotificationService.noteIdMapping.remove(note.id.hashCode);
+    });
+
+    expect(await provider.setNoteReminder(note.id, when), isTrue);
+    expect(nativeCall?.method, 'scheduleAlarm');
+    final arguments = nativeCall?.arguments as Map<Object?, Object?>?;
+    expect(arguments?['noteIdString'], note.id);
+    expect(arguments?['triggerTime'], when.millisecondsSinceEpoch);
+    final reloaded = await DatabaseService().getNoteById(note.id);
+    expect(reloaded?.reminderTime, when);
+    expect(reloaded?.content, '调度期间编辑的正文');
+    expect(provider.getNoteById(note.id), isNull);
   });
 
   group('cancelNoteReminder 覆盖首页窗口外的笔记', () {

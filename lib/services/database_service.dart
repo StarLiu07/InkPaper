@@ -489,6 +489,21 @@ class DatabaseService {
     return updated > 0;
   }
 
+  /// 为现有笔记写入提醒时间，保留数据库里的其它字段。
+  Future<bool> setNoteReminderTime(String id, DateTime time) async {
+    final db = await database;
+    final updated = await db.update(
+      'notes',
+      {'reminder_time': time.toIso8601String()},
+      where: "id = ? AND IFNULL(rowStatus, 'NORMAL') <> 'DELETED'",
+      whereArgs: [id],
+    );
+    if (updated > 0) {
+      _bumpNotesRevision();
+    }
+    return updated > 0;
+  }
+
   /// 修正历史数据里「updatedAt 早于 createdAt」的行（时区错位一天等）。
   ///
   /// 读路径已经在 [Note] 构造函数里做过钳制，这里把库里的原始值也写正，

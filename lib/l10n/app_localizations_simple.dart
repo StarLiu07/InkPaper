@@ -323,6 +323,9 @@ class AppLocalizationsSimple {
   String searchResultsCount(int count) =>
       _t('searchResultsCount', fallback: '找到 {count} 条结果')
           .replaceAll('{count}', count.toString());
+  String searchLoadedCount(int count) =>
+      _t('searchLoadedCount', fallback: '已显示 {count} 条结果')
+          .replaceAll('{count}', count.toString());
   String get noSearchResults => _t('noSearchResults', fallback: '没有找到相关笔记');
 
   // ===== 排序 =====

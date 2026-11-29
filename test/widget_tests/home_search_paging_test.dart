@@ -302,6 +302,7 @@ void main() {
     );
     await _settle(tester);
     expect(pending.containsKey('工作|a'), isTrue);
+    expect(find.text('已显示 1 条结果'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, '灵感');
     await tester.pump(const Duration(milliseconds: 300));
@@ -310,6 +311,7 @@ void main() {
     );
     await _settle(tester);
     expect(find.text('灵感 结果', findRichText: true), findsOneWidget);
+    expect(find.text('找到 1 条结果'), findsOneWidget);
 
     // 旧续页这时候才回来
     pending['工作|a']!.complete(

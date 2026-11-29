@@ -128,6 +128,10 @@ class Translations {
       'zh': '找到 {count} 条结果',
       'en': '{count} results',
     },
+    'searchLoadedCount': {
+      'zh': '已显示 {count} 条结果',
+      'en': '{count} results shown',
+    },
     'noSearchResults': {
       'zh': '没有找到相关笔记',
       'en': 'No matching notes',
