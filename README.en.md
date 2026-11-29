@@ -1,6 +1,6 @@
 # 小纸 (InkPaper)
 
-InkPaper is an Android note-taking app for personal knowledge capture. Local note-taking is recommended, and you can also connect to a self-hosted Memos server for sync. The app supports Memos-compatible Markdown, images, tags, reminders, search, WebDAV backup, import/export, system sharing, widgets, and optional AI-assisted writing.
+InkPaper is an Android note-taking app for personal knowledge capture. Notes live on the device: the app does not connect to any note server and never syncs in the background. If you used Memos before, "Import from Memos" under Backup & Import reads your old notes into the app once; attachments downloaded during that import stay available offline, while ordinary external links in note content still need a network connection. The app supports Markdown, images, tags, reminders, search, WebDAV backup, import/export, system sharing, widgets, and optional AI-assisted writing.
 
 [Latest release](https://gitee.com/liudengxing233/ink-paper/releases/latest) · [GitHub repo](https://github.com/liudengxing/InkPaper) · [Issues](https://github.com/liudengxing/InkPaper/issues) · [中文](README.md)
 
@@ -12,7 +12,8 @@ The current source has passed Android device installation checks. See the releas
 
 ## Features
 
-- Local notes, official server sync, and self-hosted Memos sync.
+- Local notes that stay offline by default, plus "Import from Memos" for migrating old notes.
+- Attachments downloaded during import work offline; ordinary external links in note content still need a network connection.
 - Markdown rendering, todos, links, images, and tags.
 - Hierarchical tags such as `#work/projectA`.
 - Full-text search, pinning, reminders, and random review.
@@ -20,7 +21,7 @@ The current source has passed Android device installation checks. See the releas
 - Swipe left on a home card to find related notes offline and see what connects them.
 - Image upload, preview, saving, and multi-image browsing.
 - WebDAV backup and restore, with optional image backup.
-- Import from Flomo, WeRead, and other sources.
+- Import from Flomo, WeRead, and other sources, plus "Import from Memos".
 - Android system share targets.
 - Quick-note and random-review widgets.
 - AI-assisted writing, custom prompts, and six AI Insight lenses with an optional analysis summary.

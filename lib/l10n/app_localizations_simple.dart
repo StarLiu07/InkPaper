@@ -415,7 +415,7 @@ class AppLocalizationsSimple {
   String get gettingStarted => _t('gettingStarted', fallback: '开始使用');
   String get noteFeatures => _t('noteFeatures', fallback: '笔记功能');
   String get tagFeatures => _t('tagFeatures', fallback: '标签功能');
-  String get dataSync => _t('dataSync', fallback: '数据同步');
+  String get dataSync => _t('dataSync', fallback: '数据与备份');
   String get formatEditing => _t('formatEditing', fallback: '格式编辑');
   String get commonQuestions => _t('commonQuestions', fallback: '常见问题');
 

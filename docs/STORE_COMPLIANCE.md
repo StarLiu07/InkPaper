@@ -10,14 +10,15 @@ Google Play requires apps with account creation to provide an in-app path for de
 
 Current app-side status:
 
-- In-app deletion path exists at `Settings > Account and Data Deletion`.
-- Public deletion URL is `https://inkpaper.cn/account-deletion.html`.
+- The app has no account system: notes live in the local database and the app never registers or signs in to a note server. There is therefore no in-app account to delete, and no in-app account-deletion screen.
+- The one server contact is "Import from Memos", which the user starts explicitly with their own server address and access token; the token is used only inside that import session and is not stored afterwards.
+- Public deletion URL is `https://inkpaper.cn/account-deletion.html` (covers the removed account system and any data a user may have stored on our services).
 - Android manifest does not request broad photo/video access or exact-alarm special access. User-created reminders fall back to normal system alarms when exact scheduling is unavailable.
 
 Before Google Play submission:
 
-- Confirm the Data safety form discloses account/profile data, user content, photos/files, optional AI/WebDAV/Memos transfer, feedback, crash diagnostics, and Android analytics only when actually enabled.
-- In the account deletion answers, provide `https://inkpaper.cn/account-deletion.html`.
+- Confirm the Data safety form discloses user content, photos/files, the optional Memos import (one-off read-only access to a server the user enters), optional AI and WebDAV transfer, feedback, crash diagnostics, and Android analytics only when actually enabled.
+- In the account deletion answers, state that the app has no account system and provide `https://inkpaper.cn/account-deletion.html` for users who created data on our services.
 - Reminders use normal system alarm fallback on Android 12+ when exact scheduling is unavailable; do not request exact-alarm special access unless the product is changed to a policy-eligible alarm/calendar use case.
 - Build the signed AAB with the production keystore and verify upload signing configuration before rollout.
 

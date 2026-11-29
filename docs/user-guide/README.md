@@ -23,9 +23,10 @@ Welcome to InkPaper! This guide will help you get started and make the most of a
 - [Note References](features/references.md) - Linking notes together
 - [Smart Reminders](features/reminders.md) - Never forget important items
 
-### Sync & Backup
-- [Local Mode](sync/local-mode.md) - Using without server
-- [Cloud Sync](sync/cloud-sync.md) - Syncing with Memos server
+### Backup & Import
+- [Local Mode](sync/local-mode.md) - Using without a server
+- [Import from Memos](getting-started.md#-migrating-notes-from-memos-optional) - One-time migration of old notes
+- [WebDAV Backup](sync/webdav.md) - Back up to your own storage
 - [Import & Export](sync/import-export.md) - Backup your data
 
 ### Customization
@@ -47,7 +48,7 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 - 📝 **Capture Ideas Quickly** - Write notes with full Markdown support
 - ✅ **Manage Tasks** - Interactive todo lists
 - 🎤 **Voice Input** - Convert speech to text
-- ☁️ **Sync Everywhere** - Optional cloud sync or local-only mode
+- 💾 **Your Data Stays Yours** - Notes live on the device, with optional WebDAV backup
 - 🤖 **AI-Powered** - Intelligent note enhancement
 - 🔒 **Privacy First** - Your data, your control
 
@@ -57,15 +58,15 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 
 ### 1. Choose Your Mode
 
-**Local Mode** (No server needed)
+**Local Mode** (Default)
 - All data stays on your device
 - No account required
-- Perfect for personal use
+- No network requests in daily use
 
-**Cloud Sync Mode** (Optional)
-- Sync across devices
-- Requires Memos server
-- Great for team collaboration
+**Coming from Memos?** (Optional)
+- Open **Backup & Import → Import from Memos** to read old notes into the app once
+- Attachments downloaded during the import work offline; ordinary external links still need a network connection
+- It is an import, not a sync: nothing keeps talking to the old server
 
 ### 2. Create Your First Note
 
@@ -95,7 +96,7 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 1. [Todo Lists](features/todo-lists.md)
 2. [Voice Input](features/voice-input.md)
 3. [Note References](features/references.md)
-4. [Cloud Sync Setup](sync/cloud-sync.md)
+4. [Import from Memos](getting-started.md#-migrating-notes-from-memos-optional)
 
 ### For Advanced Users
 2. [AI Assistant](features/ai-assistant.md)
@@ -132,14 +133,14 @@ InkPaper is a powerful yet simple note-taking app that helps you:
 | 📊 Heatmap | Track activity | [Learn More](features/heatmap.md) |
 | 🔗 References | Link notes together | [Learn More](features/references.md) |
 
-### Sync & Backup
+### Backup & Import
 
 | Feature | Description | Guide |
 |---------|-------------|-------|
 | 💾 Local Mode | No server needed | [Learn More](sync/local-mode.md) |
-| ☁️ Cloud Sync | Sync across devices | [Learn More](sync/cloud-sync.md) |
+| 📥 Import from Memos | One-time migration of old notes | [Learn More](getting-started.md#-migrating-notes-from-memos-optional) |
 | 📤 Export | Backup your data | [Learn More](sync/import-export.md) |
-| 🔄 WebDAV | Alternative sync | [Learn More](sync/webdav.md) |
+| 🔄 WebDAV | Back up to your own storage | [Learn More](sync/webdav.md) |
 
 ---
 

@@ -67,7 +67,7 @@ class Translations {
     'noVideoNotes': {'zh': '还没有带视频的笔记', 'en': 'No notes with videos yet'},
     'allTags': {'zh': '全部标签', 'en': 'All Tags'},
     'account': {'zh': '账户', 'en': 'Account'},
-    'dataSync': {'zh': '数据同步', 'en': 'Data Sync'},
+    'dataSync': {'zh': '数据与备份', 'en': 'Data & Backup'},
     'notifications': {'zh': '通知', 'en': 'Notifications'},
     'help': {'zh': '帮助', 'en': 'Help'},
     'about': {'zh': '关于', 'en': 'About'},

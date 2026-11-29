@@ -18,27 +18,20 @@ Welcome! This guide will help you get up and running with InkPaper in just a few
 
 ### 1. Welcome Screen
 
-When you first open InkPaper, you'll see the welcome screen with two options:
+When you first open InkPaper, you start in local mode: notes are stored on your device and the app does not connect to any note server.
 
-#### Option A: Local Mode (Recommended for Beginners)
+#### Local Mode
 - ✅ No setup required
 - ✅ All data stored on your device
-- ✅ Perfect for personal use
+- ✅ No network requests in daily use
 
 **Choose this if:**
 - You want to start immediately
-- You don't need multi-device sync
 - You value privacy and offline access
 
-#### Option B: Cloud Sync Mode
-- Requires Memos server
-- Syncs across devices
-- Great for teams
+#### Coming from Memos?
 
-**Choose this if:**
-- You have a Memos server
-- You need multi-device access
-- You want backup in the cloud
+InkPaper no longer syncs with a Memos server. Notes stop on the device. If you used Memos before, open **Backup & Import → Import from Memos** and read your old notes into the app once. Attachments downloaded during that import are available offline; ordinary external links in note content still need a network connection.
 
 ### 2. Privacy Policy
 
@@ -184,52 +177,29 @@ Organize with tags:
 
 ---
 
-## ☁️ Setting Up Cloud Sync (Optional)
+## 🔁 Migrating Notes from Memos (Optional)
 
-If you chose Cloud Sync Mode or want to enable it later:
+If you used Memos before, you can read those notes into InkPaper once. This is an import, not a sync: after it finishes, nothing keeps talking to the old server.
 
-### Step 1: Deploy Memos Server
+### Step 1: Open the import screen
 
-**Option A: Docker (Recommended)**
-```bash
-docker run -d \
-  --name memos \
-  --publish 5230:5230 \
-  --volume ~/.memos/:/var/opt/memos \
-  neosmemo/memos:latest
-```
+**Backup & Import → Import from Memos**
 
-**Option B: Use Demo Server**
-- Server: `https://memos.didichou.site`
-- *For testing only, data may be cleared*
+### Step 2: Fill in the connection
 
-### Step 2: Configure InkPaper
+1. Server address, for example `https://your-domain.com`
+2. Access token from your Memos account
+3. Pick a read limit — the size of the complete note list you are willing to read
 
-1. Open **Settings → Server Info**
-2. Enter server address:
-   ```
-   http://your-server:5230
-   ```
-   or
-   ```
-   https://your-domain.com
-   ```
-3. Tap **Save**
+The token is only used for this import session and is not stored afterwards.
 
-### Step 3: Create Account or Login
+### Step 3: Read the list and write
 
-1. Tap **Register** for new account
-2. Or **Login** with existing credentials
-3. Enter username and password
-4. Tap **Sign In**
-
-### Step 4: First Sync
-
-- Notes sync automatically
-- Pull down to refresh manually
-- Check sync status in Settings
-
----
+- The app reads the note list first; if the list does not fit the limit you chose, nothing is written and you can raise the limit and retry
+- Attachments are downloaded to this device during the import, so they stay available offline
+- Ordinary external links in note content still need a network connection
+- Notes already in the app are skipped, so a repeated import does not overwrite your local edits
+- Notes whose attachments could not be completed are skipped as a whole and reported, so you can retry
 
 ## 📚 Next Steps
 
@@ -272,7 +242,7 @@ Now that you're set up, explore these features:
 ### Data Safety
 - Export notes regularly (Settings → Import/Export)
 - Keep backups of important notes
-- Test cloud sync if enabled
+- Optionally configure WebDAV and back up to your own storage
 
 ---
 
@@ -290,11 +260,11 @@ Now that you're set up, explore these features:
 - Check device microphone
 - Try in quiet environment
 
-**Sync not working?**
-- Check internet connection
-- Verify server address
-- Check Memos server status
-- Use a supported Memos server; InkPaper detects v0.21.x to v0.28.x API differences
+**Import from Memos not working?**
+- Check internet connection and that the server address is reachable
+- Make sure the access token is valid and not expired
+- If the note list is larger than your read limit, raise the limit and retry — nothing is written until the whole list fits
+- Attachments larger than the per-file limit are skipped and the affected note is retried on the next import
 
 **Images not loading?**
 - Check storage space

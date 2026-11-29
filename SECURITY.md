@@ -52,23 +52,25 @@ We release security updates for the following versions:
 - Data is stored in SQLite database
 - Sensitive tokens are stored in secure storage (Android Keystore)
 
-#### Server Sync Mode
-- Data is synced to the official server or the Memos server you configure
-- Connections use HTTPS encryption (recommended)
-- Authentication tokens are stored securely
-- Data in self-hosted Memos, WebDAV, AI, or other third-party services is processed by the service you choose
+#### Import and Backup Mode
+- The app does not sync with any note server and never talks to one in the background
+- "Import from Memos" is a one-time, read-only migration: it needs a server address and an access token, and both are used only inside that import session
+- Attachments downloaded during an import are stored in the app's private directory and work offline
+- Ordinary external links in note content still require a network connection and are requested from the site you linked to
+- WebDAV backup sends your notes to the WebDAV server you configure, over HTTPS when your server supports it
+- Data in Memos servers, WebDAV, AI, or other third-party services is processed by the service you choose
 
 ### Privacy
 
 #### What We Collect
-- Official server account profile and user content only when you choose to sign in to the official server
+- Memos account identity and note content only when you start an import and connect to the server you entered
 - Feedback content and diagnostic context only when you submit feedback or enable related diagnostics
 - Crash diagnostics only when the build enables error reporting
 
 #### What We DON'T Collect
 - ❌ We do not sell personal information
 - ❌ We do not read private notes for advertising profiles
-- ❌ We do not access self-hosted Memos, WebDAV, or AI service data unless you configure and use those features in the app
+- ❌ We do not access Memos, WebDAV, or AI service data unless you configure and use those features in the app
 
 For more details, see our [Privacy Policy](https://inkpaper.cn/privacy.html)
 
@@ -92,7 +94,7 @@ InkPaper uses the following third-party services:
 ### Permissions
 
 #### Android Permissions
-- **INTERNET** - For server sync (only used in sync mode)
+- **INTERNET** - For features you start yourself: import, WebDAV backup, AI, and update checks
 - **RECORD_AUDIO** - For voice-to-text feature
 - **READ_EXTERNAL_STORAGE** / **WRITE_EXTERNAL_STORAGE** - For image management
 - **CAMERA** - For taking photos
@@ -101,8 +103,8 @@ InkPaper uses the following third-party services:
 
 ### Best Practices for Users
 
-1. **Use HTTPS** - Always use HTTPS for server connections, never HTTP in production
-2. **Strong Passwords** - Use strong, unique passwords for your Memos account
+1. **Use HTTPS** - Always use HTTPS for import and WebDAV connections, never HTTP in production
+2. **Protect Import Tokens** - Create a dedicated, short-lived access token for a Memos import and revoke it afterwards
 3. **Keep Updated** - Always use the latest version of InkPaper
 4. **Secure Your Device** - Use device lock (PIN/password/biometrics)
 5. **Review Permissions** - Only grant permissions you need

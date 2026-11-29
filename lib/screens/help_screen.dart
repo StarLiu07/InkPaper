@@ -33,7 +33,7 @@ class _HelpScreenState extends State<HelpScreen> {
       l10n?.gettingStarted ?? '开始使用',
       l10n?.noteFeatures ?? '笔记功能',
       l10n?.tagFeatures ?? '标签功能',
-      l10n?.dataSync ?? '数据同步',
+      l10n?.dataSync ?? '数据与备份',
       l10n?.formatEditing ?? '格式编辑',
       l10n?.commonQuestions ?? '常见问题',
     ];
@@ -372,7 +372,7 @@ class _HelpScreenState extends State<HelpScreen> {
         );
       case 3:
         return _buildHelpTopic(
-          icon: Icons.sync,
+          icon: Icons.backup_outlined,
           header: _helpText(zh: '数据与备份', en: 'Data and Backup'),
           description: _helpText(
             zh: '笔记存在哪里、怎么备份、怎么换设备',
@@ -525,7 +525,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - 主页右下角“+”按钮快速创建
 - 支持工具栏格式化，不要求用户手写 Markdown
 - 支持图片、链接、列表、待办、引用等常用格式
-- 支持离线发布，网络恢复后再同步
+- 笔记保存在本机，保存即生效，不需要联网
 
 ### 编辑现有笔记
 - 点击笔记卡片进入详情页
@@ -542,7 +542,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - Tap “+” on the home screen
 - Use toolbar formatting instead of writing Markdown by hand
 - Supports images, links, lists, todos, quotes, and common formats
-- Supports offline posting and syncs after the network recovers
+- Notes are saved on this device and take effect immediately; no network needed
 
 ### Edit a note
 - Tap a note card to open the detail page
@@ -667,6 +667,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 
 ### 不需要服务器
 - 应用不再连接任何笔记服务器：启动、下拉刷新、新建、编辑、删除都不会发同步请求
+- 唯一会主动读旧服务器的是你亲手点开的「从 Memos 导入」，它只用一次性的只读会话
 - 只有你自己打开的 AI 洞察、Notion、微信读书等功能才会联网，它们各自需要独立的 API Key
         ''',
         en: '''
@@ -677,6 +678,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 
 ### No server required
 - The app no longer connects to any notes server: launch, pull-to-refresh, create, edit, and delete make no sync requests
+- The only thing that reaches an old server is "Import from Memos", which you start yourself and which uses a one-off read-only session
 - Only the features you enable yourself (AI insight, Notion, WeRead) use the network, each with its own API key
         ''',
       );
@@ -693,6 +695,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - WebDAV 是备份/恢复，不是实时双向协作
 - 恢复是合并而不是替换：本地独有的笔记保留，两边都有的笔记取较新版本；恢复前应用会先在 WebDAV emergency 目录保存一份本地应急快照
 - 视频和无法访问的远程图片不会被备份
+- 备份里包含已下载到本机的附件，恢复后可以离线使用；正文里的普通外链仍需联网
         ''',
         en: '''
 ### What it does
@@ -705,6 +708,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - WebDAV is backup/restore, not real-time two-way collaboration
 - Restore merges into local notes instead of replacing them: local-only notes are kept and notes on both sides keep the newer version; the app first saves a local emergency snapshot under the WebDAV emergency folder
 - Videos and inaccessible remote images are not backed up
+- Backups include attachments already downloaded to this device, so they work offline after a restore; ordinary external links in note content still need a network connection
         ''',
       );
 
@@ -713,7 +717,15 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### 当前入口
 - 本地备份与恢复
 - Flomo 数据导入
+- 从 Memos 导入（一次性迁移旧笔记）
 - WebDAV 备份与恢复
+
+### 从 Memos 导入
+- 需要服务器地址和访问令牌，令牌只用于这次导入，不会保存
+- 先读完整清单再写库：清单超出所选上限就整次不写，可以调大上限后重试
+- 导入时下载的附件保存在本机，可以离线使用
+- 正文里的普通外链仍需联网
+- 已经在库里的笔记会跳过，重复导入不会覆盖本地修改
 
 ### 加密备份
 - 本地备份可选密码加密
@@ -728,7 +740,15 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### Current entry points
 - Local backup and restore
 - Flomo data import
+- Import from Memos (one-time migration of old notes)
 - WebDAV backup and restore
+
+### Import from Memos
+- Needs a server address and an access token; the token is used only for this import and is not stored
+- The whole list is read before anything is written: if it does not fit the limit you choose, nothing is written and you can raise the limit and retry
+- Attachments downloaded during the import are saved on this device and work offline
+- Ordinary external links in note content still need a network connection
+- Notes already in the app are skipped, so a repeated import does not overwrite local edits
 
 ### Encrypted backups
 - Local backups can be password encrypted
