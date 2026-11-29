@@ -376,6 +376,13 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
                 textColor: textColor,
                 secondaryColor: secondaryColor,
               ),
+              if (stats.repairedAttachmentNotes > 0)
+                _buildStatRow(
+                  l10n?.memosStatRepairedAttachments ?? '已补回附件的笔记',
+                  '${stats.repairedAttachmentNotes}',
+                  textColor: textColor,
+                  secondaryColor: secondaryColor,
+                ),
               if (summary.skippedTotal > 0)
                 _buildStatRow(
                   l10n?.memosStatSkipped ?? '跳过（已导入或已在回收站）',

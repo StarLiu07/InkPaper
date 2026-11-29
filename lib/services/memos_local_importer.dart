@@ -23,6 +23,7 @@ enum MemosImportRejectReason {
 class MemosImportStats {
   const MemosImportStats({
     this.inserted = 0,
+    this.repairedAttachmentNotes = 0,
     this.skippedExisting = 0,
     this.skippedDuplicate = 0,
     this.skippedDeleted = 0,
@@ -37,6 +38,9 @@ class MemosImportStats {
 
   /// 真正新写进本地库的条数。
   final int inserted;
+
+  /// 重导时只修复了本地附件链接的笔记数。
+  final int repairedAttachmentNotes;
 
   /// 本地已经有同一个本地 ID（之前导入过）而跳过的条数。
   final int skippedExisting;
@@ -71,7 +75,7 @@ class MemosImportStats {
   /// 附件失败原因（`远端 ID: 原因`），供界面显示「这几条可以重试」。
   final List<String> attachmentFailures;
 
-  bool get hasChanges => inserted > 0;
+  bool get hasChanges => inserted > 0 || repairedAttachmentNotes > 0;
 
   @override
   String toString() =>
@@ -315,6 +319,7 @@ class MemosLocalImporter {
       attachmentDownload ?? _attachmentDownload,
     );
     final prepared = <Note>[];
+    final repairSnapshots = <String, Note>{};
     // 附件文件名是确定性的：同一远端资源在多次导入里落到同一个文件上。早先
     // 批次已提交的笔记可能正引用着那个文件，所以**回滚只能清本次新建的文件**
     // （`createdFiles`）；`savedAttachments` 统计的是本次写成功的全部文件，
@@ -322,20 +327,28 @@ class MemosLocalImporter {
     final savedFiles = <String>[];
     final createdFiles = <String>[];
     final attachmentFailures = <String>[];
+    var failedAttachmentNotes = 0;
     var skippedExisting = 0;
     for (final entry in plan.entries) {
-      // 已经导入过的行在附件阶段之前就跳过：不重复下载，也不覆盖本地正文。
-      // 这里查裸表而不是 active_notes 视图，与事务内的 _noteExists 口径一致
-      // （软删的行同样算「已存在」）。
+      Note? existing;
       if (await _noteExistsInDatabase(entry.localId)) {
-        skippedExisting++;
-        continue;
+        existing = persister == null
+            ? null
+            : await _database.getNoteById(entry.localId);
+        if (existing == null) {
+          skippedExisting++;
+          continue;
+        }
       }
 
       var content = entry.content;
       var resourceList = const <Map<String, dynamic>>[];
-      if (persister != null && entry.remote.hasAttachments) {
-        final persisted = await persister.persist(entry.remote);
+      if (persister != null) {
+        final persisted = await persister.persist(
+          entry.remote,
+          content: entry.content,
+          existing: existing,
+        );
         savedFiles.addAll(persisted.savedFiles);
         createdFiles.addAll(persisted.createdFiles);
         if (!persisted.isComplete) {
@@ -351,6 +364,21 @@ class MemosLocalImporter {
           savedFiles.removeWhere(persisted.savedFiles.contains);
           attachmentFailures.addAll(
             persisted.failures.map((failure) => '${entry.remote.id}: $failure'),
+          );
+          failedAttachmentNotes++;
+          continue;
+        }
+        if (existing != null) {
+          if (persisted.savedFiles.isEmpty) {
+            skippedExisting++;
+            continue;
+          }
+          repairSnapshots[existing.id] = existing;
+          prepared.add(
+            existing.copyWith(
+              content: persisted.content,
+              resourceList: persisted.resourceList,
+            ),
           );
           continue;
         }
@@ -374,7 +402,7 @@ class MemosLocalImporter {
           skippedExisting: skippedExisting,
           skippedDuplicate: plan.skippedDuplicate,
           skippedDeleted: plan.skippedDeleted,
-          failedAttachmentNotes: attachmentFailures.length,
+          failedAttachmentNotes: failedAttachmentNotes,
           attachmentFailures: List<String>.unmodifiable(attachmentFailures),
         ),
       );
@@ -383,10 +411,38 @@ class MemosLocalImporter {
     try {
       final stats = await _database.runNoteWriteTransaction((txn) async {
         final insertedIds = <String>{};
+        var repairedAttachmentNotes = 0;
 
-        // 第一遍：只插不改。已存在的行（含软删）一律跳过，本地修改因此不会被
-        // 远端旧正文覆盖。
+        // 新笔记插入。老笔记只改写快照中还存在的附件链接，保留本地修改。
         for (final note in prepared) {
+          final snapshot = repairSnapshots[note.id];
+          if (snapshot != null) {
+            final current = await txn.query(
+              'notes',
+              columns: ['content', 'resourceList'],
+              where: "id = ? AND IFNULL(rowStatus, 'NORMAL') <> 'DELETED'",
+              whereArgs: [note.id],
+              limit: 1,
+            );
+            if (current.isEmpty ||
+                current.single['content'] != snapshot.content ||
+                current.single['resourceList'] !=
+                    jsonEncode(snapshot.resourceList)) {
+              skippedExisting++;
+              continue;
+            }
+            await txn.update(
+              'notes',
+              {
+                'content': note.content,
+                'resourceList': jsonEncode(note.resourceList),
+              },
+              where: 'id = ?',
+              whereArgs: [note.id],
+            );
+            repairedAttachmentNotes++;
+            continue;
+          }
           if (await _noteExists(txn, note.id)) {
             skippedExisting++;
             continue;
@@ -427,6 +483,7 @@ class MemosLocalImporter {
 
         return MemosImportStats(
           inserted: insertedIds.length,
+          repairedAttachmentNotes: repairedAttachmentNotes,
           skippedExisting: skippedExisting,
           skippedDuplicate: plan.skippedDuplicate,
           skippedDeleted: plan.skippedDeleted,
@@ -436,7 +493,7 @@ class MemosLocalImporter {
           attachmentNotes:
               prepared.where((note) => note.resourceList.isNotEmpty).length,
           savedAttachments: savedFiles.length,
-          failedAttachmentNotes: attachmentFailures.length,
+          failedAttachmentNotes: failedAttachmentNotes,
           attachmentFailures: List<String>.unmodifiable(attachmentFailures),
         );
       });

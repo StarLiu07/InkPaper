@@ -72,7 +72,7 @@ Map<String, dynamic> _memoJsonWithAttachment(String id, String content) =>
 Map<String, dynamic> _legacyMemoJson(int id, {bool withAttachment = true}) =>
     <String, dynamic>{
       'id': id,
-      'content': '旧笔记 $id ![](/o/r/9)',
+      'content': withAttachment ? '旧笔记 $id ![](/o/r/9)' : '旧笔记 $id',
       'createdTs': 1700000000,
       'updatedTs': 1700000100,
       'visibility': 'PUBLIC',

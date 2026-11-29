@@ -141,6 +141,94 @@ void main() {
   }
 
   group('附件落地与路径改写', () {
+    test('同源绝对附件地址和正文里的 Memos 图片一起离线化', () async {
+      const path = '/file/attachments/asset/photo.png';
+      const inline = '/file/attachments/inline/second.png';
+      const external = 'https://cdn.example.net/file/attachments/ext/photo.png';
+      final downloader = _Downloader(bytes: {path: _tinyPng, inline: _tinyPng});
+      final worker = importer(downloader);
+      final source = _source();
+      final remote = _remote(
+        'absolute',
+        content: '![图]($_baseUrl$path)\n![第二张]($inline)\n![外链]($external)',
+        attachments: [_attachment('$_baseUrl$path', mimeType: 'image/png')],
+      );
+      final outcome = await worker.importNotes(
+        result: _complete([remote]),
+        source: source,
+      );
+      final stats = (outcome as MemosImportCompleted).stats;
+      final note = (await DatabaseService().getNotes()).single;
+      expect(stats.savedAttachments, 2);
+      expect(downloader.requested, [path, inline]);
+      expect(note.content, contains('![图](file://'));
+      expect(note.content, contains('![第二张](file://'));
+      expect(note.content, contains('![外链]($external)'));
+      expect(note.resourceList, hasLength(2));
+      expect(savedFiles(), hasLength(2));
+    });
+
+    test('同源重导补已有笔记的裂图，保留本地正文与已删除的链接', () async {
+      const path = '/file/attachments/asset/photo.png';
+      const removed = '/file/attachments/removed/old.png';
+      final source = _source();
+      final remote = _remote(
+        'repair',
+        content: '远端正文 ![图]($_baseUrl$path) ![旧图]($removed)',
+      );
+      final database = DatabaseService();
+      final snapshot = _complete([remote]);
+      await MemosLocalImporter().importNotes(result: snapshot, source: source);
+      final original = (await database.getNotes()).single;
+      await database.updateNote(
+        original.copyWith(
+          content: '本地正文 ![图]($path)',
+          isPinned: true,
+        ),
+      );
+
+      final downloader = _Downloader(bytes: {path: _tinyPng});
+      final worker = importer(downloader);
+      final outcome =
+          await worker.importNotes(result: snapshot, source: source);
+      final stats = (outcome as MemosImportCompleted).stats;
+      final repaired = (await database.getNotes()).single;
+      expect(stats.inserted, 0);
+      expect(stats.repairedAttachmentNotes, 1);
+      expect(stats.hasChanges, isTrue);
+      expect(repaired.id, original.id);
+      expect(repaired.content, startsWith('本地正文 ![图](file://'));
+      expect(repaired.content, isNot(contains(removed)));
+      expect(repaired.isPinned, isTrue);
+      expect(repaired.updatedAt, original.updatedAt);
+      expect(downloader.requested, [path]);
+
+      final retry = await worker.importNotes(result: snapshot, source: source);
+      expect((retry as MemosImportCompleted).stats.skippedExisting, 1);
+      expect(downloader.requested, [path]);
+    });
+
+    test('附件端点返回网页时不把 HTML 当图片存进笔记库', () async {
+      const path = '/o/r/legacy';
+      final worker = MemosLocalImporter(
+        attachmentDownload: (_) async => MemosAttachmentData(
+          bytes: Uint8List.fromList(utf8.encode('<html>Not an image</html>')),
+          sourceUrl: '$_baseUrl$path',
+          isCrossOrigin: false,
+          contentType: 'text/html; charset=utf-8',
+        ),
+        imagesDirectoryProvider: () async => imagesDir,
+      );
+      final note = _remote('html', content: '![图]($path)');
+      final result = await worker.importNotes(
+        result: _complete([note]),
+        source: _source(),
+      );
+      expect((result as MemosImportCompleted).stats.failedAttachmentNotes, 1);
+      expect(await DatabaseService().getNotes(), isEmpty);
+      expect(savedFiles(), isEmpty);
+    });
+
     test('MB-01 下载成功：正文与资源路径都指向本地文件，字节与远端一致', () async {
       const remotePath = '/file/attachments/memo1/photo.png';
       final downloader = _Downloader(bytes: {remotePath: _tinyPng});

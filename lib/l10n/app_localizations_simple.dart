@@ -1569,6 +1569,8 @@ class AppLocalizationsSimple {
   String get memosTokenRequired =>
       _t('memosTokenRequired', fallback: '请填写访问令牌');
   String get memosStatInserted => _t('memosStatInserted', fallback: '新增');
+  String get memosStatRepairedAttachments =>
+      _t('memosStatRepairedAttachments', fallback: '已补回附件的笔记');
   String get memosStatSkipped =>
       _t('memosStatSkipped', fallback: '跳过（已导入或已在回收站）');
   String get memosStatAttachments =>

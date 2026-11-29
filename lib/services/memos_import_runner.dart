@@ -72,7 +72,8 @@ class MemosImportSummary {
   bool get isSuccess => outcome == MemosImportOutcome.completed;
 
   /// 成功但没有新写入：全部导入过、或源端就是空的。
-  bool get isNoop => isSuccess && stats.inserted == 0;
+  bool get isNoop =>
+      isSuccess && !stats.hasChanges && failedAttachmentNotes == 0;
 
   /// 跳过/失败的总条数，用来决定结果区要不要显示「其余去哪了」。
   int get skippedTotal =>

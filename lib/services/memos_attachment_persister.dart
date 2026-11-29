@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:inkpaper/models/memos_import_source.dart';
 import 'package:inkpaper/models/memos_remote_note.dart';
+import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/memos_read_session.dart';
+import 'package:inkpaper/services/memos_resource_service.dart';
 import 'package:inkpaper/utils/attachment_maintenance.dart';
+import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// 下载单个附件的回调。
@@ -104,12 +107,51 @@ class MemosAttachmentPersister {
   /// 调用方据此跳过整条笔记。本次**新创建**的文件列在 `createdFiles` 里，调用方
   /// 回滚时只清这一份；此前已存在、这次被复用的同名文件不在此列，避免把上一批
   /// 笔记还在引用的图删掉。
-  Future<MemosAttachmentPersistResult> persist(MemosRemoteNote note) async {
-    final attachments = note.attachments;
-    if (attachments.isEmpty) {
+  Future<MemosAttachmentPersistResult> persist(
+    MemosRemoteNote note, {
+    String? content,
+    Note? existing,
+  }) async {
+    final originalContent = existing?.content ?? content ?? note.content;
+    final structured = <String, MemosRemoteAttachment>{
+      for (final attachment in note.attachments)
+        if (_serverPath(attachment.path) case final String path)
+          path: attachment,
+    };
+    final references = <String>{
+      ...MemosContentHelper.markdownMediaRegex
+          .allMatches(originalContent)
+          .map((match) => match.group(2)!),
+      ..._htmlImageSource
+          .allMatches(originalContent)
+          .map((match) => match.group(1) ?? match.group(2)!),
+      if (existing != null)
+        for (final resource in existing.resourceList)
+          if (MemosContentHelper.resourcePathOf(resource)
+              case final String path)
+            path,
+    };
+    final downloads = <String, MemosRemoteAttachment>{
+      if (existing == null) ...structured,
+    };
+    final aliases = <String, String>{};
+    for (final reference in references) {
+      final path = _serverPath(reference);
+      if (path == null) {
+        continue;
+      }
+      downloads.putIfAbsent(
+        path,
+        () => structured[path] ?? MemosRemoteAttachment(path: path),
+      );
+      aliases[reference] = path;
+    }
+    final attachments =
+        existing == null ? note.attachments : const <MemosRemoteAttachment>[];
+    if (attachments.isEmpty && downloads.isEmpty) {
       return MemosAttachmentPersistResult(
-        content: note.content,
-        resourceList: const <Map<String, dynamic>>[],
+        content: originalContent,
+        resourceList: existing?.resourceList ?? const <Map<String, dynamic>>[],
         savedFiles: const <String>[],
         createdFiles: const <String>[],
         failures: const <String>[],
@@ -123,25 +165,21 @@ class MemosAttachmentPersister {
     final replacements = <String, String>{};
     final resourceList = <Map<String, dynamic>>[];
 
-    for (final attachment in attachments) {
-      if (!attachment.isResolvable) {
-        // 建 URL 都失败的条目（name/uid/id 全缺）：保留原样，不占失败名额。
-        resourceList.add(_resourceEntry(attachment, null));
-        continue;
-      }
-      if (attachment.isExternalLink) {
-        // 普通外链保留原样，不下载也不改写。
-        resourceList.add(_resourceEntry(attachment, null));
-        continue;
-      }
-
-      final target = File('${directory.path}/${fileNameFor(attachment.path)}');
+    final localPaths = <String, String>{};
+    for (final entry in downloads.entries) {
+      final path = entry.key;
+      final target = File('${directory.path}/${fileNameFor(path)}');
       try {
         // 确定性命名意味着同一个远端资源每次都是同一个文件名。早先批次已经
         // 落地的文件属于早先的笔记：这里既不覆盖（换了字节就把它改坏了），
         // 也不在回滚时删除（那是别人的文件）。
         final existedBefore = await target.exists();
-        final data = await download(attachment.path);
+        final data = await download(path);
+        if (data.bytes.isEmpty ||
+            (data.contentType?.toLowerCase().startsWith('text/html') ??
+                false)) {
+          throw const FormatException('附件接口未返回文件');
+        }
         if (!existedBefore) {
           await _writeVerified(target, data.bytes);
         }
@@ -150,19 +188,53 @@ class MemosAttachmentPersister {
         if (!existedBefore) {
           createdFiles.add(target.path);
         }
-        for (final alias in _sourceAliases(attachment.path)) {
+        for (final alias in _sourceAliases(path)) {
           replacements[alias] = localPath;
         }
-        resourceList.add(_resourceEntry(attachment, localPath));
+        localPaths[path] = localPath;
       } on Object catch (error) {
-        failures.add('${attachment.path}: $error');
-        resourceList.add(_resourceEntry(attachment, null));
+        failures.add('$path: $error');
+      }
+    }
+
+    for (final alias in aliases.entries) {
+      if (localPaths[alias.value] case final String localPath) {
+        replacements[alias.key] = localPath;
+      }
+    }
+    if (existing != null) {
+      for (final resource in existing.resourceList) {
+        final path = MemosContentHelper.resourcePathOf(resource);
+        final localPath = localPaths[path == null ? null : _serverPath(path)];
+        resourceList.add(
+          localPath == null
+              ? resource
+              : {
+                  ...resource,
+                  'externalLink': localPath,
+                  'localPath': localPath,
+                  'path': localPath,
+                },
+        );
+      }
+    } else {
+      final recorded = <String>{};
+      for (final attachment in attachments) {
+        final path = _serverPath(attachment.path);
+        if (path == null || recorded.add(path)) {
+          resourceList.add(_resourceEntry(attachment, localPaths[path]));
+        }
+      }
+      for (final entry in downloads.entries) {
+        if (recorded.add(entry.key)) {
+          resourceList.add(_resourceEntry(entry.value, localPaths[entry.key]));
+        }
       }
     }
 
     if (failures.isNotEmpty) {
       return MemosAttachmentPersistResult(
-        content: note.content,
+        content: originalContent,
         resourceList: resourceList,
         savedFiles: savedFiles,
         createdFiles: createdFiles,
@@ -171,12 +243,40 @@ class MemosAttachmentPersister {
     }
 
     return MemosAttachmentPersistResult(
-      content: rewriteContent(note.content, replacements),
+      content: rewriteContent(originalContent, replacements),
       resourceList: resourceList,
       savedFiles: savedFiles,
       createdFiles: createdFiles,
       failures: const <String>[],
     );
+  }
+
+  static final RegExp _htmlImageSource = RegExp(
+    r"""<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)')""",
+    caseSensitive: false,
+  );
+
+  String? _serverPath(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null) {
+      return null;
+    }
+    if (!uri.hasScheme) {
+      return !uri.hasAuthority && MemosResourceService.isServerResourcePath(raw)
+          ? raw
+          : null;
+    }
+    final base = Uri.parse(source.baseUrl);
+    if ((uri.scheme != 'http' && uri.scheme != 'https') ||
+        !uri.hasAuthority ||
+        uri.userInfo.isNotEmpty ||
+        uri.origin != base.origin ||
+        !uri.path.startsWith('${base.path}/')) {
+      return null;
+    }
+    final relativePath = uri.path.substring(base.path.length);
+    final path = uri.hasQuery ? '$relativePath?${uri.query}' : relativePath;
+    return MemosResourceService.isServerResourcePath(path) ? path : null;
   }
 
   /// 删掉本次新建、但最终没被任何笔记引用的文件。
@@ -212,7 +312,6 @@ class MemosAttachmentPersister {
 
   /// 只替换 Markdown 图片 / HTML img 的地址，避免误伤正文里的同名文字。
   ///
-  /// 长 key 优先，防止一个路径是另一个的前缀时先被短的那个换掉。
   @visibleForTesting
   static String rewriteContent(
     String content,
@@ -221,23 +320,23 @@ class MemosAttachmentPersister {
     if (replacements.isEmpty || content.isEmpty) {
       return content;
     }
-    final keys = replacements.keys.toList()
-      ..sort((a, b) => b.length.compareTo(a.length));
-    var rewritten = content;
-    for (final key in keys) {
-      if (key.isEmpty) {
-        continue;
+    final markdown = content.replaceAllMapped(
+      MemosContentHelper.markdownMediaRegex,
+      (match) {
+        final value = replacements[match.group(2)];
+        return value == null ? match.group(0)! : '![${match.group(1)}]($value)';
+      },
+    );
+    return markdown.replaceAllMapped(_htmlImageSource, (match) {
+      final path = (match.group(1) ?? match.group(2))!;
+      final value = replacements[path];
+      final tag = match.group(0)!;
+      if (value == null) {
+        return tag;
       }
-      final value = replacements[key]!;
-      if (key == value) {
-        continue;
-      }
-      rewritten = rewritten
-          .replaceAll(']($key)', ']($value)')
-          .replaceAll('src="$key"', 'src="$value"')
-          .replaceAll("src='$key'", "src='$value'");
-    }
-    return rewritten;
+      final start = tag.length - path.length - 1;
+      return tag.replaceRange(start, start + path.length, value);
+    });
   }
 
   /// 结构化元数据项：服务器资源写本地路径，外链 / 不可解析项保留原路径。

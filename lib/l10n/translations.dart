@@ -527,6 +527,10 @@ class Translations {
       'zh': '跳过（已导入或已在回收站）',
       'en': 'Skipped (already imported or trashed)',
     },
+    'memosStatRepairedAttachments': {
+      'zh': '已补回附件的笔记',
+      'en': 'Notes with repaired attachments',
+    },
     'memosStatAttachments': {
       'zh': '已保存附件',
       'en': 'Attachments saved',
