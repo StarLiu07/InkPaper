@@ -28,10 +28,11 @@ class ColdStartProbes {
     this.shareDelay = defaultShareDelay,
   });
 
-  /// 原生闹钟 / 通知通道（`Config.AppConfig.channelNativeAlarm`）。
+  /// 通知点击的两个入口（冷启动待取 / 就绪后直推）共用的那一个。
   final ReminderTapEntrypoints reminderTaps;
 
-  /// 同一通道，用于读分享的冷启动载荷。
+  /// 原生闹钟 / 通知通道（`Config.AppConfig.channelNativeAlarm`），用于读
+  /// 分享的冷启动载荷。
   final MethodChannel channel;
 
   /// 取到分享内容后怎么落地（生产里是跳首页并带上 `sharedContent`）。
