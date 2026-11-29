@@ -12,6 +12,7 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/routes/app_router.dart';
 import 'package:inkpaper/services/app_info_service.dart';
+import 'package:inkpaper/services/deep_link_entrypoints.dart';
 import 'package:inkpaper/services/feature_flag_service.dart';
 import 'package:inkpaper/services/notification_service.dart';
 import 'package:inkpaper/services/observability_service.dart';
@@ -320,6 +321,13 @@ Future<void> _initializeApp() async {
 
   // 🔥 监听来自原生的通知点击和分享事件
   const platform = MethodChannel(Config.AppConfig.channelNativeAlarm);
+
+  // 深链的两个交付入口（热启动推送 / 冷启动待取）共用这一个落地回调。
+  final deepLinks = DeepLinkEntrypoints(
+    channel: platform,
+    onDeepLink: (rawUrl) => _handleInkPaperDeepLink(appRouter, rawUrl),
+  );
+
   platform.setMethodCallHandler((call) async {
     // 🔥🔥🔥 市场主流做法：通知触发时立即保存到数据库
     if (call.method == 'saveReminderNotification') {
@@ -444,12 +452,7 @@ Future<void> _initializeApp() async {
       final content = '分享的文件:\n\n📎 $fileName\n\n路径: $filePath';
       appRouter.router.go('/', extra: {'sharedContent': content});
     } else if (call.method == 'openDeepLink') {
-      final rawUrl = call.arguments as String?;
-      if (rawUrl == null || rawUrl.isEmpty) {
-        return;
-      }
-      await Future.delayed(const Duration(milliseconds: 250));
-      _handleInkPaperDeepLink(appRouter, rawUrl);
+      await deepLinks.handlePushed(call.arguments);
     }
   });
 
@@ -486,12 +489,7 @@ Future<void> _initializeApp() async {
     }
 
     try {
-      final initialDeepLink = await platform.invokeMethod('getInitialDeepLink');
-      if (initialDeepLink != null && initialDeepLink is String) {
-        Future.delayed(const Duration(milliseconds: 700), () {
-          _handleInkPaperDeepLink(appRouter, initialDeepLink);
-        });
-      }
+      await deepLinks.handleColdStartPayload();
     } on Object catch (_) {
       // Cold-start deep link is optional and may be unavailable on some platforms.
     }

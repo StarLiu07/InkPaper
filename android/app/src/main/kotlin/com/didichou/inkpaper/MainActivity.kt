@@ -29,7 +29,14 @@ class MainActivity: FlutterActivity() {
     private var thumbnailChannel: MethodChannel? = null
     private var pendingNoteId: Int? = null
     private var pendingSharedPayload: Map<String, Any>? = null
-    private var pendingDeepLink: String? = null
+
+    /**
+     * 就绪之前到达的深链缓存。
+     *
+     * 用队列而不是单个槽位：冷启动窗口里连点两次组件（例如桌面「快速记录」）
+     * 是两次独立意图，各自都要开一次编辑器，后到的不能把先到的顶掉。
+     */
+    private val pendingDeepLinks = mutableListOf<String>()
     private var flutterReadyForNativeEvents = false
     private val shareExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -109,8 +116,16 @@ class MainActivity: FlutterActivity() {
                     pendingSharedPayload = null
                 }
                 "getInitialDeepLink" -> {
-                    result.success(pendingDeepLink)
-                    pendingDeepLink = null
+                    // 取用即就绪：这次返回之后到达的深链一律直接推送，
+                    // 不会再有人来取缓存，留在队列里就等于丢掉。
+                    flutterReadyForNativeEvents = true
+                    val drained = if (pendingDeepLinks.isEmpty()) {
+                        null
+                    } else {
+                        pendingDeepLinks.toList()
+                    }
+                    pendingDeepLinks.clear()
+                    result.success(drained)
                 }
                 "saveWidgetSnapshot" -> {
                     val key = call.argument<String>("key") ?: "inkpaper_widget_snapshot"
@@ -346,11 +361,24 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun handleDeepLink(url: String) {
-        pendingDeepLink = url
+        // 与分享一致的就绪门控：冷启动期间 Flutter 的 handler 还没注册，
+        // 直接 invoke 只会落进容量为 1 的引擎缓冲（甚至被后来的消息挤掉），
+        // 所以未就绪时只缓存，由 getInitialDeepLink 一次取走。
+        if (!flutterReadyForNativeEvents || methodChannel == null) {
+            pendingDeepLinks.add(url)
+            ReleaseLog.e(
+                "MainActivity",
+                "⏳ Flutter 未就绪，深链已缓存（队列 ${pendingDeepLinks.size} 条）: $url"
+            )
+            return
+        }
         try {
             methodChannel?.invokeMethod("openDeepLink", url)
         } catch (e: Exception) {
-            ReleaseLog.e("MainActivity", "❌ 处理深链失败: ${e.message}")
+            // 推送失败说明 Flutter 侧此刻并不可用，退回缓存等下一次取用，
+            // 否则这次点击就静默消失了。
+            pendingDeepLinks.add(url)
+            ReleaseLog.e("MainActivity", "❌ 处理深链失败，已退回缓存: ${e.message}")
         }
     }
 
