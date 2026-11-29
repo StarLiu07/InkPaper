@@ -4346,7 +4346,11 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// [notificationId] 传同一个值就代表「同一次触发」：重复投递只会命中同一条
   /// 记录（且用 ignore 保留它的已读状态），不会堆出重复记录。不传则每次新建，
   /// 保持老调用点的行为。
-  Future<void> saveReminderNotificationToDatabase({
+  ///
+  /// 返回是否真的写进了库。调用方（`ReminderSaveEntrypoints` 的落库回调）要靠
+  /// 这个结果决定要不要释放触发令牌：写库失败却回报成功，那条事件就再也投不
+  /// 进来了。
+  Future<bool> saveReminderNotificationToDatabase({
     required String noteIdString,
     required String title,
     required String body,
@@ -4368,13 +4372,20 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         // 同一次触发的重投不能把已经点过、读过的记录覆盖回未读。
         keepExisting: notificationId != null,
       );
+    } on Object catch (_) {
+      // 写库失败要如实回报：吞掉异常会让调用方以为已交付，同一次触发再也
+      // 投不进来。
+      return false;
+    }
 
-      // 更新未读通知数量
+    // 记录已经落库，后面只是界面同步；它失败不该把这次交付判成没写成功。
+    try {
       await _updateUnreadCount();
       notifyListeners();
     } on Object catch (_) {
-      // Persisting triggered reminders is best-effort.
+      // 未读数刷新失败不影响这条记录已经在库里的事实。
     }
+    return true;
   }
 
   /// 取消笔记提醒

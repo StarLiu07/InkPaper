@@ -384,12 +384,17 @@ class MainActivity: FlutterActivity() {
                 saveToken?.let { payload["saveToken"] = it }
 
                 if (saveReady && methodChannel != null) {
+                    // 就绪之后的推送失败只报出来，不再塞回缓存：缓存只在冷启动
+                    // 取用前有效，取过之后就没人再来取了，写回去等于把事件丢进
+                    // 一个再也取不到的槽里，日志却看着像已补投。
                     try {
                         methodChannel?.invokeMethod("saveReminderNotification", payload)
                         ReleaseLog.e("MainActivity", "✅ 已通知Flutter保存提醒记录")
                     } catch (e: Exception) {
-                        pendingReminderSaves.add(payload)
-                        ReleaseLog.e("MainActivity", "❌ 推送失败，已退回缓存: ${e.message}")
+                        ReleaseLog.e(
+                            "MainActivity",
+                            "❌ 推送保存事件失败（不再回退缓存）: ${e.message}"
+                        )
                     }
                 } else {
                     pendingReminderSaves.add(payload)

@@ -353,8 +353,8 @@ Future<void> _initializeApp() async {
   );
 
   // 提醒记录保存的两个入口：热启动直推与冷启动待取都收敛到这里，按触发令牌
-  // 去重。返回 false 表示这条事件没能落库（旧格式且内存映射已空），调用方按
-  // 「未交付」处理。
+  // 去重。返回 false 表示这条事件没能落库——可能是旧格式且内存映射已空，也可
+  // 能是写库本身失败。两种情况都按「未交付」处理，令牌会释放以便重投。
   final reminderSaves = ReminderSaveEntrypoints(
     channel: platform,
     onSave: (save) async {
@@ -367,14 +367,14 @@ Future<void> _initializeApp() async {
         );
         return false;
       }
-      await appProvider.saveReminderNotificationToDatabase(
+      // 把真实写库结果交回去：写库失败时入口会释放令牌，同一次触发还能重投。
+      return appProvider.saveReminderNotificationToDatabase(
         noteIdString: noteIdString,
         title: save.title,
         body: save.body,
         triggerTime: save.triggerTime,
         notificationId: save.saveToken,
       );
-      return true;
     },
   );
 

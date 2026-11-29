@@ -11,11 +11,14 @@
 // 那个映射是空的，字符串笔记 ID 随载荷进来才存得下。
 // ============================================================
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/reminder_notification_service.dart';
+import 'package:inkpaper/services/reminder_save_entrypoints.dart';
+import 'package:inkpaper/services/reminder_save_payload.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<Database> _openTestDb() async {
@@ -187,6 +190,110 @@ void main() {
       );
 
       expect(await rows(), hasLength(2));
+    });
+  });
+
+  // 写库失败必须如实回报，否则入口以为已交付、把令牌扣住不放，同一次触发就
+  // 再也投不进来了。这里用一个 BEFORE INSERT 触发器让 SQLite 真拒绝写入，再
+  // 撤掉触发器让同一个令牌重投，验证「第一次失败 → 恢复后成功 → 最终一行」。
+  group('写库失败后同一令牌可以重投', () {
+    Future<void> blockInserts() async {
+      await db.execute('''
+        CREATE TRIGGER reject_reminder_insert
+        BEFORE INSERT ON reminder_notifications
+        BEGIN
+          SELECT RAISE(ABORT, 'database or disk is full');
+        END
+      ''');
+    }
+
+    Future<void> allowInserts() async {
+      await db.execute('DROP TRIGGER reject_reminder_insert');
+    }
+
+    test('第一次写库被拒时如实返回失败，库里没有记录', () async {
+      await blockInserts();
+
+      final saved = await provider.saveReminderNotificationToDatabase(
+        noteIdString: noteId,
+        title: '提醒标题',
+        body: '提醒正文',
+        triggerTime: triggerTime,
+        notificationId: saveToken,
+      );
+
+      expect(
+        saved,
+        isFalse,
+        reason: '写库抛异常时必须回报 false，不能吞掉当作已交付',
+      );
+      expect(await rows(), isEmpty);
+    });
+
+    test('恢复后同一令牌重投只落一行', () async {
+      await blockInserts();
+      final firstTry = await provider.saveReminderNotificationToDatabase(
+        noteIdString: noteId,
+        title: '提醒标题',
+        body: '提醒正文',
+        triggerTime: triggerTime,
+        notificationId: saveToken,
+      );
+      expect(firstTry, isFalse);
+
+      await allowInserts();
+      final secondTry = await provider.saveReminderNotificationToDatabase(
+        noteIdString: noteId,
+        title: '提醒标题',
+        body: '提醒正文',
+        triggerTime: triggerTime,
+        notificationId: saveToken,
+      );
+      expect(secondTry, isTrue, reason: '恢复后同一次触发应该能补进来');
+
+      final stored = await rows();
+      expect(stored, hasLength(1));
+      expect(stored.single['id'], saveToken);
+    });
+
+    test('经保存入口走真实 Provider：失败时释放令牌，重投只落一行', () async {
+      final entrypoints = ReminderSaveEntrypoints(
+        channel: const MethodChannel('inkpaper.test/reminder_save'),
+        onSave: (ReminderSave save) =>
+            provider.saveReminderNotificationToDatabase(
+          noteIdString: save.noteIdString!,
+          title: save.title,
+          body: save.body,
+          triggerTime: save.triggerTime,
+          notificationId: save.saveToken,
+        ),
+      );
+      final payload = <String, Object?>{
+        'noteId': 7,
+        'noteIdString': noteId,
+        'saveToken': saveToken,
+        'triggerTime': triggerTime.millisecondsSinceEpoch,
+        'title': '提醒标题',
+        'body': '提醒正文',
+      };
+
+      await blockInserts();
+      expect(await entrypoints.handlePushed(payload), isFalse);
+      expect(
+        entrypoints.handledSaveCount,
+        0,
+        reason: '没落库就不能把令牌记成已处理，否则同一次触发再也投不进来',
+      );
+      expect(await rows(), isEmpty);
+
+      await allowInserts();
+      expect(await entrypoints.handlePushed(payload), isTrue);
+      expect(await rows(), hasLength(1));
+      expect(entrypoints.handledSaveCount, 1);
+
+      // 已经成功之后再来一次同令牌，仍只保留一条。
+      expect(await entrypoints.handlePushed(payload), isFalse);
+      expect(await rows(), hasLength(1));
     });
   });
 }
