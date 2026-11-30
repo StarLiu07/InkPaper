@@ -393,11 +393,9 @@ class UnifiedReferenceManager {
   ///
   /// 与旧实现的差别：
   /// 1. 只写 `relations` 一列，正文、时间戳、标签、置顶等字段保持库里的当前值；
-  /// 2. 正文派生不出来的关系不再一律清掉——只有拿到证据（端点已不存在、
-  ///    自引用、镜像成对且两端正文都不再引用）才清理，来源不明的历史关系保守保留；
+  /// 2. 清理缺失端点和自引用。两端仍有效的历史关系会保留，无论正文是否含有引用；
   /// 3. 仍然有效的关系保留原来的 `createdAt` 与 `synced` 等元数据；
-  /// 4. 扫描与提交分两段，提交前在事务里重读一遍再按新状态重算，避免把扫描时的
-  ///    旧快照写回去；
+  /// 4. 在同一事务内读取活动笔记、重建关系并写回；
   /// 5. 结果没变就不写库，也不自增语料版本号。
   ///
   /// 返回正文里带引用的笔记数（自引用不算）。
@@ -406,8 +404,7 @@ class UnifiedReferenceManager {
       return 0;
     }
 
-    // 钩子放在事务之前：它模拟「上一步读到旧数据、提交前用户又改了正文」的窗口。
-    // 事务里会重读一次，所以这个窗口里发生的修改会被看到。
+    // 测试可在事务读取笔记前插入一次本地编辑。
     final hook = debugAfterScanBeforeCommit;
     if (hook != null) {
       await hook();
@@ -449,7 +446,7 @@ class UnifiedReferenceManager {
     return notesWithReferences;
   }
 
-  /// 扫描与提交之间插一段回调，用来复现「扫描后正文又被改过」的窗口。
+  /// 启动重建后、读取事务快照前插入本地编辑的测试回调。
   @visibleForTesting
   static Future<void> Function()? debugAfterScanBeforeCommit;
 
