@@ -1659,4 +1659,44 @@ class DatabaseService {
     });
     _bumpNotesRevision();
   }
+
+  /// 在一个事务里跑关系重建：重读、重算、逐条写，全部要么一起成功要么一起回滚。
+  Future<T> runRelationRebuildTransaction<T>(
+    Future<T> Function(Transaction txn) action,
+  ) async {
+    final db = await database;
+    return db.transaction(action);
+  }
+
+  /// 在给定执行器（通常是事务）里读活动笔记，顺序与 [getNotes] 一致。
+  ///
+  /// 重建要在提交前拿一份「此刻」的快照，用同一个执行器读才能看到事务内的状态。
+  Future<List<Note>> getActiveNotesInExecutor(DatabaseExecutor executor) async {
+    debugFullTableReadCount++;
+    final maps =
+        await executor.query(viewActiveNotes, orderBy: 'createdAt DESC');
+    return List.generate(maps.length, (i) => Note.fromMap(maps[i]));
+  }
+
+  /// 只写 `relations` 一列，正文、时间戳、标签、置顶等字段保持库里的当前值。
+  ///
+  /// 与 [updateNotesBatch] 的差别：那个方法拿 [Note.toMap] 整行覆写，调用方
+  /// 手里的快照一旦过时就会把期间的编辑冲掉。这里只碰一列，且返回真正命中的
+  /// 行数——命中 0 行说明行已被软删或不存在，不该自增语料版本号。
+  Future<int> updateNoteRelations(
+    DatabaseExecutor executor,
+    String noteId,
+    List<Map<String, dynamic>> relations,
+  ) async {
+    final updated = await executor.update(
+      'notes',
+      <String, Object?>{'relations': jsonEncode(relations)},
+      where: "id = ? AND IFNULL(rowStatus, 'NORMAL') <> 'DELETED'",
+      whereArgs: <Object?>[noteId],
+    );
+    if (updated > 0) {
+      _bumpNotesRevision();
+    }
+    return updated;
+  }
 }
