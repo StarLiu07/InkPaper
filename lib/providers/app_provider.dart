@@ -569,9 +569,8 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   ///   翻页期间有笔记被删、行整体前移时也不会跳过下一条；
   /// - 「已加载进首页内存缓存」的笔记优先用内存里的那份（编辑中的状态不会
   ///   被库里的旧值覆盖），但只建一次 id → Note 索引，不再逐条线性扫描；
-  /// - 可见性过滤与待删过滤放在翻页过程中执行，被过滤掉的记录只消耗一次
-  ///   行读取，不会让这一页提前结束——数据库给出的行数才是「是否还有更多」
-  ///   的依据，见 [NoteSearchPage.hasMore]。
+  /// - 已读到的匹配行会交给首页，由首页按当前删除状态控制显示。查询途中
+  ///   被标为待删的行也需要随页保留，这样撤销时才能在原排序位置恢复。
   Future<NoteSearchPage> searchNotesPage(
     String query, {
     String? afterCreatedAt,
@@ -587,11 +586,10 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         afterCreatedAt: fromCreatedAt,
         afterId: fromId,
       ),
-      isVisible: _isSearchVisibleNote,
+      isVisible: (note) => note.isNormal && _hasSearchableContent(note),
       limit: limit,
       afterCreatedAt: afterCreatedAt,
       afterId: afterId,
-      pendingDeletedIds: _notesStore.pendingDeleteIds,
       inMemoryById: notes.isEmpty
           ? null
           : <String, Note>{for (final note in notes) note.id: note},
@@ -1630,8 +1628,10 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       note.isNormal && !_notesStore.pendingDeleteIds.contains(note.id);
 
   bool _isSearchVisibleNote(Note note) =>
-      _isVisibleNote(note) &&
-      (note.content.trim().isNotEmpty || note.resourceList.isNotEmpty);
+      _isVisibleNote(note) && _hasSearchableContent(note);
+
+  bool _hasSearchableContent(Note note) =>
+      note.content.trim().isNotEmpty || note.resourceList.isNotEmpty;
 
   /// 预览库内重复笔记：内容完全一致、创建时间相差 ≤5 分钟视为同一条。
   ///

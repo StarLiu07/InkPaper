@@ -32,13 +32,35 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// 摘掉。真实 SQLite 在 widget 测试的 FakeAsync 里不推进，会卡住整条删除链路，
 /// 所以这里用内存实现，语义与 `viewActiveNotes` 一致（软删后查不到）。
 class _FakeDatabase implements DatabaseService {
-  _FakeDatabase(Iterable<Note> notes) {
+  _FakeDatabase(Iterable<Note> notes, {this.beforeSearchReturns}) {
     for (final note in notes) {
       _notes[note.id] = note;
     }
   }
 
   final Map<String, Note> _notes = <String, Note>{};
+  final Map<String, Note> _deletedNotes = <String, Note>{};
+  final Future<void> Function(String? afterId)? beforeSearchReturns;
+
+  @override
+  Future<List<Map<String, dynamic>>> searchNoteRowsAfter(
+    String query, {
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async {
+    // SDR-06 的样本时间相同，按 id 降序取匹配行，先取快照再等待放行。
+    final ids = _notes.keys.toList()..sort((a, b) => b.compareTo(a));
+    final rows = ids
+        .where((id) => afterId == null || id.compareTo(afterId) < 0)
+        .map((id) => _notes[id]!)
+        .where((note) => note.content.contains(query))
+        .take(limit)
+        .map((note) => note.toMap())
+        .toList();
+    await beforeSearchReturns?.call(afterId);
+    return rows;
+  }
 
   // 真实的 SQLite 读取比「软删」那一步慢，这里用一个小定时器还原这个先后：
   // 否则两次读取都在同一个微任务里完成，就测不出「详情页发现笔记没了 → 退回列表」。
@@ -67,14 +89,22 @@ class _FakeDatabase implements DatabaseService {
     DatabaseExecutor? executor,
     DateTime? deletedAt,
   }) async {
-    _notes.remove(id);
+    final note = _notes.remove(id);
+    if (note != null) {
+      _deletedNotes[id] = note;
+    }
   }
 
   @override
   Future<void> restoreDeletedNote(
     String id, {
     DatabaseExecutor? executor,
-  }) async {}
+  }) async {
+    final note = _deletedNotes.remove(id);
+    if (note != null) {
+      _notes[id] = note;
+    }
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -117,7 +147,7 @@ class _SearchProvider extends AppProvider {
     String? afterCreatedAt,
     String? afterId,
     int limit,
-  ) handler;
+  )? handler;
   final _FakeDatabase _database;
   final List<_SearchCall> calls = <_SearchCall>[];
 
@@ -154,7 +184,16 @@ class _SearchProvider extends AppProvider {
     int limit = 20,
   }) async {
     calls.add(_SearchCall(query, afterId, limit));
-    return handler(query, afterCreatedAt, afterId, limit);
+    final scriptedPage = handler;
+    if (scriptedPage != null) {
+      return scriptedPage(query, afterCreatedAt, afterId, limit);
+    }
+    return super.searchNotesPage(
+      query,
+      afterCreatedAt: afterCreatedAt,
+      afterId: afterId,
+      limit: 1,
+    );
   }
 
   @override
@@ -453,47 +492,55 @@ void main() {
 
   testWidgets('SDR-06 迟到页里恰好被隐藏的笔记：撤销后恢复可见', (tester) async {
     final gate = Completer<void>();
-    final first = _note('n1', '已在列表里的');
-    final late = _note('n2', '迟到页里的');
+    final first = _note('n2', '已在列表里的笔记');
+    final late = _note('n1', '迟到页里的笔记');
     final provider = _SearchProvider(
-      (query, afterCreatedAt, afterId, limit) async {
-        if (afterId == null) {
-          return _page(<Note>[first], hasMore: true, cursor: 'n1');
-        }
-        await gate.future;
-        return _page(<Note>[late], hasMore: false);
-      },
-      _FakeDatabase(<Note>[first, late]),
+      null,
+      _FakeDatabase(
+        <Note>[first, late],
+        beforeSearchReturns: (afterId) async {
+          if (afterId == first.id) {
+            await gate.future;
+          }
+        },
+      ),
     );
 
     await _pumpHome(tester, provider);
     await _search(tester, '笔记');
-    expect(find.text('已在列表里的'), findsOneWidget);
+    expect(find.text(first.content), findsOneWidget);
+    expect(provider.calls.map((call) => call.afterId), [null, first.id]);
 
     // 这一条此前不在结果里：删它的时候它只存在于还挂着的续页里。
-    unawaited(provider.deleteNote('n2'));
+    unawaited(provider.deleteNote(late.id));
     await _settle(tester);
 
     gate.complete();
     await _settle(tester);
     await _settle(tester);
 
-    expect(find.text('已在列表里的'), findsOneWidget);
+    expect(find.text(first.content), findsOneWidget);
+    expect(find.text('找到 1 条结果'), findsOneWidget);
     expect(
-      find.text('迟到页里的'),
+      find.text(late.content),
       findsNothing,
       reason: '迟到页回来时它已在删除状态里，不能露出来',
     );
 
     // 撤销后它仍匹配关键词，应当回到结果里（而不是被永久丢掉）。
-    unawaited(provider.restoreNote(id: 'n2'));
+    unawaited(provider.restoreNote(id: late.id));
     await _settle(tester);
     await _settle(tester);
 
     expect(
-      find.text('迟到页里的'),
+      find.text(late.content),
       findsOneWidget,
       reason: '撤销后必须能恢复可见',
+    );
+    expect(find.text('找到 2 条结果'), findsOneWidget);
+    expect(
+      provider.calls.map((call) => call.afterId),
+      [null, first.id, late.id],
     );
 
     await _tearDown(tester);
