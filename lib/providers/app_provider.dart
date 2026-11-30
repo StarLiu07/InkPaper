@@ -87,6 +87,34 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 刷新落地，从新边界开始；刷新则等正在飞的那一页结束再读窗口。
   Future<void>? _feedWindowRefresh;
 
+  /// `pagingState` 被写入的次数。
+  ///
+  /// 续页和刷新都会在飞行途中改分页状态；结果被新一版查询作废时，需要把状态
+  /// 退回自己动手之前的样子。但如果期间已经有新的刷新 / 续页 / 切排序写过
+  /// 分页状态，那份状态属于新操作，旧操作不能覆盖它——用这个计数做归属判断。
+  int _pagingStateRevision = 0;
+
+  /// 写分页状态并记一次归属版本，见 [_pagingStateRevision]。
+  void _setPagingState(paging.NotesPaginationState state) {
+    _notesStore.pagingState = state;
+    _pagingStateRevision++;
+  }
+
+  /// 把自己动手前那份分页状态退回去。
+  ///
+  /// 只在这次操作仍持有分页状态时生效（[revision] 仍是当前版本）：期间如果有
+  /// 新的刷新 / 续页 / 切排序写过，那份属于新操作，不能覆盖。
+  void _restorePagingStateIfOwned(
+    paging.NotesPaginationState state,
+    int revision,
+  ) {
+    if (_pagingStateRevision != revision) {
+      return;
+    }
+    _setPagingState(state);
+    notifyUiStateChanged();
+  }
+
   // 🚀 大厂标准：并发控制（防止重复加载）
 
   // 🚀 大厂标准：性能监控
@@ -835,10 +863,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     );
     _notesStore.notes = _screenshotDemoNotes();
     _setTotalNotesCount(_notesStore.notes.length);
-    _notesStore.pagingState = _notesStore.pagingState.copyWith(
-      currentPage: 0,
-      hasMoreData: false,
-      loadMoreState: LoadMoreState.noMore,
+    _setPagingState(
+      _notesStore.pagingState.copyWith(
+        currentPage: 0,
+        hasMoreData: false,
+        loadMoreState: LoadMoreState.noMore,
+      ),
     );
     _notesStore.isInitialized = true;
     if (notify) {
@@ -953,7 +983,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     try {
       // 🔥 修复：完整加载所有笔记（用于刷新场景，如导入后）
       // 这是刷新操作，需要显示最新的完整数据
-      _notesStore.pagingState = paging.initialNotesPaginationState();
+      _setPagingState(paging.initialNotesPaginationState());
       _notesStore.notes =
           _excludePendingDeletedNotes(await _databaseService.getNotes());
 
@@ -1023,6 +1053,10 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     final windowSize = (loadedPages < 1 ? 1 : loadedPages) * notesPageSize;
 
     // 让刷新期间发起的续页先等这次刷新落地（见 [_feedWindowRefresh]）
+    // 这一轮刷新动手前的分页状态：查询抛错时只在自己仍然持有它的情况下退回。
+    final pagingBeforeRefresh = _notesStore.pagingState;
+    final refreshRevision = _pagingStateRevision;
+
     final done = Completer<void>();
     final previousRefresh = _feedWindowRefresh;
     _feedWindowRefresh = done.future;
@@ -1064,10 +1098,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
             ? (totalCount > boundaryRows ? totalCount : boundaryRows + 1)
             : boundaryRows,
       );
-      _notesStore.pagingState = paging.applyRefreshedWindow(
-        loadedRowCount: boundaryRows,
-        hasMore: extraRow,
-        pageSize: notesPageSize,
+      _setPagingState(
+        paging.applyRefreshedWindow(
+          loadedRowCount: boundaryRows,
+          hasMore: extraRow,
+          pageSize: notesPageSize,
+        ),
       );
 
       await _fixBrokenImagePaths();
@@ -1086,6 +1122,18 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     } on Object catch (e) {
       if (kDebugMode) {
         debugPrint('AppProvider: 刷新已浏览窗口失败: $e');
+      }
+      // 刷新作废了正在飞的那一页，它自己的 beginLoadMore 可能把分页状态留在
+      // 「加载中」上（那一页的结果会被丢弃）。查询失败后要把状态退回动手前的
+      // 样子，否则 `hasMoreData` / `loadMoreState` 会停在加载中，列表再也翻不动。
+      //
+      // 只在两件事都成立时退回：这一轮仍是当前版本（期间有更新的刷新或切排序
+      // 接手就保留新操作的状态），且分页状态还是这一轮动手前那份（还没被别的
+      // 操作写过）。
+      if (epoch == _notesQueryEpoch &&
+          _pagingStateRevision == refreshRevision) {
+        _setPagingState(pagingBeforeRefresh);
+        notifyUiStateChanged();
       }
       rethrow;
     } finally {
@@ -1126,7 +1174,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   Future<void> loadInitialNotes() async {
     final epoch = ++_notesQueryEpoch;
     try {
-      _notesStore.pagingState = paging.initialNotesPaginationState();
+      _setPagingState(paging.initialNotesPaginationState());
 
       // 用 COUNT 获取总数，避免全量加载仅用于计数
       _setTotalNotesCount(await _databaseService.getNotesCount());
@@ -1147,10 +1195,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       }
 
       _notesStore.notes = firstPage;
-      _notesStore.pagingState = paging.applyInitialPageResult(
-        state: _notesStore.pagingState,
-        loadedCount: _notesStore.notes.length,
-        totalCount: _notesStore.totalNotesCount,
+      _setPagingState(
+        paging.applyInitialPageResult(
+          state: _notesStore.pagingState,
+          loadedCount: _notesStore.notes.length,
+          totalCount: _notesStore.totalNotesCount,
+        ),
       );
 
       notifyListeners();
@@ -1211,12 +1261,18 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     // 这一页的偏移属于旧口径，结果必须丢掉
     final epoch = _notesQueryEpoch;
 
+    // 这一次续页动手前的分页状态：结果被作废时要原样退回去（见下面的 epoch 分支）
+    final pagingBeforeAttempt = _notesStore.pagingState;
+    // 续页自己那次 beginLoadMore 之后的归属版本，退出时用来判断状态是不是自己的
+    var attemptRevision = _pagingStateRevision;
+
     // 4️⃣ 开始性能监控
     _notesStore.loadStopwatch.reset();
     _notesStore.loadStopwatch.start();
     try {
       // 5️⃣ 更新状态为加载中
-      _notesStore.pagingState = paging.beginLoadMore(_notesStore.pagingState);
+      _setPagingState(paging.beginLoadMore(pagingBeforeAttempt));
+      attemptRevision = _pagingStateRevision;
       notifyUiStateChanged();
       debugPrint(
         'AppProvider: 📄 开始加载第 ${_notesStore.pagingState.currentPage} 页笔记... (状态: ${_notesStore.pagingState.loadMoreState.description})',
@@ -1232,6 +1288,9 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
       if (epoch != _notesQueryEpoch) {
         debugPrint('AppProvider: 丢弃过期的续页结果（排序或筛选已变化）');
+        // 这一页属于旧口径，它的 beginLoadMore 不能留在分页状态里：退回动手前
+        // 的边界，下一次续页才会从原页号重新发一次（而不是停在「加载中」）。
+        _restorePagingStateIfOwned(pagingBeforeAttempt, attemptRevision);
         _notesStore.loadMoreCompleter!.complete();
         return;
       }
@@ -1256,11 +1315,13 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
           'AppProvider: ✅ 第 ${_notesStore.pagingState.currentPage} 页加载完成，新增 ${freshNotes.length} 条，总计 ${_notesStore.notes.length}/$_notesStore.totalNotesCount 条',
         );
       }
-      _notesStore.pagingState = paging.applyLoadMoreResult(
-        state: _notesStore.pagingState,
-        itemCount: moreNotes.length,
-        fetchedRowCount: fetchedRows.length,
-        pageSize: notesPageSize,
+      _setPagingState(
+        paging.applyLoadMoreResult(
+          state: _notesStore.pagingState,
+          itemCount: moreNotes.length,
+          fetchedRowCount: fetchedRows.length,
+          pageSize: notesPageSize,
+        ),
       );
       if (_notesStore.totalNotesCount < _notesStore.notes.length) {
         // 总数快照偏小（导入 / 恢复后是另一条语句查的），别让界面显示 180/51
@@ -1296,13 +1357,13 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       _notesStore.loadStopwatch.stop();
 
       if (epoch != _notesQueryEpoch) {
-        // 属于旧口径的失败，不该把新查询的分页状态改成 failed
+        // 属于旧口径的失败，不该把新查询的分页状态改成 failed；退回动手前的边界
+        _restorePagingStateIfOwned(pagingBeforeAttempt, attemptRevision);
         _notesStore.loadMoreCompleter!.complete();
         return;
       }
 
-      _notesStore.pagingState =
-          paging.applyLoadMoreFailure(_notesStore.pagingState);
+      _setPagingState(paging.applyLoadMoreFailure(_notesStore.pagingState));
 
       debugPrint(
         'AppProvider: ❌ 加载第 ${_notesStore.pagingState.currentPage + 1} 页失败: $e',
@@ -1329,9 +1390,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     } finally {
       // 重置状态（如果不是 noMore）；过期查询不碰新查询的分页状态
       if (epoch == _notesQueryEpoch) {
-        _notesStore.pagingState = paging.endLoadAttempt(
-          _notesStore.pagingState,
-        );
+        _setPagingState(paging.endLoadAttempt(_notesStore.pagingState));
       }
     }
   }

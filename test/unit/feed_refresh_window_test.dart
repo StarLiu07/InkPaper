@@ -13,6 +13,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/models/load_more_state.dart';
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/sort_order.dart';
@@ -54,6 +55,9 @@ class _PausableProvider extends AppProvider {
   int windowCalls = 0;
   int pageCalls = 0;
 
+  /// 非空时窗口查询直接抛这个错，用来复现「刷新失败」。
+  Object? windowError;
+
   @override
   Future<List<Note>> fetchFeedPage(int page) async {
     pageCalls++;
@@ -74,6 +78,13 @@ class _PausableProvider extends AppProvider {
     final hook = onFetchWindow;
     if (hook != null) {
       await hook(call);
+    }
+    final failure = windowError;
+    if (failure is Error) {
+      throw failure;
+    }
+    if (failure is Exception) {
+      throw failure;
     }
     return super.fetchFeedWindow(pageSize);
   }
@@ -471,5 +482,123 @@ void main() {
     expect(loadedIds().toSet().length, 180, reason: '不能有重复');
     expect(provider.totalNotesCount, 180);
     expect(provider.hasMoreData, isFalse);
+  });
+
+  test('FRW-14 续页被刷新作废、刷新又失败：续页从原边界重发，累计两页', () async {
+    await provider.loadInitialNotes();
+    expect(loadedIds().length, _pageSize);
+
+    // 续页发出去并停在查询里，此时发起刷新：刷新的 epoch 让这一页作废
+    final pageGate = provider.pageGate = Completer<void>();
+    final more = provider.loadMoreNotes();
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.pageCalls, 1);
+
+    provider.windowError = StateError('刷新窗口查询失败');
+    final refresh = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+
+    // 释放那一页：结果属于旧口径，被丢弃；刷新自己的查询随后抛错
+    pageGate.complete();
+    provider.pageGate = null;
+    await more;
+    await expectLater(refresh, throwsA(isA<StateError>()));
+
+    expect(
+      provider.pageCalls,
+      1,
+      reason: '被作废的那一页不会自己再发一次，只有调用方重新请求才发',
+    );
+    expect(loadedIds().length, _pageSize, reason: '作废的那一页不能进列表');
+
+    // 再次请求续页：必须从原边界（第 1 页 = OFFSET 50）重新发，而不是停在
+    // 「加载中」或者跳到第 2 页把 51..100 整段跳过
+    provider.windowError = null;
+    await provider.loadMoreNotes();
+
+    expect(provider.pageCalls, 2, reason: '应从原边界重新发起一次续页查询');
+    expect(loadedIds().length, 2 * _pageSize, reason: '两次续页应累计到 100 条');
+    expect(
+      loadedIds().toSet().length,
+      2 * _pageSize,
+      reason: '同一条笔记不能出现两次',
+    );
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.newest).take(2 * _pageSize).toList(),
+      reason: '顺序正确且没有漏项',
+    );
+  });
+
+  test('FRW-15 刷新失败后分页状态退回本轮起点：列表还能继续翻页', () async {
+    await provider.loadInitialNotes();
+    await provider.loadMoreNotes();
+    expect(loadedIds().length, 2 * _pageSize);
+
+    provider.windowError = StateError('刷新窗口查询失败');
+    await expectLater(
+      provider.refreshLoadedNotesWindow(),
+      throwsA(isA<StateError>()),
+    );
+    provider.windowError = null;
+
+    expect(
+      provider.loadMoreState,
+      LoadMoreState.idle,
+      reason: '刷新失败不能把状态留在加载中，否则列表再也翻不动',
+    );
+    expect(provider.hasMoreData, isTrue);
+
+    // 退回动手前的边界：下一次续页接着第 3 页（OFFSET 100）取，把剩下 20 条读完
+    await provider.loadMoreNotes();
+    expect(provider.pageCalls, 2, reason: '续页只补发一次，接着上一页往下取');
+    expect(loadedIds().length, samples.length, reason: '剩余 20 条要能接着读完');
+    expect(loadedIds().toSet().length, samples.length);
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.newest).toList(),
+      reason: '顺序正确且没有漏项',
+    );
+    expect(provider.hasMoreData, isFalse, reason: '整库 120 条读完后没有下一页');
+  });
+
+  test('FRW-16 刷新失败时新一轮刷新已接手：保留新操作的分页状态', () async {
+    await provider.loadInitialNotes();
+
+    // 刷新 A 卡在窗口查询上，刷新 B 随后接手并成功
+    final aGate = Completer<void>();
+    final bGate = Completer<void>();
+    provider.onFetchWindow = (call) async {
+      if (call == 0) {
+        await aGate.future;
+        throw StateError('A 的窗口查询失败');
+      }
+      await bGate.future;
+    };
+    final refreshA = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+    final refreshB = provider.refreshLoadedNotesWindow();
+    await Future<void>.delayed(Duration.zero);
+
+    // A 先失败退出，B 随后成功：分页状态必须留在 B 给出的边界上
+    aGate.complete();
+    await expectLater(refreshA, throwsA(isA<StateError>()));
+    bGate.complete();
+    await refreshB;
+    provider.onFetchWindow = null;
+
+    expect(provider.loadMoreState, LoadMoreState.idle);
+    expect(provider.hasMoreData, isTrue);
+    final pageCallsAfterB = provider.pageCalls;
+
+    await provider.loadMoreNotes();
+    expect(provider.pageCalls, pageCallsAfterB + 1, reason: '续页只发一次');
+    expect(loadedIds().length, 2 * _pageSize, reason: '续页要接在 B 的边界之后');
+    expect(loadedIds().toSet().length, 2 * _pageSize, reason: '不能有重复');
+    expect(
+      loadedIds(),
+      expectedIds(samples, SortOrder.newest).take(2 * _pageSize).toList(),
+      reason: '顺序正确且没有漏项',
+    );
   });
 }
