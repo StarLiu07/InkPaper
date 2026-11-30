@@ -50,7 +50,11 @@ import 'package:uuid/uuid.dart';
 const bool _screenshotMode = bool.fromEnvironment('INKPAPER_SCREENSHOT_MODE');
 
 class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
-  AppProvider({List<Note>? initialFeed, AppConfig? initialConfig}) {
+  AppProvider({
+    List<Note>? initialFeed,
+    AppConfig? initialConfig,
+    DatabaseService? databaseService,
+  }) : _databaseService = databaseService ?? DatabaseService() {
     // 主题、语言这类外壳配置由 runApp 之前读好再传进来：否则首帧用的是
     // AppConfig() 的默认值（themeSelection = system），系统正好是深色模式时
     // 会先按深色渲染一帧，等 initializeApp 把配置读回来再闪成用户的浅色主题。
@@ -163,7 +167,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     _statisticsNotes = null;
   }
 
-  final DatabaseService _databaseService = DatabaseService();
+  final DatabaseService _databaseService;
   final PreferencesService _preferencesService = PreferencesService();
   AppConfig _appConfig = AppConfig();
 
@@ -754,6 +758,17 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 这个分页窗口，按 id 查库（超过 SQLite 变量上限时分批由服务层处理）。
   Future<List<Note>> getNotesByIds(List<String> ids) =>
       _databaseService.getNotesByIds(ids);
+
+  /// 点了删除、还没从页面上消失的笔记 id。
+  ///
+  /// 搜索结果由页面自己存一份（`HomeScreen._searchResults`）：卡片上删除会顺手
+  /// 摘掉，但详情页删除只会退回列表，页面并不知道少了一条。把 provider 手上的
+  /// 删除状态暴露出去，搜索结果就能按「确实删了」过滤——命中的笔记可能压根不在
+  /// 首页分页窗口里，拿 [notes] 猜会把没加载到首页的有效笔记误删。
+  ///
+  /// 撤销会把 id 从这里移除，过滤自然失效，条目回到原来的位置。
+  Set<String> get pendingDeletedNoteIds =>
+      Set<String>.unmodifiable(_notesStore.pendingDeleteIds);
 
   Future<void> initializeApp() async {
     if (_notesStore.isInitialized) {

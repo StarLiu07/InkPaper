@@ -116,6 +116,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _searchLoadMoreFailed = false;
   // 同一个游标只自动补一次，避免「整页被过滤成空」时原地反复触发。
   String? _searchFillAttemptedCursor;
+  // 详情页删除只会退回列表，搜索页收不到任何回调：自己盯 provider 的删除状态，
+  // 把确实删掉的条目从结果里摘掉。只记「上一轮看到的那批 id」，撤销把它移除后
+  // 重新比对就知道该重画了。
+  Set<String> _seenPendingDeletedIds = <String>{};
+  // initState 里用 listen:false 取一次，dispose 时按同一个实例移除监听。
+  AppProvider? _notesProvider;
   bool _isRefreshing = false;
 
   /// 下拉手势累计位移（dp）。只驱动快捷入口滑入与刷新提示，不参与列表布局。
@@ -230,6 +236,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
     // 🚀 添加滚动监听，实现分页加载
     _scrollController.addListener(_onScroll);
+
+    // 搜索结果的删除要跟着 provider 走：详情页「⋯ → 删除」只退回列表，
+    // 不会回头通知这里，只能由删除状态的变化驱动过滤。
+    _notesProvider = Provider.of<AppProvider>(context, listen: false)
+      ..addListener(_handleNotesChanged);
 
     // 在页面加载完成后异步刷新通知
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -414,8 +425,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           return;
         }
         final hadResults = _searchResults.isNotEmpty;
+        // 查询飞行途中用户可能在别处删了笔记：首批结果同样要按删除状态过一遍，
+        // 否则它会在返回列表时先露一帧再消失。
+        final pendingDeleted = appProvider.pendingDeletedNoteIds;
+        final firstPage = pendingDeleted.isEmpty
+            ? page.notes
+            : page.notes
+                .where((note) => !pendingDeleted.contains(note.id))
+                .toList(growable: false);
         setState(() {
-          _searchResults = page.notes;
+          _searchResults = firstPage;
+          _seenPendingDeletedIds = pendingDeleted;
           _isSearchLoading = false;
           _searchHasMore = page.hasMore;
           _searchCursorCreatedAt = page.nextCreatedAt;
@@ -425,7 +445,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         });
         // 只在「有结果 ↔ 无结果」那一下淡起：逐字输入时结果集是连续的，
         // 每条都播一次会闪。
-        if (hadResults != page.notes.isNotEmpty) {
+        if (hadResults != firstPage.isNotEmpty) {
           _replayFeedFade();
         }
         // 结果没把首屏填满时用户没法下滑，直接在下一帧补一页。
@@ -446,6 +466,45 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
+  /// 搜索结果里当前还该显示的那些。
+  ///
+  /// 命中的笔记可能根本不在首页分页窗口里（`appProvider.notes` 看不到），所以
+  /// 只认 provider 手上的删除状态：卡片删除与详情页删除都往那里记，撤销会移除，
+  /// 于是不用破坏 [_searchResults] 本身也能让条目消失、回来时保持原顺序。
+  List<Note> _visibleSearchResults(AppProvider appProvider) {
+    final pending = appProvider.pendingDeletedNoteIds;
+    if (pending.isEmpty) {
+      return _searchResults;
+    }
+    return _searchResults
+        .where((note) => !pending.contains(note.id))
+        .toList(growable: false);
+  }
+
+  /// 过滤后的结果条数（搜索尾巴与「已加载全部」计数用）。
+  int _visibleSearchResultsLength() {
+    final provider = _notesProvider;
+    if (provider == null) {
+      return _searchResults.length;
+    }
+    return _visibleSearchResults(provider).length;
+  }
+
+  /// provider 有任何通知时都可能伴随删除状态变化，只有真的变了才重画。
+  void _handleNotesChanged() {
+    final pending = _notesProvider?.pendingDeletedNoteIds ?? const <String>{};
+    if (pending.length == _seenPendingDeletedIds.length &&
+        pending.containsAll(_seenPendingDeletedIds)) {
+      return;
+    }
+    _seenPendingDeletedIds = pending;
+    // 不在搜索态时没有要重画的东西，只把基线跟上。
+    if (!mounted || !_isSearchActive) {
+      return;
+    }
+    setState(() {});
+  }
+
   /// 清掉搜索结果的分页游标。换词、清空、退出搜索都要调，防止旧的「还有下一页」
   /// 带着上一轮的关键词继续续页。
   void _resetSearchPaging() {
@@ -462,7 +521,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 只能等这一帧布局结束再判断：列表此刻还是旧的内容高度，直接读
   /// `maxScrollExtent` 会把「其实还没填满」误判成「还能下滑」。
   void _scheduleSearchFill(AppProvider appProvider) {
-    if (!_searchHasMore || _searchResults.isEmpty || _searchLoadMoreFailed) {
+    final visible = _visibleSearchResults(appProvider);
+    if (!_searchHasMore || visible.isEmpty || _searchLoadMoreFailed) {
       return;
     }
     final cursorToken = '$_searchCursorCreatedAt|$_searchCursorId';
@@ -529,11 +589,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
       // 游标按「最后一条已消费的行」推进后，正常不会重复；这一层按 id 去重
       // 只是兜底（比如两页之间同一篇笔记被改过 createdAt）。
-      final fresh = paging.filterUnloadedNotes(
-        _searchResults,
-        page.notes,
-        (note) => note.id,
-      );
+      //
+      // 再用删除状态过滤一遍：这一页发出去之后用户可能已经把其中一条删了，
+      // 迟到的结果不能把它加回列表。游标照旧按服务端返回的推进，不回退。
+      final pendingDeleted = appProvider.pendingDeletedNoteIds;
+      final fresh = paging
+          .filterUnloadedNotes(_searchResults, page.notes, (note) => note.id)
+          .where((note) => !pendingDeleted.contains(note.id))
+          .toList(growable: false);
       setState(() {
         _searchResults = [..._searchResults, ...fresh];
         _searchHasMore = page.hasMore;
@@ -694,6 +757,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _notesProvider?.removeListener(_handleNotesChanged);
+    _notesProvider = null;
     _searchDebounceTimer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -2306,7 +2371,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           // 搜索态的可见性过滤已经在 provider 的分页过程中做过，这里直接用
           // 结果本身，省掉每帧对结果整体的 where().toList() 复制。
           final notes = _isSearchActive && _searchController.text.isNotEmpty
-              ? _searchResults
+              ? _visibleSearchResults(appProvider)
               : allVisibleNotes;
 
           final searchQuery = _searchController.text.trim();
@@ -2522,16 +2587,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                                 playExit: () =>
                                                     _playNoteExit(note.id),
                                                 onDeleted: () {
-                                                  // 搜索结果不随 provider 通知
-                                                  // 变化，要自己摘掉。
-                                                  if (_isSearchActive) {
-                                                    setState(() {
-                                                      _searchResults
-                                                          .removeWhere(
-                                                        (r) => r.id == note.id,
-                                                      );
-                                                    });
-                                                  }
+                                                  // 卡片删除与详情页删除收敛到同一条
+                                                  // 路径：都只记删除状态，结果由
+                                                  // _visibleSearchResults 过滤。
+                                                  // 这样撤销把 id 摘掉后，条目还
+                                                  // 能回到原来的位置。
                                                   _finishNoteDelete(
                                                     note.id,
                                                     Provider.of<AppProvider>(
@@ -2938,7 +2998,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 才算得准，内存里已加载的页数在这里没有意义。少于 10 条不挂这句尾巴，
   /// 免得只有三两条结果也显示「已加载全部」。
   Widget _buildSearchLoadMoreIndicator() {
-    if (_searchResults.isEmpty) {
+    final visibleCount = _visibleSearchResultsLength();
+    if (visibleCount == 0) {
       return const SizedBox.shrink();
     }
 
@@ -2997,7 +3058,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       );
     }
 
-    final loadedCount = _searchResults.length;
+    final loadedCount = visibleCount;
     if (loadedCount <= 10) {
       return const SizedBox.shrink();
     }
