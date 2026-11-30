@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.151] - 2026-11-30
+
+### Improved
+
+- **Home feed**: refresh the portion already loaded after an import or restore.
+- **Note references**: keep existing valid links when rebuilding references.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
+---
+
 ## [1.1.150] - 2026-11-30
 
 ### Added
