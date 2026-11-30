@@ -513,4 +513,130 @@ void main() {
     );
     expect(DatabaseService.notesRevision, revision, reason: '没有实际变化就不该写库');
   });
+
+  test('REF-19 成对的结构化引用两侧与全部元数据都原样保留', () async {
+    // 导入器写入的一对镜像：两端都在活动笔记里，正文却都没有双链。
+    // 以前「镜像成对 + 正文没引用」会被当成过期关系成对删掉；现在单侧和成对
+    // 一视同仁，来源不明但两端有效就保留。
+    const createdAt = '2024-03-04T05:06:07.000';
+    await service.saveNote(
+      Note(
+        id: 'pair-a',
+        content: '导入进来的笔记 A，正文没有双链',
+        createdAt: DateTime(2025, 10),
+        updatedAt: DateTime(2025, 10),
+        relations: [
+          {
+            'type': 'REFERENCE',
+            'memoId': 'pair-a',
+            'relatedMemoId': 'pair-b',
+            'synced': true,
+            'createdAt': createdAt,
+          },
+        ],
+      ),
+    );
+    await service.saveNote(
+      Note(
+        id: 'pair-b',
+        content: '导入进来的笔记 B，正文没有双链',
+        createdAt: DateTime(2025, 10, 2),
+        updatedAt: DateTime(2025, 10, 2),
+        relations: [
+          {
+            'type': 'REFERENCED_BY',
+            'memoId': 'pair-a',
+            'relatedMemoId': 'pair-b',
+            'synced': true,
+            'createdAt': createdAt,
+          },
+        ],
+      ),
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final a = await service.getNoteById('pair-a');
+    final b = await service.getNoteById('pair-b');
+    expect(
+      a!.relations,
+      [
+        {
+          'type': 'REFERENCE',
+          'memoId': 'pair-a',
+          'relatedMemoId': 'pair-b',
+          'synced': true,
+          'createdAt': createdAt,
+        },
+      ],
+      reason: '成对关系的出边侧连同时间戳与同步标记一起保留',
+    );
+    expect(
+      b!.relations,
+      [
+        {
+          'type': 'REFERENCED_BY',
+          'memoId': 'pair-a',
+          'relatedMemoId': 'pair-b',
+          'synced': true,
+          'createdAt': createdAt,
+        },
+      ],
+      reason: '成对关系的入边侧同样原样保留',
+    );
+  });
+
+  test('REF-20 事务里第二条更新抛错时整批回滚，关系与修订号都不变', () async {
+    // 两条都需要补关系。getActiveNotesInExecutor 按 createdAt 倒序，
+    // 所以 boom-2（较新）先写成功，boom-1 第二笔被触发器打断。
+    await service.saveNote(
+      Note(
+        id: 'boom-1',
+        content: '正文引用 [[n-2]]',
+        createdAt: DateTime(2025, 12),
+        updatedAt: DateTime(2025, 12),
+      ),
+    );
+    await service.saveNote(
+      Note(
+        id: 'boom-2',
+        content: '正文引用 [[n-3]]',
+        createdAt: DateTime(2025, 12, 2),
+        updatedAt: DateTime(2025, 12, 2),
+      ),
+    );
+    final revision = DatabaseService.notesRevision;
+
+    // 让 SQLite 在写 boom-1 时抛错，验证整批一起回滚。
+    await db.execute('''
+      CREATE TRIGGER boom_on_second_update
+      BEFORE UPDATE ON notes
+      WHEN NEW.id = 'boom-1'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated disk full');
+      END;
+    ''');
+
+    await expectLater(
+      UnifiedReferenceManager().rebuildAllFromDatabase(),
+      throwsA(anything),
+      reason: '第二条更新抛错时异常要往上抛，不能悄悄吞掉',
+    );
+
+    expect(
+      (await service.getNoteById('boom-1'))!.relations,
+      isEmpty,
+      reason: '抛错那条的关系不能半改',
+    );
+    expect(
+      (await service.getNoteById('boom-2'))!.relations,
+      isEmpty,
+      reason: '同批先写成功的那条也要跟着回滚',
+    );
+    expect(
+      DatabaseService.notesRevision,
+      revision,
+      reason: '事务没提交成功就不该让语料版本号前进',
+    );
+  });
 }

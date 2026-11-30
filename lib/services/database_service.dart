@@ -1682,21 +1682,28 @@ class DatabaseService {
   ///
   /// 与 [updateNotesBatch] 的差别：那个方法拿 [Note.toMap] 整行覆写，调用方
   /// 手里的快照一旦过时就会把期间的编辑冲掉。这里只碰一列，且返回真正命中的
-  /// 行数——命中 0 行说明行已被软删或不存在，不该自增语料版本号。
+  /// 行数——命中 0 行说明行已被软删或不存在，不该算作改动。
+  ///
+  /// 这个方法**不动**语料版本号：一次重建会写好几十行，逐行自增会让版本号
+  /// 跳一大截。调用方在事务提交成功后调一次 [bumpNotesRevisionOnce]。
   Future<int> updateNoteRelations(
     DatabaseExecutor executor,
     String noteId,
     List<Map<String, dynamic>> relations,
   ) async {
-    final updated = await executor.update(
+    return executor.update(
       'notes',
       <String, Object?>{'relations': jsonEncode(relations)},
       where: "id = ? AND IFNULL(rowStatus, 'NORMAL') <> 'DELETED'",
       whereArgs: <Object?>[noteId],
     );
-    if (updated > 0) {
-      _bumpNotesRevision();
-    }
-    return updated;
+  }
+
+  /// 让语料版本号前进一格。
+  ///
+  /// 给「一次操作写多行」的调用方用：它们要么在批量事务提交成功后调一次，
+  /// 要么在逐行写入的路径里自己判断命中行数。事务回滚时不该走到这里。
+  void bumpNotesRevisionOnce() {
+    _bumpNotesRevision();
   }
 }

@@ -405,13 +405,9 @@ class UnifiedReferenceManager {
     if (_databaseService == null) {
       return 0;
     }
-    final scanned = await _databaseService!.getNotes();
-    if (scanned.isEmpty) {
-      return 0;
-    }
-    final scanPlan = _planRelations(scanned);
 
-    // 扫描到这里之间用户可能又改了正文，钩子让测试能稳定复现这个窗口。
+    // 钩子放在事务之前：它模拟「上一步读到旧数据、提交前用户又改了正文」的窗口。
+    // 事务里会重读一次，所以这个窗口里发生的修改会被看到。
     final hook = debugAfterScanBeforeCommit;
     if (hook != null) {
       await hook();
@@ -422,15 +418,11 @@ class UnifiedReferenceManager {
     await _databaseService!.runRelationRebuildTransaction((txn) async {
       final current = await _databaseService!.getActiveNotesInExecutor(txn);
       if (current.isEmpty) {
-        return 0;
+        return;
       }
       final plan = _planRelations(current);
       notesWithReferences = plan.notesWithReferences;
-      if (kDebugMode && !_samePlan(scanPlan, plan)) {
-        debugPrint('UnifiedReferenceManager: 重建扫描与提交之间数据有变化，按提交时状态重算');
-      }
       final byId = <String, Note>{for (final note in current) note.id: note};
-      var updated = 0;
       for (final entry in plan.relations.entries) {
         final note = byId[entry.key];
         if (note == null || _sameRelations(note.relations, entry.value)) {
@@ -442,14 +434,14 @@ class UnifiedReferenceManager {
           entry.value,
         );
         if (affected > 0) {
-          updated += affected;
           changedIds.add(entry.key);
         }
       }
-      return updated;
     });
 
     if (changedIds.isNotEmpty) {
+      // 整批只让语料版本号前进一格，且只在事务真的提交成功之后。
+      _databaseService!.bumpNotesRevisionOnce();
       // 写库之后按 id 重读，通知出去的是当前正文，不是扫描时的快照。
       final refreshed = await _databaseService!.getNotesByIds(changedIds);
       await _notifyNotesChanged(refreshed);
@@ -466,8 +458,9 @@ class UnifiedReferenceManager {
     final byId = <String, Note>{for (final note in notes) note.id: note};
     final timestamp = DateTime.now().toIso8601String();
 
-    // 第一遍：正文里解析出来的出边。
+    // 第一遍：正文里解析出来的出边，同时按目标归集入边。
     final contentTargets = <String, Set<String>>{};
+    final inboundSources = <String, Set<String>>{};
     var notesWithReferences = 0;
     for (final note in notes) {
       final references = _parseReferencesFromText(note.content);
@@ -495,14 +488,8 @@ class UnifiedReferenceManager {
       }
       notesWithReferences++;
       contentTargets[note.id] = resolved;
-    }
-
-    // 正文派生出来的双向关系键（源侧的 REFERENCE 与目标侧的 REFERENCED_BY）。
-    final contentKeys = <String>{};
-    for (final entry in contentTargets.entries) {
-      for (final targetId in entry.value) {
-        contentKeys.add('$_relationReference|${entry.key}|$targetId');
-        contentKeys.add('$_relationReferencedBy|${entry.key}|$targetId');
+      for (final targetId in resolved) {
+        (inboundSources[targetId] ??= <String>{}).add(note.id);
       }
     }
 
@@ -510,9 +497,7 @@ class UnifiedReferenceManager {
     for (final note in notes) {
       final existing = note.relations;
       final hasOutbound = contentTargets.containsKey(note.id);
-      final hasInbound = contentTargets.values.any(
-        (targets) => targets.contains(note.id),
-      );
+      final hasInbound = inboundSources.containsKey(note.id);
       if (existing.isEmpty && !hasOutbound && !hasInbound) {
         continue;
       }
@@ -539,10 +524,8 @@ class UnifiedReferenceManager {
           // 端点已经不在活动笔记里：这是能确认的无效关系。
           continue;
         }
-        if (_isStaleMirroredPair(relation, key, contentKeys, byId)) {
-          // 成对镜像都在、两端正文却都不再引用：正文里删掉的引用，成对清理。
-          continue;
-        }
+        // 其余一律保守保留：两端都在、来源不明的关系可能是导入或其它写入方
+        // 写进来的，单侧和成对一样，正文派生不出来不足以判它无效。
         kept.add(relation);
       }
 
@@ -564,12 +547,9 @@ class UnifiedReferenceManager {
         });
       }
       // 入边：别的笔记正文引用了本条。
-      final inboundSources = contentTargets.entries
-          .where((entry) => entry.value.contains(note.id))
-          .map((entry) => entry.key)
-          .toList()
+      final sources = (inboundSources[note.id] ?? const <String>{}).toList()
         ..sort();
-      for (final sourceId in inboundSources) {
+      for (final sourceId in sources) {
         final key = '$_relationReferencedBy|$sourceId|${note.id}';
         if (keptKeys.contains(key)) {
           continue;
@@ -606,43 +586,6 @@ class UnifiedReferenceManager {
     return '$type|$memoId|$relatedId';
   }
 
-  /// 这条关系是否是「镜像成对存在、但两端正文都不再引用」的过期关系。
-  ///
-  /// 只有镜像确实存在时才认定：单侧关系可能来自导入或其它写入方，来源不明，
-  /// 必须保守保留。类型认不出时同样保留。
-  bool _isStaleMirroredPair(
-    Map<String, dynamic> relation,
-    String key,
-    Set<String> contentKeys,
-    Map<String, Note> byId,
-  ) {
-    if (contentKeys.contains(key)) {
-      return false;
-    }
-    final type = relation['type']?.toString();
-    final memoId = relation['memoId']?.toString();
-    final relatedId = relation['relatedMemoId']?.toString();
-    if (memoId == null || relatedId == null) {
-      return false;
-    }
-    final String mirrorKey;
-    final String mirrorOwner;
-    if (type == _relationReference) {
-      mirrorKey = '$_relationReferencedBy|$memoId|$relatedId';
-      mirrorOwner = relatedId;
-    } else if (type == _relationReferencedBy) {
-      mirrorKey = '$_relationReference|$memoId|$relatedId';
-      mirrorOwner = memoId;
-    } else {
-      return false;
-    }
-    if (contentKeys.contains(mirrorKey)) {
-      return false;
-    }
-    final mirrorRelations = byId[mirrorOwner]?.relations ?? const [];
-    return mirrorRelations.any((item) => _relationKey(item) == mirrorKey);
-  }
-
   /// 两份关系列表是否完全一致（含 `createdAt`、`synced` 等元数据与顺序）。
   bool _sameRelations(
     List<Map<String, dynamic>> current,
@@ -665,22 +608,6 @@ class UnifiedReferenceManager {
     }
     for (final entry in a.entries) {
       if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  bool _samePlan(_RelationPlan a, _RelationPlan b) {
-    if (a.notesWithReferences != b.notesWithReferences) {
-      return false;
-    }
-    if (a.relations.length != b.relations.length) {
-      return false;
-    }
-    for (final entry in a.relations.entries) {
-      final other = b.relations[entry.key];
-      if (other == null || !_sameRelations(entry.value, other)) {
         return false;
       }
     }
