@@ -345,10 +345,14 @@ void main() {
       final a = await DatabaseService().getNoteById(idA);
       expect(a!.relations, hasLength(1));
 
-      // 模拟用户在本机删掉正文里的引用：正文改掉，关系由引用管理器按正文重建。
-      await DatabaseService().updateNote(a.copyWith(content: '看这条（引用已删）'));
+      // 模拟用户在本机删掉正文里的引用。走生产路径：编辑保存后由
+      // AppProvider._processNoteReferences 调 updateReferencesFromContent，
+      // 按正文差异移除双向关系。重建只是维护/修复路径，且保守保留来源不明的
+      // 历史关系，不用它来表达「用户删掉了引用」。
+      const edited = '看这条（引用已删）';
+      await DatabaseService().updateNote(a.copyWith(content: edited));
       UnifiedReferenceManager().initialize(databaseService: DatabaseService());
-      await UnifiedReferenceManager().rebuildAllFromDatabase();
+      await UnifiedReferenceManager().updateReferencesFromContent(idA, edited);
 
       expect((await DatabaseService().getNoteById(idA))!.relations, isEmpty);
       expect((await DatabaseService().getNoteById(idB))!.relations, isEmpty);

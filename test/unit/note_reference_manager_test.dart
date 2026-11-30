@@ -239,7 +239,8 @@ void main() {
     );
   });
 
-  test('REF-10 正文里已经没有的旧关系被清掉', () async {
+  test('REF-10 端点已不存在的旧关系被清掉（双向）', () async {
+    // 明确的无效样本：关系指向的笔记根本不在活动笔记里。
     await service.saveNote(
       Note(
         id: 'stale-1',
@@ -247,11 +248,21 @@ void main() {
         createdAt: DateTime(2025, 2),
         updatedAt: DateTime(2025, 2),
         relations: [
-          {'type': 'REFERENCE', 'memoId': 'stale-1', 'relatedMemoId': 'n-2'},
+          {
+            'type': 'REFERENCE',
+            'memoId': 'stale-1',
+            'relatedMemoId': 'gone-1',
+          },
           {
             'type': 'REFERENCED_BY',
-            'memoId': 'n-3',
+            'memoId': 'gone-2',
             'relatedMemoId': 'stale-1',
+          },
+          // 两端都还在的那条要留着，只清掉上面两条。
+          {
+            'type': 'REFERENCE',
+            'memoId': 'stale-1',
+            'relatedMemoId': 'n-2',
           },
         ],
       ),
@@ -260,12 +271,20 @@ void main() {
     await UnifiedReferenceManager().rebuildAllFromDatabase();
 
     final stale = await service.getNoteById('stale-1');
-    expect(stale!.relations, isEmpty);
-    // n-2 上那条指向 stale-1 的反向关系也不该留下。
-    final target = await service.getNoteById('n-2');
     expect(
-      target!.relations.where((rel) => rel['relatedMemoId'] == 'stale-1'),
+      stale!.relations
+          .where(
+            (rel) =>
+                rel['relatedMemoId'] == 'gone-1' || rel['memoId'] == 'gone-2',
+          )
+          .toList(),
       isEmpty,
+      reason: '端点已不存在的关系统一清掉',
+    );
+    expect(
+      _referenceTargets(stale),
+      {'n-2'},
+      reason: '两端都还在的历史关系不该被顺手删掉',
     );
   });
 
@@ -322,6 +341,302 @@ void main() {
       DatabaseService.notesRevision,
       revision,
       reason: '结果没变就不该再批量写一遍（写库会自增 notesRevision）',
+    );
+  });
+
+  test('REF-13 有效单侧历史关系保守保留，元数据原样不动', () async {
+    // 正文里没有引用、镜像也不存在，但两端笔记都还在：来源不明，保守保留。
+    const createdAt = '2024-05-06T07:08:09.000';
+    await service.saveNote(
+      Note(
+        id: 'legacy-1',
+        content: '正文里早就没有引用了',
+        createdAt: DateTime(2025, 4),
+        updatedAt: DateTime(2025, 4),
+        relations: [
+          {
+            'type': 'REFERENCE',
+            'memoId': 'legacy-1',
+            'relatedMemoId': 'n-3',
+            'synced': true,
+            'createdAt': createdAt,
+          },
+        ],
+      ),
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final legacy = await service.getNoteById('legacy-1');
+    final relation = legacy!.relations
+        .where((rel) => rel['relatedMemoId'] == 'n-3')
+        .toList();
+    expect(relation, hasLength(1), reason: '来源不明的有效关系不能被正文重建清掉');
+    expect(relation.single['synced'], isTrue, reason: '同步标记要保留原值');
+    expect(
+      relation.single['createdAt'],
+      createdAt,
+      reason: '已有关系的时间戳不该被重写成重建时刻',
+    );
+  });
+
+  test('REF-14 重建期间改正文：只写 relations，正文与其它字段保持库里当前值', () async {
+    await service.saveNote(_note('busy-1', '初始正文 [[n-2]]', DateTime(2025, 5)));
+    await service.saveNote(_note('busy-2', '初始正文', DateTime(2025, 5, 2)));
+
+    // 模拟扫描之后、提交之前用户又改了一次正文与标签。
+    UnifiedReferenceManager.debugAfterScanBeforeCommit = () async {
+      await service.updateNote(
+        (await service.getNoteById('busy-1'))!.copyWith(
+          content: '用户刚改过的正文 [[n-3]]',
+          tags: ['刚打的标签'],
+          isPinned: true,
+        ),
+      );
+    };
+    addTearDown(
+      () => UnifiedReferenceManager.debugAfterScanBeforeCommit = null,
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final busy = await service.getNoteById('busy-1');
+    expect(busy!.content, '用户刚改过的正文 [[n-3]]', reason: '正文不能被扫描时的快照覆盖');
+    expect(busy.tags, ['刚打的标签'], reason: '标签不能被扫描时的快照覆盖');
+    expect(busy.isPinned, isTrue, reason: '置顶不能被扫描时的快照覆盖');
+    expect(
+      _referenceTargets(busy),
+      {'n-3'},
+      reason: '关系按提交时的正文重算，不能补出已经删掉的 [[n-2]]',
+    );
+  });
+
+  test('REF-15 扫描看到 A→B，提交前删掉正文引用：不补出过期关系', () async {
+    await service.saveNote(_note('a-1', '甲的正文 [[b-1]]', DateTime(2025, 6)));
+    await service.saveNote(_note('b-1', '乙的正文', DateTime(2025, 6, 2)));
+
+    UnifiedReferenceManager.debugAfterScanBeforeCommit = () async {
+      await service.updateNote(
+        (await service.getNoteById('a-1'))!.copyWith(content: '甲的正文，引用已删'),
+      );
+    };
+    addTearDown(
+      () => UnifiedReferenceManager.debugAfterScanBeforeCommit = null,
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final a = await service.getNoteById('a-1');
+    final b = await service.getNoteById('b-1');
+    expect(_referenceTargets(a!), isEmpty, reason: '过期引用不能补出来');
+    expect(
+      b!.relations.where((rel) => rel['memoId'] == 'a-1').toList(),
+      isEmpty,
+      reason: '目标侧也不能留反向关系',
+    );
+  });
+
+  test('REF-16 关系集合变化时，未变的那几条保留原时间戳与同步标记', () async {
+    const keptAt = '2023-09-09T09:09:09.000';
+    await service.saveNote(
+      Note(
+        id: 'mix-1',
+        content: '正文只引用了 [[n-3]]',
+        createdAt: DateTime(2025, 7),
+        updatedAt: DateTime(2025, 7),
+        relations: [
+          {
+            'type': 'REFERENCE',
+            'memoId': 'mix-1',
+            'relatedMemoId': 'n-3',
+            'synced': true,
+            'createdAt': keptAt,
+          },
+        ],
+      ),
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final mixed = await service.getNoteById('mix-1');
+    final kept =
+        mixed!.relations.where((rel) => rel['relatedMemoId'] == 'n-3').toList();
+    expect(kept, hasLength(1));
+    expect(kept.single['synced'], isTrue, reason: '仍然有效的关系不该被标回未同步');
+    expect(kept.single['createdAt'], keptAt, reason: '仍然有效的关系不该换时间戳');
+  });
+
+  test('REF-17 只有结构化关系、正文没有引用的笔记，重建后关系保留', () async {
+    await service.saveNote(
+      Note(
+        id: 'struct-1',
+        content: '导入进来的笔记，正文没有双链',
+        createdAt: DateTime(2025, 8),
+        updatedAt: DateTime(2025, 8),
+        relations: [
+          {
+            'type': 'REFERENCE',
+            'memoId': 'struct-1',
+            'relatedMemoId': 'n-4',
+            'synced': false,
+            'createdAt': '2024-02-02T02:02:02.000',
+          },
+        ],
+      ),
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final structured = await service.getNoteById('struct-1');
+    expect(
+      _referenceTargets(structured!),
+      {'n-4'},
+      reason: '同步/导入写入的结构化关系不能被正文重建抹掉',
+    );
+  });
+
+  test('REF-18 已有关系全部有效时，第二次重建不写库也不动修订号', () async {
+    await service.saveNote(_note('idem-1', '引用 [[n-2]]', DateTime(2025, 9)));
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+    final snapshot = (await service.getNotes())
+        .map((note) => '${note.id}:${note.relations.length}')
+        .toList();
+    final revision = DatabaseService.notesRevision;
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    expect(
+      (await service.getNotes())
+          .map((note) => '${note.id}:${note.relations.length}')
+          .toList(),
+      snapshot,
+    );
+    expect(DatabaseService.notesRevision, revision, reason: '没有实际变化就不该写库');
+  });
+
+  test('REF-19 成对的结构化引用两侧与全部元数据都原样保留', () async {
+    // 导入器写入的一对镜像：两端都在活动笔记里，正文却都没有双链。
+    // 以前「镜像成对 + 正文没引用」会被当成过期关系成对删掉；现在单侧和成对
+    // 一视同仁，来源不明但两端有效就保留。
+    const createdAt = '2024-03-04T05:06:07.000';
+    await service.saveNote(
+      Note(
+        id: 'pair-a',
+        content: '导入进来的笔记 A，正文没有双链',
+        createdAt: DateTime(2025, 10),
+        updatedAt: DateTime(2025, 10),
+        relations: [
+          {
+            'type': 'REFERENCE',
+            'memoId': 'pair-a',
+            'relatedMemoId': 'pair-b',
+            'synced': true,
+            'createdAt': createdAt,
+          },
+        ],
+      ),
+    );
+    await service.saveNote(
+      Note(
+        id: 'pair-b',
+        content: '导入进来的笔记 B，正文没有双链',
+        createdAt: DateTime(2025, 10, 2),
+        updatedAt: DateTime(2025, 10, 2),
+        relations: [
+          {
+            'type': 'REFERENCED_BY',
+            'memoId': 'pair-a',
+            'relatedMemoId': 'pair-b',
+            'synced': true,
+            'createdAt': createdAt,
+          },
+        ],
+      ),
+    );
+
+    await UnifiedReferenceManager().rebuildAllFromDatabase();
+
+    final a = await service.getNoteById('pair-a');
+    final b = await service.getNoteById('pair-b');
+    expect(
+      a!.relations,
+      [
+        {
+          'type': 'REFERENCE',
+          'memoId': 'pair-a',
+          'relatedMemoId': 'pair-b',
+          'synced': true,
+          'createdAt': createdAt,
+        },
+      ],
+      reason: '成对关系的出边侧连同时间戳与同步标记一起保留',
+    );
+    expect(
+      b!.relations,
+      [
+        {
+          'type': 'REFERENCED_BY',
+          'memoId': 'pair-a',
+          'relatedMemoId': 'pair-b',
+          'synced': true,
+          'createdAt': createdAt,
+        },
+      ],
+      reason: '成对关系的入边侧同样原样保留',
+    );
+  });
+
+  test('REF-20 事务里第二条更新抛错时整批回滚，关系与修订号都不变', () async {
+    // 两条都需要补关系。getActiveNotesInExecutor 按 createdAt 倒序，
+    // 所以 boom-2（较新）先写成功，boom-1 第二笔被触发器打断。
+    await service.saveNote(
+      Note(
+        id: 'boom-1',
+        content: '正文引用 [[n-2]]',
+        createdAt: DateTime(2025, 12),
+        updatedAt: DateTime(2025, 12),
+      ),
+    );
+    await service.saveNote(
+      Note(
+        id: 'boom-2',
+        content: '正文引用 [[n-3]]',
+        createdAt: DateTime(2025, 12, 2),
+        updatedAt: DateTime(2025, 12, 2),
+      ),
+    );
+    final revision = DatabaseService.notesRevision;
+
+    // 让 SQLite 在写 boom-1 时抛错，验证整批一起回滚。
+    await db.execute('''
+      CREATE TRIGGER boom_on_second_update
+      BEFORE UPDATE ON notes
+      WHEN NEW.id = 'boom-1'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated disk full');
+      END;
+    ''');
+
+    await expectLater(
+      UnifiedReferenceManager().rebuildAllFromDatabase(),
+      throwsA(anything),
+      reason: '第二条更新抛错时异常要往上抛，不能悄悄吞掉',
+    );
+
+    expect(
+      (await service.getNoteById('boom-1'))!.relations,
+      isEmpty,
+      reason: '抛错那条的关系不能半改',
+    );
+    expect(
+      (await service.getNoteById('boom-2'))!.relations,
+      isEmpty,
+      reason: '同批先写成功的那条也要跟着回滚',
+    );
+    expect(
+      DatabaseService.notesRevision,
+      revision,
+      reason: '事务没提交成功就不该让语料版本号前进',
     );
   });
 }
