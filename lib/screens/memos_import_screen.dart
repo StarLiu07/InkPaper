@@ -103,8 +103,10 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
     final result = summary;
     if (result.isSuccess && result.stats.hasChanges) {
       // 刷新首页，否则新笔记要等下次启动才出现。
+      // 只重读已浏览的窗口：整库回填会把分页状态归零，之后滑到底
+      // 又会按第 1 页把已经加载过的笔记再追加一遍。
       final appProvider = Provider.of<AppProvider>(context, listen: false);
-      await appProvider.loadNotesFromLocal();
+      await appProvider.refreshLoadedNotesWindow();
     }
 
     if (!mounted) {

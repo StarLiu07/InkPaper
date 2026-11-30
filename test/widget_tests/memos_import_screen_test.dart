@@ -42,7 +42,7 @@ class _PassiveProvider extends AppProvider {
   int refreshCount = 0;
 
   @override
-  Future<void> loadNotesFromLocal({bool reset = false}) async {
+  Future<void> refreshLoadedNotesWindow() async {
     refreshCount += 1;
   }
 }
