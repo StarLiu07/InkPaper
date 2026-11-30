@@ -136,6 +136,10 @@ class Translations {
       'zh': '没有找到相关笔记',
       'en': 'No matching notes',
     },
+    'searchFailedToLoad': {
+      'zh': '加载搜索结果失败',
+      'en': 'Failed to load search results',
+    },
 
     // ===== 设置 =====
     'settings': {'zh': '设置', 'en': 'Settings'},

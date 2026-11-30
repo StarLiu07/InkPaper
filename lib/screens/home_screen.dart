@@ -338,7 +338,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     setState(() {
       _isSearchActive = false;
       _searchController.clear();
-      _searchResults.clear();
+      // 重新赋一个可增长的空列表，而不是 clear()：结果容器曾经可能是定长副本，
+      // clear() 会抛 `Cannot clear a fixed-length list`。
+      _searchResults = <Note>[];
       _resetSearchPaging();
     });
     FocusScope.of(context).unfocus(); // 收起键盘
@@ -369,7 +371,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _searchRequestSeq++;
     final hadResults = _searchResults.isNotEmpty;
     setState(() {
-      _searchResults.clear();
+      _searchResults = <Note>[];
       _isSearchLoading = false;
       _resetSearchPaging();
     });
@@ -402,7 +404,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (normalizedQuery.isEmpty) {
       final hadResults = _searchResults.isNotEmpty;
       setState(() {
-        _searchResults.clear();
+        _searchResults = <Note>[];
         _isSearchLoading = false;
         _resetSearchPaging();
       });
@@ -425,17 +427,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           return;
         }
         final hadResults = _searchResults.isNotEmpty;
-        // 查询飞行途中用户可能在别处删了笔记：首批结果同样要按删除状态过一遍，
-        // 否则它会在返回列表时先露一帧再消失。
-        final pendingDeleted = appProvider.pendingDeletedNoteIds;
-        final firstPage = pendingDeleted.isEmpty
-            ? page.notes
-            : page.notes
-                .where((note) => !pendingDeleted.contains(note.id))
-                .toList(growable: false);
+        // 首批同样原样收下：查询飞行途中被删掉的条目要留着，渲染时由
+        // `_visibleSearchResults` 藏起来（撤销之后它还得回来）。`toList` 是
+        // 为了拿到可增长的容器 —— 结果列表后续一直做增删。
+        final firstPage = List<Note>.of(page.notes);
         setState(() {
           _searchResults = firstPage;
-          _seenPendingDeletedIds = pendingDeleted;
+          _seenPendingDeletedIds = appProvider.pendingDeletedNoteIds;
           _isSearchLoading = false;
           _searchHasMore = page.hasMore;
           _searchCursorCreatedAt = page.nextCreatedAt;
@@ -445,7 +443,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         });
         // 只在「有结果 ↔ 无结果」那一下淡起：逐字输入时结果集是连续的，
         // 每条都播一次会闪。
-        if (hadResults != firstPage.isNotEmpty) {
+        if (hadResults != _visibleSearchResults(appProvider).isNotEmpty) {
           _replayFeedFade();
         }
         // 结果没把首屏填满时用户没法下滑，直接在下一帧补一页。
@@ -458,7 +456,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           return;
         }
         setState(() {
-          _searchResults.clear();
+          _searchResults = <Note>[];
           _isSearchLoading = false;
           _resetSearchPaging();
         });
@@ -476,9 +474,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (pending.isEmpty) {
       return _searchResults;
     }
-    return _searchResults
-        .where((note) => !pending.contains(note.id))
-        .toList(growable: false);
+    return _searchResults.where((note) => !pending.contains(note.id)).toList();
   }
 
   /// 过滤后的结果条数（搜索尾巴与「已加载全部」计数用）。
@@ -503,6 +499,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
     setState(() {});
+    // 删掉最后一条可见结果后列表会变空：分页游标还有效就接着往下补，
+    // 否则用户会看到「没有找到相关笔记」，其实后面还有。
+    final provider = _notesProvider;
+    if (provider != null &&
+        _searchHasMore &&
+        !_searchLoadMoreFailed &&
+        _visibleSearchResults(provider).isEmpty) {
+      _searchFillAttemptedCursor = null;
+      _scheduleSearchFill(provider);
+    }
   }
 
   /// 清掉搜索结果的分页游标。换词、清空、退出搜索都要调，防止旧的「还有下一页」
@@ -521,8 +527,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 只能等这一帧布局结束再判断：列表此刻还是旧的内容高度，直接读
   /// `maxScrollExtent` 会把「其实还没填满」误判成「还能下滑」。
   void _scheduleSearchFill(AppProvider appProvider) {
-    final visible = _visibleSearchResults(appProvider);
-    if (!_searchHasMore || visible.isEmpty || _searchLoadMoreFailed) {
+    if (!_searchHasMore || _searchLoadMoreFailed) {
       return;
     }
     final cursorToken = '$_searchCursorCreatedAt|$_searchCursorId';
@@ -533,11 +538,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (_searchFillAttemptedCursor == cursorToken) {
         return;
       }
+      final visible = _visibleSearchResults(
+        _notesProvider ?? appProvider,
+      );
       final extent = _scrollController.hasClients
           ? _scrollController.position.maxScrollExtent
           : 0.0;
-      // 还有可下滑距离，说明首屏已经填满，等用户自己往下滑。
-      if (extent > 0) {
+      // 可见结果一条都没有：说明这一页全被删除状态藏起来了，不能停在这里
+      // 「没有找到相关笔记」，得继续往后查，直到查出可见项或游标耗尽。
+      // 只要还有可见项，并且还能往下滑，就等用户自己滑，别一直自动翻。
+      if (visible.isNotEmpty && extent > 0) {
         return;
       }
       _searchFillAttemptedCursor = cursorToken;
@@ -590,13 +600,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       // 游标按「最后一条已消费的行」推进后，正常不会重复；这一层按 id 去重
       // 只是兜底（比如两页之间同一篇笔记被改过 createdAt）。
       //
-      // 再用删除状态过滤一遍：这一页发出去之后用户可能已经把其中一条删了，
-      // 迟到的结果不能把它加回列表。游标照旧按服务端返回的推进，不回退。
-      final pendingDeleted = appProvider.pendingDeletedNoteIds;
-      final fresh = paging
-          .filterUnloadedNotes(_searchResults, page.notes, (note) => note.id)
-          .where((note) => !pendingDeleted.contains(note.id))
-          .toList(growable: false);
+      // 这一页原样收下（只按 id 去重）：里面可能有刚被删掉的条目，渲染时由
+      // `_visibleSearchResults` 隐藏，但必须留在 [_searchResults] 里——撤销之后
+      // 它还要能回到结果中。游标照旧按服务端返回的推进，不回退。
+      final fresh = paging.filterUnloadedNotes(
+        _searchResults,
+        page.notes,
+        (note) => note.id,
+      );
       setState(() {
         _searchResults = [..._searchResults, ...fresh];
         _searchHasMore = page.hasMore;
@@ -2424,7 +2435,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                                   .size
                                                   .height -
                                               240,
-                                          child: _buildSearchEmptyState(
+                                          child: _buildSearchPendingOrEmpty(
                                             searchQuery,
                                           ),
                                         )
@@ -2829,6 +2840,59 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  /// 搜索还没出可见结果时该显示什么。
+  ///
+  /// 只有确认「游标耗尽、没有在加载、没有待重试」才算真的没有结果：否则这一页
+  /// 可能只是全被删除状态藏起来了，后面还有；或者续页失败、需要用户点重试。
+  Widget _buildSearchPendingOrEmpty(String query) {
+    // 顺序要紧：失败时游标还留着（`_searchHasMore` 仍为 true），先判失败，
+    // 否则会一直显示「搜索中…」，用户连重试都点不到。
+    if (_searchLoadMoreFailed) {
+      return _buildSearchRetryState();
+    }
+    if (_searchHasMore || _isSearchLoadingMore) {
+      return _buildSearchLoadingState();
+    }
+    return _buildSearchEmptyState(query);
+  }
+
+  /// 一条可见结果都没有、续页又失败时的重试入口。
+  Widget _buildSearchRetryState() {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            AppLocalizationsSimple.of(context)?.searchFailedToLoad ??
+                '加载搜索结果失败',
+            style: TextStyle(
+              color: textColor,
+              fontSize: ResponsiveUtils.responsiveFontSize(context, 14),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextButton(
+            onPressed: () => _loadMoreSearchResults(retryFailed: true),
+            child: Text(
+              AppLocalizationsSimple.of(context)?.retry ?? '重试',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDarkMode
+                    ? AppTheme.primaryLightColor
+                    : AppTheme.primaryColor,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSearchEmptyState(String query) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final l10n = AppLocalizationsSimple.of(context);
@@ -2999,7 +3063,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 免得只有三两条结果也显示「已加载全部」。
   Widget _buildSearchLoadMoreIndicator() {
     final visibleCount = _visibleSearchResultsLength();
-    if (visibleCount == 0) {
+    // 一条可见结果都没有时，尾巴不再画「加载中/已加载全部」——那种情况由
+    // `_buildSearchPendingOrEmpty` 顶掉整块空态；但续页失败的重试必须留着，
+    // 否则用户没有任何能点的东西。
+    if (visibleCount == 0 && !_searchLoadMoreFailed) {
       return const SizedBox.shrink();
     }
 

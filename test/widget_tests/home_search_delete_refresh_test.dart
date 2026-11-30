@@ -336,4 +336,212 @@ void main() {
     await _tearDown(tester);
     provider.dispose();
   });
+
+  testWidgets('SDR-03 有删除标记时清空/退出搜索不会踩定长列表', (tester) async {
+    final notes = <Note>[_note('n1', '要删的笔记'), _note('n2', '留下的笔记')];
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async =>
+          _page(notes, hasMore: false),
+      _FakeDatabase(notes),
+    );
+
+    await _pumpHome(tester, provider);
+    // 先留下一条删除标记：首批结果会带着「待删除」的状态进来。
+    unawaited(provider.deleteNote('n1'));
+    await _settle(tester);
+
+    await _search(tester, '笔记');
+    expect(find.text('找到 1 条结果'), findsOneWidget);
+
+    // 清空关键词：以前首批结果被 `toList(growable: false)` 收成定长列表，
+    // 这里 `clear()` 会抛 `Cannot clear a fixed-length list`。
+    await tester.tap(find.byTooltip('清除'));
+    await _settle(tester);
+    expect(tester.takeException(), isNull, reason: '清空关键词必须能安全重置结果');
+
+    // 再搜一次，走「取消」退出搜索的路径。清空之后仍在搜索态（右侧是
+    // 「取消」而不是搜索图标），所以直接往输入框里打字，不能再点搜索图标。
+    await tester.enterText(find.byType(TextField).first, '笔记');
+    await tester.pump(const Duration(milliseconds: 300));
+    await _settle(tester);
+    expect(find.text('找到 1 条结果'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home_search_cancel')));
+    await _settle(tester);
+    expect(tester.takeException(), isNull, reason: '退出搜索也必须能安全重置结果');
+
+    await _tearDown(tester);
+    provider.dispose();
+  });
+
+  testWidgets('SDR-04 首批结果全被删除状态隐藏时继续查下一页', (tester) async {
+    final notes = <Note>[_note('n1', '第一批甲'), _note('n2', '第一批乙')];
+    final later = _note('n3', '第二页才有的笔记');
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async {
+        if (afterId == null) {
+          return _page(notes, hasMore: true, cursor: 'n2');
+        }
+        return _page(<Note>[later], hasMore: false);
+      },
+      _FakeDatabase(<Note>[...notes, later]),
+    );
+
+    await _pumpHome(tester, provider);
+    unawaited(provider.deleteNote('n1'));
+    await _settle(tester);
+    unawaited(provider.deleteNote('n2'));
+    await _settle(tester);
+
+    await _search(tester, '笔记');
+    await _settle(tester);
+    await _settle(tester);
+
+    expect(
+      provider.calls.length,
+      2,
+      reason: '首批一条可见结果都没有，应当自动补到下一页',
+    );
+    expect(find.text('第二页才有的笔记'), findsOneWidget);
+    expect(
+      find.text('没有找到相关笔记'),
+      findsNothing,
+      reason: '还有下一页时不能显示空态',
+    );
+
+    await _tearDown(tester);
+    provider.dispose();
+  });
+
+  testWidgets('SDR-05 删掉最后一条可见结果后，在飞的续页仍要接上', (tester) async {
+    final gate = Completer<void>();
+    final notes = <Note>[_note('n1', '唯一的可见笔记')];
+    final later = _note('n2', '后面才到的结果');
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async {
+        if (afterId == null) {
+          return _page(notes, hasMore: true, cursor: 'n1');
+        }
+        await gate.future;
+        return _page(<Note>[later], hasMore: false);
+      },
+      _FakeDatabase(<Note>[...notes, later]),
+    );
+
+    await _pumpHome(tester, provider);
+    await _search(tester, '笔记');
+    expect(find.text('唯一的可见笔记'), findsOneWidget);
+
+    // 续页还挂着，把唯一一条可见结果删掉：列表会空一帧。
+    unawaited(provider.deleteNote('n1'));
+    await _settle(tester);
+    expect(find.text('唯一的可见笔记'), findsNothing);
+
+    gate.complete();
+    await _settle(tester);
+    await _settle(tester);
+
+    expect(find.text('后面才到的结果'), findsOneWidget);
+    expect(
+      find.text('没有找到相关笔记'),
+      findsNothing,
+      reason: '后面还有结果，不该落到空态',
+    );
+
+    await _tearDown(tester);
+    provider.dispose();
+  });
+
+  testWidgets('SDR-06 迟到页里恰好被隐藏的笔记：撤销后恢复可见', (tester) async {
+    final gate = Completer<void>();
+    final first = _note('n1', '已在列表里的');
+    final late = _note('n2', '迟到页里的');
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async {
+        if (afterId == null) {
+          return _page(<Note>[first], hasMore: true, cursor: 'n1');
+        }
+        await gate.future;
+        return _page(<Note>[late], hasMore: false);
+      },
+      _FakeDatabase(<Note>[first, late]),
+    );
+
+    await _pumpHome(tester, provider);
+    await _search(tester, '笔记');
+    expect(find.text('已在列表里的'), findsOneWidget);
+
+    // 这一条此前不在结果里：删它的时候它只存在于还挂着的续页里。
+    unawaited(provider.deleteNote('n2'));
+    await _settle(tester);
+
+    gate.complete();
+    await _settle(tester);
+    await _settle(tester);
+
+    expect(find.text('已在列表里的'), findsOneWidget);
+    expect(
+      find.text('迟到页里的'),
+      findsNothing,
+      reason: '迟到页回来时它已在删除状态里，不能露出来',
+    );
+
+    // 撤销后它仍匹配关键词，应当回到结果里（而不是被永久丢掉）。
+    unawaited(provider.restoreNote(id: 'n2'));
+    await _settle(tester);
+    await _settle(tester);
+
+    expect(
+      find.text('迟到页里的'),
+      findsOneWidget,
+      reason: '撤销后必须能恢复可见',
+    );
+
+    await _tearDown(tester);
+    provider.dispose();
+  });
+
+  testWidgets('SDR-07 一条可见结果都没有且续页失败时给重试入口', (tester) async {
+    var recovered = false;
+    final hidden = <Note>[_note('n1', '全被删掉甲'), _note('n2', '全被删掉乙')];
+    final later = _note('n3', '重试后才拿到的');
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async {
+        if (afterId == null) {
+          return _page(hidden, hasMore: true, cursor: 'n2');
+        }
+        if (!recovered) {
+          throw StateError('断网了');
+        }
+        return _page(<Note>[later], hasMore: false);
+      },
+      _FakeDatabase(<Note>[...hidden, later]),
+    );
+
+    await _pumpHome(tester, provider);
+    unawaited(provider.deleteNote('n1'));
+    await _settle(tester);
+    unawaited(provider.deleteNote('n2'));
+    await _settle(tester);
+
+    await _search(tester, '笔记');
+    await _settle(tester);
+    await _settle(tester);
+
+    expect(find.text('重试'), findsOneWidget, reason: '空列表 + 续页失败要能重试');
+    expect(
+      find.text('没有找到相关笔记'),
+      findsNothing,
+      reason: '失败不等于耗尽',
+    );
+
+    recovered = true;
+    await tester.tap(find.text('重试'));
+    await _settle(tester);
+    await _settle(tester);
+
+    expect(find.text('重试后才拿到的'), findsOneWidget);
+
+    await _tearDown(tester);
+    provider.dispose();
+  });
 }

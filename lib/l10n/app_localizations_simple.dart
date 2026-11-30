@@ -327,6 +327,8 @@ class AppLocalizationsSimple {
       _t('searchLoadedCount', fallback: '已显示 {count} 条结果')
           .replaceAll('{count}', count.toString());
   String get noSearchResults => _t('noSearchResults', fallback: '没有找到相关笔记');
+  String get searchFailedToLoad =>
+      _t('searchFailedToLoad', fallback: '加载搜索结果失败');
 
   // ===== 排序 =====
   String get sortBy => locale.languageCode == 'zh' ? '排序方式' : 'Sort By';
