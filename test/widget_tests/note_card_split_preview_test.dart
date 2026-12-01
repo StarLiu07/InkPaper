@@ -56,11 +56,24 @@ class _DeferredGenerator {
 
 /// 记录每次保存的入参，按顺序返回预设结局。
 class _FakeSaveService extends NoteCardSaveService {
-  _FakeSaveService(this._queue);
+  _FakeSaveService(
+    this._queue, {
+    List<NoteCardSaveOutcome>? repairQueue,
+    NoteCardSaveOutcome Function(List<NoteCardPayload> cards)? respond,
+  })  : _repairQueue = repairQueue ?? <NoteCardSaveOutcome>[],
+        _respond = respond;
 
   final List<NoteCardSaveOutcome> _queue;
+  final List<NoteCardSaveOutcome> _repairQueue;
+
+  /// 结局要按真实草稿 ID 现算时用它（ID 是页面生成的 uuid）。
+  final NoteCardSaveOutcome Function(List<NoteCardPayload> cards)? _respond;
+
   final List<({String sourceNoteId, List<NoteCardPayload> cards})> calls =
       <({String sourceNoteId, List<NoteCardPayload> cards})>[];
+
+  final List<({String sourceNoteId, List<String> cardIds})> repairCalls =
+      <({String sourceNoteId, List<String> cardIds})>[];
 
   @override
   Future<NoteCardSaveOutcome> save({
@@ -68,12 +81,28 @@ class _FakeSaveService extends NoteCardSaveService {
     required List<NoteCardPayload> cards,
   }) async {
     calls.add((sourceNoteId: sourceNoteId, cards: cards));
-    if (_queue.isEmpty) {
-      return NoteCardSaveOutcome(
-        writtenIds: cards.map((card) => card.id).toList(),
-      );
+    if (_queue.isNotEmpty) {
+      return _queue.removeAt(0);
     }
-    return _queue.removeAt(0);
+    final respond = _respond;
+    if (respond != null) {
+      return respond(cards);
+    }
+    return NoteCardSaveOutcome(
+      writtenIds: cards.map((card) => card.id).toList(),
+    );
+  }
+
+  @override
+  Future<NoteCardSaveOutcome> repairReferences({
+    required String sourceNoteId,
+    required List<String> cardIds,
+  }) async {
+    repairCalls.add((sourceNoteId: sourceNoteId, cardIds: cardIds));
+    if (_repairQueue.isEmpty) {
+      return NoteCardSaveOutcome(keptIds: cardIds);
+    }
+    return _repairQueue.removeAt(0);
   }
 }
 
@@ -154,6 +183,17 @@ void main() {
     expect(find.text('将发送 12 字'), findsOneWidget);
     expect(find.text('原笔记不会被改动，卡片里会写上回链'), findsOneWidget);
     expect(find.text('生成卡片草稿'), findsOneWidget);
+  });
+
+  testWidgets('C3U-01b 生成按钮旁说明会把正文发给已配置的 AI 服务', (tester) async {
+    final generator = _FakeGenerator(<NoteCardSplitOutcome>[]);
+    await _pump(tester, generator: generator.call);
+
+    expect(
+      find.text('点击后会把上面这段正文（或你选的那一段）发给已配置的 AI 服务'),
+      findsOneWidget,
+      reason: '点之前就要知道内容会离开本机',
+    );
   });
 
   testWidgets('C3U-02 改动正文后发送字数跟着变', (tester) async {
@@ -565,8 +605,54 @@ void main() {
     await tester.tap(find.text('补建回链'));
     await tester.pumpAndSettle();
 
-    expect(saver.calls.length, 2, reason: '补建就是再存一次同一批 ID');
-    expect(saver.calls.last.cards.single.id, saver.calls.first.cards.single.id);
+    expect(saver.repairCalls.length, 1, reason: '补建走的是补建这条路');
+    expect(saver.repairCalls.single.cardIds, <String>['card-a']);
+    expect(saver.calls.length, 1, reason: '补建不该再走一遍保存');
+  });
+
+  testWidgets('C3U-21b 补建只处理上次失败的那张，勾选后来改了也不带走', (tester) async {
+    final generator = _FakeGenerator(<NoteCardSplitOutcome>[
+      _ok(<NoteCardDraftData>[_draft('甲', 'a'), _draft('乙', 'b')]),
+    ]);
+    // 草稿 ID 是页面现生成的 uuid，结局得按真实入参算。
+    final saver = _FakeSaveService(
+      <NoteCardSaveOutcome>[],
+      respond: (cards) => NoteCardSaveOutcome(
+        writtenIds: cards.map((card) => card.id).toList(),
+        referenceFailedIds: cards.map((card) => card.id).toList(),
+      ),
+    );
+    await _pump(tester, generator: generator.call, saveService: saver);
+    await _generate(tester);
+
+    // 1. 先取消乙，只存甲。
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存选中的 1 张'));
+    await tester.pumpAndSettle();
+
+    final savedA = saver.calls.single.cards.single.id;
+    expect(find.text('1 张卡片的回链还没建好'), findsWidgets);
+
+    // 2. 用户又把乙勾上，勾选状态变了。
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('保存选中的 2 张'), findsOneWidget);
+
+    // 3. 点补建：范围必须还是上次失败的那一张，且不写新卡片。
+    await tester.tap(find.text('补建回链'));
+    await tester.pumpAndSettle();
+
+    expect(
+      saver.repairCalls.single.cardIds,
+      <String>[savedA],
+      reason: '补建按上次失败的名单走，不看当前勾选',
+    );
+    expect(
+      saver.calls.length,
+      1,
+      reason: '补建不走保存，不会把刚勾上的乙也写进去',
+    );
   });
 
   testWidgets('C3U-22 保存时勾选卡片之外的不进库', (tester) async {

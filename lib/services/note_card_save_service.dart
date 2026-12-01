@@ -8,7 +8,8 @@
 //   · 动手前再确认一次来源笔记还活着——用户可能在预览页停留期间把它删了；
 //   · 草稿 ID 由页面在生成时定下，同一次保存的重试沿用同一批 ID，
 //     已经写进去的卡片不会再写第二遍，所以连点、重试都不会出副本；
-//   · 正文写成功但引用没建成的卡片单独记账，重试时只补这一段工作。
+//   · 正文写成功但引用没建成的卡片单独记账，重试时只补这一段工作；
+//   · 「补建回链」按上次失败的那几张卡片补，与当前勾选无关，也不会写出新卡片。
 // ============================================================
 
 import 'package:inkpaper/models/note_model.dart';
@@ -193,15 +194,7 @@ class NoteCardSaveService {
       if (content == null || !content.contains('[[')) {
         continue;
       }
-      var ok = false;
-      try {
-        ok = await UnifiedReferenceManager().updateReferencesFromContent(
-          card.id,
-          content,
-        );
-      } on Object {
-        ok = false;
-      }
+      final ok = await _syncReferences(card.id, content);
       if (!ok) {
         referenceFailedIds.add(card.id);
       }
@@ -213,5 +206,138 @@ class NoteCardSaveService {
       invalidIds: invalidIds,
       referenceFailedIds: referenceFailedIds,
     );
+  }
+
+  /// 只补引用，不写任何卡片。
+  ///
+  /// 「补建回链」走这里：范围由调用方给定（上次失败的那几张），
+  /// 与界面当前勾选无关；库里没有的卡片跳过，绝不新建。
+  /// 返回里 [NoteCardSaveOutcome.keptIds] 是这次补好的卡片，
+  /// [NoteCardSaveOutcome.referenceFailedIds] 是还没补上的。
+  Future<NoteCardSaveOutcome> repairReferences({
+    required String sourceNoteId,
+    required List<String> cardIds,
+  }) async {
+    if (cardIds.isEmpty) {
+      return const NoteCardSaveOutcome();
+    }
+    final source = await _databaseService.getNoteById(sourceNoteId);
+    if (source == null) {
+      return const NoteCardSaveOutcome(sourceMissing: true);
+    }
+
+    final notes = await _databaseService.getNotesByIds(cardIds);
+    final contentById = <String, String>{
+      for (final note in notes) note.id: note.content,
+    };
+
+    final repairedIds = <String>[];
+    final failedIds = <String>[];
+    for (final id in cardIds) {
+      final content = contentById[id];
+      if (content == null) {
+        // 卡片不在了（被删或从未落地）：没有可补的东西，也不新建。
+        continue;
+      }
+      final ok = await _syncReferences(id, content);
+      if (ok) {
+        repairedIds.add(id);
+      } else {
+        failedIds.add(id);
+      }
+    }
+
+    return NoteCardSaveOutcome(
+      keptIds: repairedIds,
+      referenceFailedIds: failedIds,
+    );
+  }
+
+  // ----------------------------------------------------------
+  // 引用：两侧都要确认
+  // ----------------------------------------------------------
+
+  /// 把正文里的 `[[id]]` 变成双向引用，并且**两侧都确认落库**。
+  ///
+  /// [UnifiedReferenceManager.updateReferencesFromContent] 只拿源侧已有的
+  /// REFERENCE 算差集：目标侧那条 REFERENCED_BY 写失败时，源侧已经落库，
+  /// 它下一次会认为「没什么要加的」直接返回成功——半成功就被当成做完了。
+  /// 所以这里不看它的返回值，而是跟一步核对：按源侧的正向引用逐条查目标侧，
+  /// 缺哪条补哪条，最后以「两侧是否都在库里」为准。
+  Future<bool> _syncReferences(String cardId, String content) async {
+    try {
+      await UnifiedReferenceManager().updateReferencesFromContent(
+        cardId,
+        content,
+      );
+    } on Object {
+      // 中间失败不要紧，下面按实际落库状态补齐并判定。
+    }
+    return _ensureBothSides(cardId);
+  }
+
+  /// 补齐缺失的那一侧。两轮足够：一轮发现缺口并补，一轮复核。
+  Future<bool> _ensureBothSides(String cardId) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final card = await _databaseService.getNoteById(cardId);
+      if (card == null) {
+        return false;
+      }
+      final targets = _outgoingTargets(card, cardId);
+      if (targets.isEmpty) {
+        // 一条正向引用都没有：回链根本没建起来。
+        return false;
+      }
+      final missing = await _missingBackLinks(cardId, targets);
+      if (missing.isEmpty) {
+        return true;
+      }
+      // createReference 按两侧各自的现状决定写哪边，只会补缺的那一侧。
+      for (final targetId in missing) {
+        try {
+          await UnifiedReferenceManager().createReference(cardId, targetId);
+        } on Object {
+          // 补不上就交给下一轮复核判定。
+        }
+      }
+    }
+
+    final card = await _databaseService.getNoteById(cardId);
+    if (card == null) {
+      return false;
+    }
+    final targets = _outgoingTargets(card, cardId);
+    if (targets.isEmpty) {
+      return false;
+    }
+    return (await _missingBackLinks(cardId, targets)).isEmpty;
+  }
+
+  /// 卡片这侧已有的正向引用指向谁。
+  Set<String> _outgoingTargets(Note card, String cardId) => card.relations
+      .where(
+        (rel) =>
+            rel['type'] == 'REFERENCE' && rel['memoId']?.toString() == cardId,
+      )
+      .map((rel) => rel['relatedMemoId']?.toString() ?? '')
+      .where((id) => id.isNotEmpty)
+      .toSet();
+
+  /// [targets] 里还没有写回 `REFERENCED_BY` 的那些笔记。
+  Future<Set<String>> _missingBackLinks(
+    String cardId,
+    Set<String> targets,
+  ) async {
+    final notes = await _databaseService.getNotesByIds(targets);
+    final backLinked = <String>{
+      for (final note in notes)
+        if (note.relations.any(
+          (rel) =>
+              rel['type'] == 'REFERENCED_BY' &&
+              rel['memoId']?.toString() == cardId,
+        ))
+          note.id,
+    };
+    return targets.difference(backLinked);
   }
 }

@@ -2176,6 +2176,11 @@ class Translations {
     'noteCardSplitCancel': {'zh': '取消', 'en': 'Cancel'},
     'noteCardSplitGenerate': {'zh': '生成卡片草稿', 'en': 'Generate drafts'},
     'noteCardSplitGenerating': {'zh': '正在生成…', 'en': 'Generating…'},
+    'noteCardSplitSendNotice': {
+      'zh': '点击后会把上面这段正文（或你选的那一段）发给已配置的 AI 服务',
+      'en':
+          'This sends the text above (or the section you picked) to your AI service',
+    },
     'noteCardSplitDraftsTitle': {
       'zh': '卡片草稿（勾选要保存的）',
       'en': 'Drafts — tick the ones to keep',
@@ -2213,6 +2218,14 @@ class Translations {
       'en': 'Back-links are missing on {count} cards',
     },
     'noteCardSplitRetryReferences': {'zh': '补建回链', 'en': 'Fix links'},
+    'noteCardSplitReferencesRepaired': {
+      'zh': '已补好 {count} 张卡片的回链',
+      'en': 'Fixed back-links on {count} cards',
+    },
+    'noteCardSplitReferenceRepairFailed': {
+      'zh': '回链还没补上，可以再试一次',
+      'en': 'Back-links are still missing — try again',
+    },
     'noteCardSplitRetry': {'zh': '重试', 'en': 'Retry'},
     'noteCardSplitGoSettings': {'zh': '去设置', 'en': 'Open settings'},
     'noteCardSplitErrorAiNotConfigured': {

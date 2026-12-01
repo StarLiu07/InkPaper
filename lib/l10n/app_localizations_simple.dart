@@ -2272,6 +2272,10 @@ class AppLocalizationsSimple {
       _t('noteCardSplitGenerate', fallback: '生成卡片草稿');
   String get noteCardSplitGenerating =>
       _t('noteCardSplitGenerating', fallback: '正在生成…');
+  String get noteCardSplitSendNotice => _t(
+        'noteCardSplitSendNotice',
+        fallback: '点击后会把上面这段正文（或你选的那一段）发给已配置的 AI 服务',
+      );
   String get noteCardSplitDraftsTitle => _t(
         'noteCardSplitDraftsTitle',
         fallback: '卡片草稿（勾选要保存的）',
@@ -2308,6 +2312,14 @@ class AppLocalizationsSimple {
           .replaceAll('{count}', count.toString());
   String get noteCardSplitRetryReferences =>
       _t('noteCardSplitRetryReferences', fallback: '补建回链');
+  String noteCardSplitReferencesRepaired(int count) => _t(
+        'noteCardSplitReferencesRepaired',
+        fallback: '已补好 {count} 张卡片的回链',
+      ).replaceAll('{count}', count.toString());
+  String get noteCardSplitReferenceRepairFailed => _t(
+        'noteCardSplitReferenceRepairFailed',
+        fallback: '回链还没补上，可以再试一次',
+      );
   String get noteCardSplitRetry => _t('noteCardSplitRetry', fallback: '重试');
   String get noteCardSplitGoSettings =>
       _t('noteCardSplitGoSettings', fallback: '去设置');

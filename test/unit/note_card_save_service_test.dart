@@ -376,4 +376,150 @@ void main() {
   test('SAVE-18 回链格式与编辑器一致', () {
     expect(NoteCardSaveService.backLinkFor('abc'), '[[abc]]');
   });
+
+  // ----------------------------------------------------------
+  // 半成功：正向写了、反向没写
+  // ----------------------------------------------------------
+
+  test('SAVE-19 只写进正向引用时算没做完，补建后两侧都在', () async {
+    // 只拦来源笔记（被引用方）的写入：卡片的 REFERENCE 会成功，
+    // 来源笔记的 REFERENCED_BY 写不进去，正好造出「半成功」。
+    await db.execute('''
+      CREATE TRIGGER block_source_backlink
+      BEFORE UPDATE ON notes
+      WHEN NEW.id = 'src-1'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated backlink failure');
+      END;
+    ''');
+
+    final first = await cards.save(
+      sourceNoteId: 'src-1',
+      cards: const [(id: 'card-a', title: '第一张', body: '甲的正文')],
+    );
+
+    expect(first.writtenIds, <String>['card-a'], reason: '正文已经写进去了');
+    expect(
+      first.referenceFailedIds,
+      <String>['card-a'],
+      reason: '只有一侧成立不能算做完了',
+    );
+    expect(first.isComplete, isFalse);
+
+    // 库里确实是「一半」：卡片有正向引用，来源没有反向引用。
+    final halfCard = await service.getNoteById('card-a');
+    expect(_targets(halfCard!, 'REFERENCE'), <String>{'src-1'});
+    final halfSource = await service.getNoteById('src-1');
+    expect(
+      _targets(halfSource!, 'REFERENCED_BY'),
+      isEmpty,
+      reason: '反向引用这一侧确实没写进去',
+    );
+
+    final contentBefore = halfCard.content;
+    final idBefore = halfCard.id;
+
+    // 磁盘「恢复」了，补建回链。
+    await db.execute('DROP TRIGGER block_source_backlink');
+
+    final repair = await cards.repairReferences(
+      sourceNoteId: 'src-1',
+      cardIds: const ['card-a'],
+    );
+
+    expect(repair.referenceFailedIds, isEmpty, reason: '这次补齐了');
+    expect(repair.sourceMissing, isFalse);
+
+    final card = await service.getNoteById('card-a');
+    final source = await service.getNoteById('src-1');
+    expect(_targets(card!, 'REFERENCE'), <String>{'src-1'});
+    expect(_targets(source!, 'REFERENCED_BY'), <String>{'card-a'});
+
+    expect(card.id, idBefore, reason: '卡片 ID 不能变');
+    expect(card.content, contentBefore, reason: '卡片正文不能变');
+  });
+
+  test('SAVE-20 半成功的那张，普通保存重试也认得出还没做完', () async {
+    await db.execute('''
+      CREATE TRIGGER block_source_backlink
+      BEFORE UPDATE ON notes
+      WHEN NEW.id = 'src-1'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated backlink failure');
+      END;
+    ''');
+
+    const batch = [(id: 'card-a', title: '第一张', body: '甲')];
+    final first = await cards.save(sourceNoteId: 'src-1', cards: batch);
+    expect(first.hasReferenceFailure, isTrue);
+
+    // 还没解除故障就再存一次：仍然要说「没做完」，不能报成功。
+    final second = await cards.save(sourceNoteId: 'src-1', cards: batch);
+    expect(second.writtenIds, isEmpty, reason: '正文不重写');
+    expect(
+      second.referenceFailedIds,
+      <String>['card-a'],
+      reason: '反向引用还缺着，重试不能误报完成',
+    );
+
+    await db.execute('DROP TRIGGER block_source_backlink');
+
+    final third = await cards.save(sourceNoteId: 'src-1', cards: batch);
+    expect(third.referenceFailedIds, isEmpty);
+    final source = await service.getNoteById('src-1');
+    expect(_targets(source!, 'REFERENCED_BY'), <String>{'card-a'});
+  });
+
+  // ----------------------------------------------------------
+  // 补建只按给定名单
+  // ----------------------------------------------------------
+
+  test('SAVE-21 补建只碰名单里的卡片，不新建也不动别的', () async {
+    await db.execute('''
+      CREATE TRIGGER block_source_backlink
+      BEFORE UPDATE ON notes
+      WHEN NEW.id = 'src-1'
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated backlink failure');
+      END;
+    ''');
+
+    await cards.save(
+      sourceNoteId: 'src-1',
+      cards: const [(id: 'card-a', title: '第一张', body: '甲')],
+    );
+    await db.execute('DROP TRIGGER block_source_backlink');
+
+    final repair = await cards.repairReferences(
+      sourceNoteId: 'src-1',
+      cardIds: const ['card-a'],
+    );
+
+    expect(repair.writtenIds, isEmpty, reason: '补建不写新卡片');
+    expect(repair.referenceFailedIds, isEmpty);
+
+    // 名单外的 ID 即便库里没有，也不会被建成一张新笔记。
+    final ghost = await cards.repairReferences(
+      sourceNoteId: 'src-1',
+      cardIds: const ['card-not-in-db'],
+    );
+    expect(ghost.writtenIds, isEmpty);
+    expect(await service.getNoteById('card-not-in-db'), isNull);
+  });
+
+  test('SAVE-22 补建时来源笔记没了就不动，且如实说', () async {
+    await cards.save(
+      sourceNoteId: 'src-1',
+      cards: const [(id: 'card-a', title: '第一张', body: '甲')],
+    );
+    await service.softDeleteNote('src-1');
+
+    final repair = await cards.repairReferences(
+      sourceNoteId: 'src-1',
+      cardIds: const ['card-a'],
+    );
+
+    expect(repair.sourceMissing, isTrue);
+    expect(repair.writtenIds, isEmpty);
+  });
 }

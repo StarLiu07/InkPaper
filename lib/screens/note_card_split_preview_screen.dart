@@ -93,6 +93,17 @@ class _NoteCardSplitPreviewScreenState
   /// 最近一次保存的结局，用来把「写了几张、还差什么」讲清楚。
   NoteCardSaveOutcome? _outcome;
 
+  /// 上次保存里回链没建成的卡片。
+  ///
+  /// 「补建回链」只补这几张：用户之后又勾了别的卡片，也不该把范围带走。
+  List<String> _pendingReferenceIds = const <String>[];
+
+  /// 最近一次结局来自「补建回链」而不是「保存选中」。
+  ///
+  /// 两者都往 [_outcome] 里写，但同一份结局说法不一样：补建没有新写卡片，
+  /// 不能说成「已保存 N 张」。
+  bool _outcomeFromRepair = false;
+
   @override
   void initState() {
     super.initState();
@@ -293,23 +304,37 @@ class _NoteCardSplitPreviewScreenState
 
   Widget _buildGenerateRow() {
     final l10n = AppLocalizationsSimple.of(context);
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: _generating || _saving ? null : _generate,
-        icon: _generating
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.auto_awesome_outlined, size: 18),
-        label: Text(
-          _generating
-              ? (l10n?.noteCardSplitGenerating ?? '正在生成…')
-              : (l10n?.noteCardSplitGenerate ?? '生成卡片草稿'),
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: _generating || _saving ? null : _generate,
+          icon: _generating
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.auto_awesome_outlined, size: 18),
+          label: Text(
+            _generating
+                ? (l10n?.noteCardSplitGenerating ?? '正在生成…')
+                : (l10n?.noteCardSplitGenerate ?? '生成卡片草稿'),
+          ),
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          l10n?.noteCardSplitSendNotice ?? '点击后会把上面这段正文发给已配置的 AI 服务',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.5,
+            color: isDarkMode
+                ? AppTheme.darkTextSecondaryColor
+                : AppTheme.textSecondaryColor,
+          ),
+        ),
+      ],
     );
   }
 
@@ -670,8 +695,11 @@ class _NoteCardSplitPreviewScreenState
     final lines = <String>[];
     if (outcome.savedCount > 0) {
       lines.add(
-        l10n?.noteCardSplitSavedCount(outcome.savedCount) ??
-            '已保存 ${outcome.savedCount} 张卡片',
+        _outcomeFromRepair
+            ? (l10n?.noteCardSplitReferencesRepaired(outcome.savedCount) ??
+                '已补好 ${outcome.savedCount} 张卡片的回链')
+            : (l10n?.noteCardSplitSavedCount(outcome.savedCount) ??
+                '已保存 ${outcome.savedCount} 张卡片'),
       );
     }
     if (outcome.invalidCount > 0) {
@@ -707,7 +735,7 @@ class _NoteCardSplitPreviewScreenState
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving ? null : _repairReferences,
               child: Text(l10n?.noteCardSplitRetryReferences ?? '补建回链'),
             ),
           ),
@@ -761,6 +789,11 @@ class _NoteCardSplitPreviewScreenState
     setState(() {
       _saving = false;
       _outcome = outcome;
+      _outcomeFromRepair = false;
+      // 记下这次没补上的那几张，「补建回链」只认这份名单。
+      _pendingReferenceIds = outcome.hasReferenceFailure
+          ? List<String>.unmodifiable(outcome.referenceFailedIds)
+          : const <String>[];
     });
 
     if (outcome.sourceMissing) {
@@ -808,6 +841,76 @@ class _NoteCardSplitPreviewScreenState
       context,
       l10n?.noteCardSplitSavedCount(outcome.savedCount) ??
           '已保存 ${outcome.savedCount} 张卡片',
+    );
+  }
+
+  /// 补建回链：只处理上次没补上的那几张已保存卡片。
+  ///
+  /// 不读当前勾选，也不写新卡片——用户后来勾了别的，不该被卷进这次补建。
+  Future<void> _repairReferences() async {
+    if (_saving) {
+      return;
+    }
+    final targets = _pendingReferenceIds;
+    if (targets.isEmpty) {
+      return;
+    }
+    final l10n = AppLocalizationsSimple.of(context);
+    setState(() => _saving = true);
+
+    NoteCardSaveOutcome outcome;
+    try {
+      outcome = await _saveService.repairReferences(
+        sourceNoteId: widget.source.id,
+        cardIds: targets,
+      );
+    } on Object catch (e) {
+      outcome = NoteCardSaveOutcome(error: e.toString());
+    }
+
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _outcome = outcome;
+      _outcomeFromRepair = true;
+      _pendingReferenceIds = outcome.hasReferenceFailure
+          ? List<String>.unmodifiable(outcome.referenceFailedIds)
+          : const <String>[];
+    });
+
+    if (outcome.sourceMissing) {
+      SnackBarUtils.showError(
+        context,
+        l10n?.noteCardSplitSourceMissing ?? '来源笔记已经不在了，没有写入任何卡片',
+      );
+      return;
+    }
+
+    if (outcome.error != null) {
+      SnackBarUtils.showError(
+        context,
+        l10n?.noteCardSplitReferenceRepairFailed ?? '回链还没补上，可以再试一次',
+        onRetry: _repairReferences,
+      );
+      return;
+    }
+
+    if (outcome.hasReferenceFailure) {
+      SnackBarUtils.showError(
+        context,
+        l10n?.noteCardSplitReferenceFailed(outcome.referenceFailedCount) ??
+            '${outcome.referenceFailedCount} 张卡片的回链还没建好',
+        onRetry: _repairReferences,
+      );
+      return;
+    }
+
+    SnackBarUtils.showSuccess(
+      context,
+      l10n?.noteCardSplitReferencesRepaired(targets.length) ??
+          '已补好 ${targets.length} 张卡片的回链',
     );
   }
 }
