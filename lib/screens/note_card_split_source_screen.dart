@@ -130,6 +130,11 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
       _cursorCreatedAt = null;
       _cursorId = null;
     });
+    // 首批若在下一次绘制前返回，列表会沿用旧滚动位置。新旧首批高度相同时，
+    // 留在旧列表底部会让下一次上滑没有位移，从而触发不了续页监听。
+    if (_scrollController.hasClients && _scrollController.offset != 0) {
+      _scrollController.jumpTo(0);
+    }
 
     try {
       final page = await _fetchPage();

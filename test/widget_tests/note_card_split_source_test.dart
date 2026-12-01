@@ -350,6 +350,42 @@ void main() {
     );
   });
 
+  testWidgets('CARD-SRC-08 清空搜索后回到列表顶部，旧续页失败不影响全库翻页', (tester) async {
+    final database = _SplitDatabase([
+      for (var i = 0; i < 120; i++)
+        _note(
+          'n$i',
+          '工作笔记第 $i 条',
+          createdAt: DateTime(2026, 11).subtract(Duration(days: i)),
+        ),
+    ]);
+    final gate = database.holdContinuation = Completer<void>();
+    await _openScreen(tester, database);
+    await _search(tester, '工作');
+    await tester.drag(find.byType(ListView), const Offset(0, -4000));
+    await _settle(tester);
+    expect(database.requestLog.last.afterId, 'n49');
+
+    await tester.tap(find.byKey(const ValueKey('noteCardSplitClearQuery')));
+    await _settle(tester);
+    expect(database.cursorLog, [null, null, 'n49', null]);
+    gate.completeError(StateError('旧搜索续页失败'));
+    await _settle(tester);
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect(list.controller!.offset, 0);
+    for (var i = 0; i < 12; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -4000));
+      await _settle(tester);
+    }
+    expect(database.cursorLog, [null, null, 'n49', null, 'n49', 'n99']);
+    expect(
+      find.byKey(const ValueKey('noteCardSplitLoadMoreRetry')),
+      findsNothing,
+    );
+    expect(find.text('已显示 120 条'), findsOneWidget);
+  });
+
   testWidgets('CARD-SRC-05 选中后展开正文，确认把这条笔记交回去', (tester) async {
     final note = _note('n1', '第一行正文\n第二行正文\n第三行正文');
     Note? returned;
