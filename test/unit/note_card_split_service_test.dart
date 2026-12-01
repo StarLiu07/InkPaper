@@ -114,7 +114,7 @@ void main() {
       expect(result.drafts.length, 2);
     });
 
-    test('摘录里的换行被模型连成空格时仍能对上原文', () async {
+    test('摘录里的换行被模型连成空格时，返回源文里的原始片段', () async {
       final client = MockClient((request) async {
         return _chatResponse(
           _draftsJson(<Map<String, String>>[
@@ -131,6 +131,13 @@ void main() {
 
       expect(result.error, isNull);
       expect(result.drafts.single.title, '换行归一');
+
+      final excerpt = result.drafts.single.excerpt;
+      // 返回的是源文里的原始连续片段，能直接 contains 上
+      expect(source.contains(excerpt), isTrue);
+      // 模型给的是一行空格，返回的必须保留原文的换行
+      expect(excerpt.contains('\n'), isTrue);
+      expect(excerpt, '今天跟阿岚聊了新项目的排期。\n先把导入链路收口');
     });
   });
 
@@ -380,5 +387,32 @@ void main() {
         Function(String) generate = service.generate;
 
     expect(generate, isA<Function>());
+  });
+  group('NoteCardSplitService 截断优先', () {
+    test('只有 reasoning_content、正文为空的截断返回 invalidOutput', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'choices': <Map<String, dynamic>>[
+              {
+                'message': {
+                  'role': 'assistant',
+                  'content': '',
+                  'reasoning_content': '我先把素材读一遍，再拆成三张卡片……',
+                },
+                'finish_reason': 'length',
+              },
+            ],
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      });
+
+      final result = await _service(client).generate(source);
+
+      expect(result.error, NoteCardSplitService.errorInvalidOutput);
+      expect(result.drafts, isEmpty);
+    });
   });
 }

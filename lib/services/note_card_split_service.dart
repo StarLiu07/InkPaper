@@ -109,17 +109,18 @@ class NoteCardSplitService {
       return (drafts: const <NoteCardDraft>[], error: errorNetwork);
     }
 
+    // 先看截断：推理型模型被 max_tokens 卡住时正文是空的、只有
+    // reasoning_content，finish_reason 仍是 length。这种「空正文」不是
+    // 网络问题，而是输出不完整，必须按 invalidOutput 报，不能落到 network。
+    if (reply.finishReason == 'length') {
+      return (drafts: const <NoteCardDraft>[], error: errorInvalidOutput);
+    }
+
     if (!reply.hasContent) {
       return (
         drafts: const <NoteCardDraft>[],
         error: _mapReplyError(reply.error),
       );
-    }
-
-    // 被 max_tokens 截断的 JSON 一定解析不出来，直接给「输出不可用」，
-    // 免得把半截草稿交给用户。
-    if (reply.finishReason == 'length') {
-      return (drafts: const <NoteCardDraft>[], error: errorInvalidOutput);
     }
 
     final drafts = _parseDrafts(reply.content!, sourceText);
@@ -146,6 +147,9 @@ class NoteCardSplitService {
     final message = error?.trim() ?? '';
     if (message.contains('未填写 API 密钥') || message.contains('非 ASCII')) {
       return errorAiNotConfigured;
+    }
+    if (message.contains('截断')) {
+      return errorInvalidOutput;
     }
     return errorNetwork;
   }
@@ -197,11 +201,14 @@ $sourceText
       if (title == null || body == null || excerpt == null) {
         return null;
       }
-      if (!_containsExcerpt(sourceText, excerpt)) {
+      final matchedExcerpt = _matchExcerpt(sourceText, excerpt);
+      if (matchedExcerpt == null) {
         // 模型改写了摘录：卡片点不回原笔记，直接判输出不可用。
         return null;
       }
-      drafts.add((title: title, body: body, excerpt: excerpt));
+      // 用源文里的原始片段，而不是模型给的字符串：模型抄长句时会把换行
+      // 连成空格，直接用它的版本会让卡片丢掉原文的换行与缩进。
+      drafts.add((title: title, body: body, excerpt: matchedExcerpt));
     }
     return drafts;
   }
@@ -242,17 +249,72 @@ $sourceText
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  /// 摘录能否在素材里找到：先按原样比对，再退一步按空白归一化比对
-  /// （模型抄长句时偶尔会把换行连成空格）。
-  bool _containsExcerpt(String sourceText, String excerpt) {
+  /// 在素材里定位摘录，返回**源文中的原始连续片段**（保留换行与空格）。
+  ///
+  /// 先按原样比对；对不上再退一步按空白归一化比对（模型抄长句时偶尔会把
+  /// 换行连成空格）。归一化命中时把匹配区间映射回原文，切出原始片段，
+  /// 这样卡片钉回笔记时换行、缩进都还在。
+  String? _matchExcerpt(String sourceText, String excerpt) {
     if (sourceText.contains(excerpt)) {
-      return true;
+      return excerpt;
     }
-    final normalizedSource = _normalizeWhitespace(sourceText);
+
     final normalizedExcerpt = _normalizeWhitespace(excerpt);
-    return normalizedExcerpt.isNotEmpty &&
-        normalizedSource.contains(normalizedExcerpt);
+    if (normalizedExcerpt.isEmpty) {
+      return null;
+    }
+
+    // 逐字符归一化，同时记下每个归一化字符对应的原文下标区间。
+    final buffer = StringBuffer();
+    final offsets = <int>[];
+    var index = 0;
+    while (index < sourceText.length) {
+      final unit = sourceText[index];
+      if (_isWhitespaceUnit(unit)) {
+        // 连续的空白压成一个空格，映射到这一段的起点
+        final start = index;
+        while (
+            index < sourceText.length && _isWhitespaceUnit(sourceText[index])) {
+          index++;
+        }
+        buffer.write(' ');
+        offsets.add(start);
+        continue;
+      }
+      buffer.write(unit);
+      offsets.add(index);
+      index++;
+    }
+
+    final normalizedSource = buffer.toString().trim();
+    if (normalizedSource.isEmpty) {
+      return null;
+    }
+
+    // trim 会掐掉首尾空白，把下标同步挪一下
+    final leading =
+        buffer.toString().length - buffer.toString().trimLeft().length;
+    final matchStart = normalizedSource.indexOf(normalizedExcerpt);
+    if (matchStart < 0) {
+      return null;
+    }
+
+    final startIndex = leading + matchStart;
+    final endIndex = startIndex + normalizedExcerpt.length - 1;
+    if (startIndex >= offsets.length || endIndex >= offsets.length) {
+      return null;
+    }
+    final originalStart = offsets[startIndex];
+    final originalEnd = offsets[endIndex] + 1;
+    return sourceText.substring(originalStart, originalEnd);
   }
+
+  bool _isWhitespaceUnit(String unit) =>
+      unit == ' ' ||
+      unit == '\n' ||
+      unit == '\r' ||
+      unit == '\t' ||
+      unit == '\u3000';
 
   String _normalizeWhitespace(String value) =>
       value.replaceAll(RegExp(r'\s+'), ' ').trim();
