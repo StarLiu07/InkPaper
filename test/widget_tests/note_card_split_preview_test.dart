@@ -617,6 +617,7 @@ void main() {
     // 草稿 ID 是页面现生成的 uuid，结局得按真实入参算。
     final saver = _FakeSaveService(
       <NoteCardSaveOutcome>[],
+      repairQueue: [const NoteCardSaveOutcome(error: '临时读取失败')],
       respond: (cards) => NoteCardSaveOutcome(
         writtenIds: cards.map((card) => card.id).toList(),
         referenceFailedIds: cards.map((card) => card.id).toList(),
@@ -639,13 +640,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('保存选中的 2 张'), findsOneWidget);
 
-    // 3. 点补建：范围必须还是上次失败的那一张，且不写新卡片。
+    // 3. 提示条的重试与页内补建都只处理上次失败的卡片。
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(saver.repairCalls.single.cardIds, <String>[savedA]);
     await tester.tap(find.text('补建回链'));
     await tester.pumpAndSettle();
 
     expect(
-      saver.repairCalls.single.cardIds,
-      <String>[savedA],
+      saver.repairCalls.map((call) => call.cardIds),
+      <List<String>>[
+        [savedA],
+        [savedA],
+      ],
       reason: '补建按上次失败的名单走，不看当前勾选',
     );
     expect(

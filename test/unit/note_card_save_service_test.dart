@@ -522,4 +522,36 @@ void main() {
     expect(repair.sourceMissing, isTrue);
     expect(repair.writtenIds, isEmpty);
   });
+
+  test('SAVE-23 普通引用已建成时仍须验证指定的来源回链', () async {
+    await service.saveNote(_note('other-1', '另一个引用', fixedNow));
+    await db.execute('''
+      CREATE TRIGGER block_primary_card_reference
+      BEFORE UPDATE ON notes
+      WHEN NEW.id = 'card-a' AND NEW.relations LIKE '%src-1%'
+      BEGIN SELECT RAISE(ABORT, 'source reference failed'); END;
+    ''');
+    final first = await cards.save(
+      sourceNoteId: 'src-1',
+      cards: const [(id: 'card-a', title: '一张卡', body: '参见 [[other-1]]')],
+    );
+    final saved = (await service.getNoteById('card-a'))!;
+    expect(first.writtenIds, ['card-a']);
+    expect(_targets(saved, 'REFERENCE'), {'other-1'});
+    expect(first.referenceFailedIds, ['card-a']);
+
+    await db.execute('DROP TRIGGER block_primary_card_reference');
+    final repair = await cards.repairReferences(
+      sourceNoteId: 'src-1',
+      cardIds: const ['card-a'],
+    );
+    final repaired = (await service.getNoteById('card-a'))!;
+    final source = (await service.getNoteById('src-1'))!;
+    expect(repair.keptIds, ['card-a']);
+    expect(repair.writtenIds, isEmpty);
+    expect(repair.referenceFailedIds, isEmpty);
+    expect(repaired.content, saved.content);
+    expect(_targets(repaired, 'REFERENCE'), {'other-1', 'src-1'});
+    expect(_targets(source, 'REFERENCED_BY'), {'card-a'});
+  });
 }

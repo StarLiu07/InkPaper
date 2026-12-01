@@ -832,7 +832,7 @@ class _NoteCardSplitPreviewScreenState
         context,
         l10n?.noteCardSplitReferenceFailed(outcome.referenceFailedCount) ??
             '${outcome.referenceFailedCount} 张卡片的回链还没建好',
-        onRetry: _save,
+        onRetry: _repairReferences,
       );
       return;
     }
@@ -873,6 +873,9 @@ class _NoteCardSplitPreviewScreenState
     }
     setState(() {
       _saving = false;
+      if (outcome.error != null) {
+        return;
+      }
       _outcome = outcome;
       _outcomeFromRepair = true;
       _pendingReferenceIds = outcome.hasReferenceFailure
@@ -907,11 +910,13 @@ class _NoteCardSplitPreviewScreenState
       return;
     }
 
-    SnackBarUtils.showSuccess(
-      context,
-      l10n?.noteCardSplitReferencesRepaired(targets.length) ??
-          '已补好 ${targets.length} 张卡片的回链',
-    );
+    if (outcome.keptCount > 0) {
+      SnackBarUtils.showSuccess(
+        context,
+        l10n?.noteCardSplitReferencesRepaired(outcome.keptCount) ??
+            '已补好 ${outcome.keptCount} 张卡片的回链',
+      );
+    }
   }
 }
 

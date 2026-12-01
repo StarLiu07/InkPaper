@@ -194,7 +194,7 @@ class NoteCardSaveService {
       if (content == null || !content.contains('[[')) {
         continue;
       }
-      final ok = await _syncReferences(card.id, content);
+      final ok = await _syncReferences(card.id, sourceNoteId, content);
       if (!ok) {
         referenceFailedIds.add(card.id);
       }
@@ -239,7 +239,7 @@ class NoteCardSaveService {
         // 卡片不在了（被删或从未落地）：没有可补的东西，也不新建。
         continue;
       }
-      final ok = await _syncReferences(id, content);
+      final ok = await _syncReferences(id, sourceNoteId, content);
       if (ok) {
         repairedIds.add(id);
       } else {
@@ -264,31 +264,38 @@ class NoteCardSaveService {
   /// 它下一次会认为「没什么要加的」直接返回成功——半成功就被当成做完了。
   /// 所以这里不看它的返回值，而是跟一步核对：按源侧的正向引用逐条查目标侧，
   /// 缺哪条补哪条，最后以「两侧是否都在库里」为准。
-  Future<bool> _syncReferences(String cardId, String content) async {
+  Future<bool> _syncReferences(
+    String cardId,
+    String sourceNoteId,
+    String content,
+  ) async {
+    if (!content.contains(backLinkFor(sourceNoteId))) {
+      return false;
+    }
     try {
       await UnifiedReferenceManager().updateReferencesFromContent(
         cardId,
         content,
       );
+      return await _ensureBothSides(cardId, sourceNoteId);
     } on Object {
-      // 中间失败不要紧，下面按实际落库状态补齐并判定。
+      // 正文可能已经保存，保留失败 ID 供补建。
+      return false;
     }
-    return _ensureBothSides(cardId);
   }
 
   /// 补齐缺失的那一侧。两轮足够：一轮发现缺口并补，一轮复核。
-  Future<bool> _ensureBothSides(String cardId) async {
+  Future<bool> _ensureBothSides(String cardId, String sourceNoteId) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       final card = await _databaseService.getNoteById(cardId);
       if (card == null) {
         return false;
       }
       final targets = _outgoingTargets(card, cardId);
-      if (targets.isEmpty) {
-        // 一条正向引用都没有：回链根本没建起来。
-        return false;
-      }
       final missing = await _missingBackLinks(cardId, targets);
+      if (!targets.contains(sourceNoteId)) {
+        missing.add(sourceNoteId);
+      }
       if (missing.isEmpty) {
         return true;
       }
@@ -307,7 +314,7 @@ class NoteCardSaveService {
       return false;
     }
     final targets = _outgoingTargets(card, cardId);
-    if (targets.isEmpty) {
+    if (!targets.contains(sourceNoteId)) {
       return false;
     }
     return (await _missingBackLinks(cardId, targets)).isEmpty;
@@ -334,7 +341,8 @@ class NoteCardSaveService {
         if (note.relations.any(
           (rel) =>
               rel['type'] == 'REFERENCED_BY' &&
-              rel['memoId']?.toString() == cardId,
+              rel['memoId']?.toString() == cardId &&
+              rel['relatedMemoId']?.toString() == note.id,
         ))
           note.id,
     };
