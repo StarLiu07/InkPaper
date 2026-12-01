@@ -1238,6 +1238,36 @@ class DatabaseService {
     return maps.map(Note.fromMap).toList();
   }
 
+  // 按 `(createdAt, id)` 游标取一段可见笔记，不带任何匹配条件。
+  //
+  // 「拆成卡片」选源页要能翻到首页还没加载的老笔记（CARD-01），而首页的
+  // `getNotesPaged` 用的是 OFFSET：中途有笔记被删，后面的行整体前移，翻页
+  // 会跳过一条。这里与 [searchNoteRowsAfter] 用同一套游标，只是不带 LIKE。
+  Future<List<Map<String, dynamic>>> noteRowsAfter({
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async {
+    if (limit <= 0) {
+      return const [];
+    }
+
+    final db = await database;
+    final hasCursor = afterCreatedAt != null && afterId != null;
+    final where =
+        hasCursor ? '(createdAt < ? OR (createdAt = ? AND id < ?))' : null;
+    final whereArgs =
+        hasCursor ? <Object?>[afterCreatedAt, afterCreatedAt, afterId] : null;
+
+    return db.query(
+      viewActiveNotes,
+      where: where,
+      whereArgs: whereArgs,
+      orderBy: 'createdAt DESC, id DESC',
+      limit: limit,
+    );
+  }
+
   // 搜索笔记：只取数据库中的一段行，供首页分批呈现。
   //
   // 匹配语义与 [searchNotes] 完全一致（正文或标签子串、>LIKE<、% 与 _ 不转义），

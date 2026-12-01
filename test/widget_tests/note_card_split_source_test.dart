@@ -1,0 +1,355 @@
+// CARD-01「拆成卡片」源笔记选择页：空库/无结果、游标翻到老笔记、仅附件禁用、
+// 查看正文、确认与取消的返回值。
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:inkpaper/config/app_config.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/screens/note_card_split_source_screen.dart';
+import 'package:inkpaper/services/database_service.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Note _note(
+  String id,
+  String content, {
+  DateTime? createdAt,
+  List<Map<String, dynamic>> resourceList = const <Map<String, dynamic>>[],
+}) {
+  final date = createdAt ?? DateTime(2026, 11, 1, 10);
+  return Note(
+    id: id,
+    content: content,
+    createdAt: date,
+    updatedAt: date,
+    resourceList: resourceList,
+  );
+}
+
+/// 只实现选择页会用到的那两条取数，其余交给 `noSuchMethod`。
+class _SplitDatabase implements DatabaseService {
+  _SplitDatabase(this.notes);
+
+  /// 已按 createdAt 倒序排好。
+  final List<Note> notes;
+  final List<String?> cursorLog = <String?>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> noteRowsAfter({
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async {
+    cursorLog.add(afterId);
+    return _slice(notes, limit: limit, afterId: afterId);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> searchNoteRowsAfter(
+    String query, {
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async {
+    cursorLog.add(afterId);
+    final matched = notes
+        .where((note) => note.content.contains(query))
+        .toList(growable: false);
+    return _slice(matched, limit: limit, afterId: afterId);
+  }
+
+  List<Map<String, dynamic>> _slice(
+    List<Note> source, {
+    required int limit,
+    String? afterId,
+  }) {
+    final start = afterId == null
+        ? 0
+        : source.indexWhere((note) => note.id == afterId) + 1;
+    if (start >= source.length) {
+      return const <Map<String, dynamic>>[];
+    }
+    return source
+        .skip(start)
+        .take(limit)
+        .map((note) => note.toMap())
+        .toList(growable: false);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SplitProvider extends AppProvider {
+  _SplitProvider(this.database) : super(databaseService: database);
+
+  final _SplitDatabase database;
+
+  @override
+  DatabaseService get databaseService => database;
+
+  @override
+  bool get isInitialized => true;
+
+  @override
+  List<Note> get notes => <Note>[];
+
+  @override
+  Future<void> loadMoreNotes() async {}
+
+  @override
+  Future<List<Note>> loadNotesOnThisDay({
+    DateTime? today,
+    bool forceRefresh = false,
+  }) async =>
+      <Note>[];
+}
+
+/// 用 GoRouter 起页面，好让 `context.pop` 有栈可退。
+Future<Note?> _openScreen(
+  WidgetTester tester,
+  _SplitDatabase database,
+) async {
+  final provider = _SplitProvider(database);
+  addTearDown(provider.dispose);
+
+  final router = GoRouter(
+    initialLocation: '/note-card-split/source',
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (_, __) => const Scaffold(body: Text('首页占位')),
+      ),
+      GoRoute(
+        path: '/note-card-split/source',
+        builder: (_, __) => const NoteCardSplitSourceScreen(),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+
+  await tester.pumpWidget(
+    ChangeNotifierProvider<AppProvider>.value(
+      value: provider,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await _settle(tester);
+  return null;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> _search(WidgetTester tester, String text) async {
+  await tester.enterText(
+    find.byKey(const ValueKey('noteCardSplitSearchField')),
+    text,
+  );
+  // 跳过 240ms 防抖
+  await tester.pump(const Duration(milliseconds: 300));
+  await _settle(tester);
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({
+      AppConfig.prefKeyFirstLaunch: false,
+    });
+  });
+
+  testWidgets('CARD-SRC-01 空库给出明确的空库提示，不是「没有结果」', (tester) async {
+    await _openScreen(tester, _SplitDatabase(<Note>[]));
+
+    expect(find.text('还没有笔记可拆'), findsOneWidget);
+    expect(find.text('没有找到可拆的笔记'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('noteCardSplitConfirmButton')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('CARD-SRC-02 有笔记但搜不到时给「没有找到可拆的笔记」', (tester) async {
+    await _openScreen(
+      tester,
+      _SplitDatabase(<Note>[_note('n1', '一篇普通笔记')]),
+    );
+    expect(find.text('一篇普通笔记'), findsOneWidget);
+
+    await _search(tester, '不存在的词');
+
+    expect(find.text('没有找到可拆的笔记'), findsOneWidget);
+    expect(find.text('还没有笔记可拆'), findsNothing);
+  });
+
+  testWidgets('CARD-SRC-03 滚动能翻到首页没加载的老笔记', (tester) async {
+    // 首页只缓存最近 50 条，这里造 120 条，最后一条是很久以前的。
+    final notes = <Note>[
+      for (var i = 0; i < 120; i++)
+        _note(
+          'n${i.toString().padLeft(3, '0')}',
+          '第 $i 条笔记',
+          createdAt: DateTime(2026, 11).subtract(Duration(days: i)),
+        ),
+    ];
+    final database = _SplitDatabase(notes);
+    await _openScreen(tester, database);
+
+    expect(database.cursorLog, <String?>[null]);
+    expect(find.text('第 0 条笔记'), findsOneWidget);
+
+    // 一路滚到底：每页 50 条，滚到最后应该把 120 条都翻出来。
+    for (var i = 0; i < 12; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -4000));
+      await _settle(tester);
+    }
+
+    expect(database.cursorLog.length, greaterThan(1));
+    expect(find.text('已显示 120 条'), findsOneWidget);
+  });
+
+  testWidgets('CARD-SRC-04 仅含附件的笔记不能选中', (tester) async {
+    await _openScreen(
+      tester,
+      _SplitDatabase(<Note>[
+        _note(
+          'n1',
+          '![图](file:///tmp/a.png)',
+          resourceList: <Map<String, dynamic>>[
+            <String, dynamic>{'path': 'file:///tmp/a.png'},
+          ],
+        ),
+      ]),
+    );
+
+    expect(find.text('仅附件'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('noteCardSplitNote_n1')));
+    await _settle(tester);
+
+    // 点不动：既没有展开正文，也没有出现确认条。
+    expect(find.text('所选笔记正文'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('noteCardSplitConfirmButton')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('CARD-SRC-05 选中后展开正文，确认把这条笔记交回去', (tester) async {
+    final note = _note('n1', '第一行正文\n第二行正文\n第三行正文');
+    Note? returned;
+
+    final provider = _SplitProvider(_SplitDatabase(<Note>[note]));
+    addTearDown(provider.dispose);
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: <RouteBase>[
+        GoRoute(
+          path: '/',
+          builder: (context, __) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async {
+                  returned = await context.push<Note>(
+                    '/note-card-split/source',
+                  );
+                },
+                child: const Text('打开选择页'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/note-card-split/source',
+          builder: (_, __) => const NoteCardSplitSourceScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开选择页'));
+    await tester.pumpAndSettle();
+    await _settle(tester);
+
+    await tester.tap(find.byKey(const ValueKey('noteCardSplitNote_n1')));
+    await _settle(tester);
+    expect(find.text('所选笔记正文'), findsOneWidget);
+    expect(find.textContaining('第三行正文'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('noteCardSplitConfirmButton')));
+    await tester.pumpAndSettle();
+
+    expect(returned?.id, 'n1');
+    expect(find.text('打开选择页'), findsOneWidget);
+  });
+
+  testWidgets('CARD-SRC-06 取消返回空，不带上任何笔记', (tester) async {
+    Note? returned;
+    var returnedCalls = 0;
+
+    final provider = _SplitProvider(
+      _SplitDatabase(<Note>[_note('n1', '一篇普通笔记')]),
+    );
+    addTearDown(provider.dispose);
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: <RouteBase>[
+        GoRoute(
+          path: '/',
+          builder: (context, __) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async {
+                  returned = await context.push<Note>(
+                    '/note-card-split/source',
+                  );
+                  returnedCalls++;
+                },
+                child: const Text('打开选择页'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/note-card-split/source',
+          builder: (_, __) => const NoteCardSplitSourceScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开选择页'));
+    await tester.pumpAndSettle();
+    await _settle(tester);
+
+    // 先选中，再用左上角的关闭退出：取消不该把选中项带回去。
+    await tester.tap(find.byKey(const ValueKey('noteCardSplitNote_n1')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('noteCardSplitCancel')));
+    await tester.pumpAndSettle();
+
+    expect(returnedCalls, 1);
+    expect(returned, isNull);
+  });
+}

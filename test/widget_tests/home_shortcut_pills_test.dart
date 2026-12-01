@@ -1,0 +1,181 @@
+// CARD-01 首页第一层下拉快捷区：入口顺序、窄屏与大字体折行、第二段下拉刷新。
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/config/app_config.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/screens/home_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Note _note(String id, String content) {
+  final date = DateTime(2026, 11, 1, 10);
+  return Note(id: id, content: content, createdAt: date, updatedAt: date);
+}
+
+/// 首页其余部分都按「已初始化、有几条笔记」处理，只记录刷新次数。
+class _PillProvider extends AppProvider {
+  _PillProvider() : super(initialFeed: <Note>[_note('n1', '一条笔记')]);
+
+  int refreshCalls = 0;
+
+  @override
+  bool get isInitialized => true;
+
+  @override
+  Future<void> refreshLoadedNotesWindow() async {
+    refreshCalls++;
+  }
+
+  @override
+  Future<void> loadMoreNotes() async {}
+
+  @override
+  Future<List<Note>> loadNotesOnThisDay({
+    DateTime? today,
+    bool forceRefresh = false,
+  }) async =>
+      <Note>[];
+}
+
+Future<_PillProvider> _pumpHome(
+  WidgetTester tester, {
+  Size size = const Size(1200, 2200),
+  double textScale = 1,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  debugResetShortcutPillsRevealed();
+
+  final provider = _PillProvider();
+  await tester.pumpWidget(
+    ChangeNotifierProvider<AppProvider>.value(
+      value: provider,
+      child: MediaQuery(
+        data: MediaQueryData(
+          size: size,
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: const MaterialApp(home: HomeScreen()),
+      ),
+    ),
+  );
+  // 首页有常驻动画（欢迎卡淡入、玻璃层），`pumpAndSettle` 等不到静止，
+  // 这里固定推几帧把首屏铺开。
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  return provider;
+}
+
+/// 第一层下拉：拖过快捷区高度就松手，入口留在列表顶部。
+///
+/// 一行时快捷区高 60，两行时 108；再往下 110 才开始累计刷新进度，
+/// 所以取值落在 [快捷区高度, 快捷区高度 + 110) 之间就不会顺手触发刷新。
+Future<void> _revealPills(WidgetTester tester, {double distance = 100}) async {
+  await tester.drag(find.byType(ListView).first, Offset(0, distance));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+/// 首页有个 10 秒后刷新通知的定时器，测试结束前要先把它推过去，
+/// 否则框架会报「A Timer is still pending」。
+Future<void> _tearDown(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 10));
+}
+
+double _topOf(WidgetTester tester, String label) =>
+    tester.getTopLeft(find.text(label)).dy;
+
+double _leftOf(WidgetTester tester, String label) =>
+    tester.getTopLeft(find.text(label)).dx;
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({
+      AppConfig.prefKeyFirstLaunch: false,
+    });
+  });
+
+  testWidgets('CARD-PILL-01 下拉露出的入口顺序是 AI 洞察 → 随机漫步 → 随机回顾 → 拆成卡片',
+      (tester) async {
+    await _pumpHome(tester);
+    await _revealPills(tester);
+
+    for (final label in <String>['AI 洞察', '随机漫步', '随机回顾', '拆成卡片']) {
+      expect(find.text(label), findsOneWidget, reason: '缺少入口 $label');
+    }
+
+    // 宽屏一行：四个入口同高，横向依次向右。
+    final rowTop = _topOf(tester, 'AI 洞察');
+    for (final label in <String>['随机漫步', '随机回顾', '拆成卡片']) {
+      expect(
+        _topOf(tester, label),
+        closeTo(rowTop, 0.5),
+        reason: '$label 应该和 AI 洞察在同一行',
+      );
+    }
+    expect(_leftOf(tester, 'AI 洞察'), lessThan(_leftOf(tester, '随机漫步')));
+    expect(_leftOf(tester, '随机漫步'), lessThan(_leftOf(tester, '随机回顾')));
+    expect(_leftOf(tester, '随机回顾'), lessThan(_leftOf(tester, '拆成卡片')));
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('CARD-PILL-02 窄屏折成两行、每行两项', (tester) async {
+    // 360 宽：四个入口一行放不下，正好折成两行。
+    await _pumpHome(tester, size: const Size(360, 1600));
+    await _revealPills(tester, distance: 150);
+
+    final firstRowTop = _topOf(tester, 'AI 洞察');
+    expect(_topOf(tester, '随机漫步'), closeTo(firstRowTop, 0.5));
+
+    final secondRowTop = _topOf(tester, '随机回顾');
+    expect(
+      secondRowTop,
+      greaterThan(firstRowTop + 20),
+      reason: '窄屏下第三项应该换到下一行',
+    );
+    expect(_topOf(tester, '拆成卡片'), closeTo(secondRowTop, 0.5));
+
+    // 每行两项：第二行从左边起排，不是接着上一行的位置。
+    expect(_leftOf(tester, '随机回顾'), closeTo(_leftOf(tester, 'AI 洞察'), 1));
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('CARD-PILL-03 大字体同样折成两行', (tester) async {
+    // 430 宽下把字体放大到 2 倍：文案变宽，一行同样放不下。
+    await _pumpHome(tester, size: const Size(430, 1600), textScale: 2);
+    await _revealPills(tester, distance: 150);
+
+    expect(find.text('拆成卡片'), findsOneWidget);
+    expect(_topOf(tester, '随机回顾'), greaterThan(_topOf(tester, 'AI 洞察') + 20));
+    expect(_topOf(tester, '拆成卡片'), closeTo(_topOf(tester, '随机回顾'), 0.5));
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('CARD-PILL-04 第二段下拉能刷新，提示落在快捷区下面', (tester) async {
+    // 一次手势连过两层：先露出快捷区，再拉出刷新提示。
+    final provider = await _pumpHome(tester, size: const Size(360, 1600));
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, 260));
+    await tester.pump();
+
+    expect(find.text('松开刷新'), findsOneWidget);
+
+    // 两行模式下快捷区更高，刷新提示必须让开它，不能压在入口上。
+    final pillsBottom = tester.getBottomLeft(find.text('拆成卡片')).dy;
+    final hintTop = tester.getTopLeft(find.text('松开刷新')).dy;
+    expect(hintTop, greaterThan(pillsBottom), reason: '刷新提示要让开已经展开的快捷入口');
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(provider.refreshCalls, 1);
+
+    await _tearDown(tester);
+  });
+}

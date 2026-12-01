@@ -330,6 +330,46 @@ class AppLocalizationsSimple {
   String get searchFailedToLoad =>
       _t('searchFailedToLoad', fallback: '加载搜索结果失败');
 
+  // ===== 拆成卡片（CARD-01） =====
+  String get noteCardSplit => _t('noteCardSplit', fallback: '拆成卡片');
+  String get noteCardSplitPickTitle =>
+      _t('noteCardSplitPickTitle', fallback: '选一条笔记');
+  String get noteCardSplitPickHint => _t(
+        'noteCardSplitPickHint',
+        fallback: '选中的笔记会被拆成几张卡片，原笔记不会改动',
+      );
+  String get noteCardSplitSearchHint => _t(
+        'noteCardSplitSearchHint',
+        fallback: '搜索笔记，可以找到很早以前的',
+      );
+  String get noteCardSplitEmptyLibrary =>
+      _t('noteCardSplitEmptyLibrary', fallback: '还没有笔记可拆');
+  String get noteCardSplitEmptyLibraryHint => _t(
+        'noteCardSplitEmptyLibraryHint',
+        fallback: '先写一条带正文的笔记，再回来拆成卡片',
+      );
+  String get noteCardSplitNoMatch =>
+      _t('noteCardSplitNoMatch', fallback: '没有找到可拆的笔记');
+  String get noteCardSplitNoMatchHint => _t(
+        'noteCardSplitNoMatchHint',
+        fallback: '换个关键词试试；只有附件的笔记不能拆成卡片',
+      );
+  String get noteCardSplitAttachmentOnly =>
+      _t('noteCardSplitAttachmentOnly', fallback: '仅附件');
+  String get noteCardSplitAttachmentOnlyHint => _t(
+        'noteCardSplitAttachmentOnlyHint',
+        fallback: '这条笔记只有附件，没有可以拆成卡片的正文',
+      );
+  String get noteCardSplitSelectedContent =>
+      _t('noteCardSplitSelectedContent', fallback: '所选笔记正文');
+  String get noteCardSplitUseNote =>
+      _t('noteCardSplitUseNote', fallback: '用这条笔记拆卡');
+  String get noteCardSplitLoadFailed =>
+      _t('noteCardSplitLoadFailed', fallback: '加载笔记失败');
+  String noteCardSplitLoadedCount(int count) =>
+      _t('noteCardSplitLoadedCount', fallback: '已显示 {count} 条')
+          .replaceAll('{count}', count.toString());
+
   // ===== 排序 =====
   String get sortBy => locale.languageCode == 'zh' ? '排序方式' : 'Sort By';
   String get relatedNotes => _t('relatedNotes', fallback: '相关笔记');

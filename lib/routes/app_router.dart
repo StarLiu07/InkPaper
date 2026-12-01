@@ -18,6 +18,7 @@ import 'package:inkpaper/screens/import_export_main_screen.dart';
 import 'package:inkpaper/screens/laboratory_screen.dart';
 import 'package:inkpaper/screens/local_backup_restore_screen.dart';
 import 'package:inkpaper/screens/memos_import_screen.dart';
+import 'package:inkpaper/screens/note_card_split_source_screen.dart';
 import 'package:inkpaper/screens/note_chat_screen.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
 import 'package:inkpaper/screens/note_edit_history_screen.dart';
@@ -452,6 +453,19 @@ class AppRouter {
           state: state,
           begin: const Offset(-0.15, 0),
           child: const RandomWalkScreen(),
+        ),
+      ),
+
+      // 「拆成卡片」的源笔记选择页（CARD-01）：首页快捷入口点进来，
+      // 确认后用 `context.pop<Note>(note)` 把选中的笔记交回调用方。
+      GoRoute(
+        path: '/note-card-split/source',
+        name: 'noteCardSplitSource',
+        pageBuilder: (context, state) => buildSlideTransition(
+          context: context,
+          state: state,
+          begin: const Offset(0, 0.06),
+          child: const NoteCardSplitSourceScreen(),
         ),
       ),
 

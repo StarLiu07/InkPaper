@@ -141,6 +141,62 @@ class Translations {
       'en': 'Failed to load search results',
     },
 
+    // ===== 拆成卡片（CARD-01） =====
+    'noteCardSplit': {'zh': '拆成卡片', 'en': 'Split into Cards'},
+    'noteCardSplitPickTitle': {
+      'zh': '选一条笔记',
+      'en': 'Pick a note',
+    },
+    'noteCardSplitPickHint': {
+      'zh': '选中的笔记会被拆成几张卡片，原笔记不会改动',
+      'en':
+          'The note you pick gets split into cards; the note itself stays as is',
+    },
+    'noteCardSplitSearchHint': {
+      'zh': '搜索笔记，可以找到很早以前的',
+      'en': 'Search your notes, older ones included',
+    },
+    'noteCardSplitEmptyLibrary': {
+      'zh': '还没有笔记可拆',
+      'en': 'No notes to split yet',
+    },
+    'noteCardSplitEmptyLibraryHint': {
+      'zh': '先写一条带正文的笔记，再回来拆成卡片',
+      'en': 'Write a note with some text first, then come back',
+    },
+    'noteCardSplitNoMatch': {
+      'zh': '没有找到可拆的笔记',
+      'en': 'No notes match',
+    },
+    'noteCardSplitNoMatchHint': {
+      'zh': '换个关键词试试；只有附件的笔记不能拆成卡片',
+      'en': 'Try another keyword. Notes with only attachments cannot be split',
+    },
+    'noteCardSplitAttachmentOnly': {
+      'zh': '仅附件',
+      'en': 'Attachments only',
+    },
+    'noteCardSplitAttachmentOnlyHint': {
+      'zh': '这条笔记只有附件，没有可以拆成卡片的正文',
+      'en': 'This note only has attachments, so there is no text to split',
+    },
+    'noteCardSplitSelectedContent': {
+      'zh': '所选笔记正文',
+      'en': 'Selected note',
+    },
+    'noteCardSplitUseNote': {
+      'zh': '用这条笔记拆卡',
+      'en': 'Split this note',
+    },
+    'noteCardSplitLoadFailed': {
+      'zh': '加载笔记失败',
+      'en': 'Failed to load notes',
+    },
+    'noteCardSplitLoadedCount': {
+      'zh': '已显示 {count} 条',
+      'en': '{count} shown',
+    },
+
     // ===== 设置 =====
     'settings': {'zh': '设置', 'en': 'Settings'},
     'settingsAccountAndConnection': {
