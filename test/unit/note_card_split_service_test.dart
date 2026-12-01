@@ -139,6 +139,27 @@ void main() {
       expect(excerpt.contains('\n'), isTrue);
       expect(excerpt, '今天跟阿岚聊了新项目的排期。\n先把导入链路收口');
     });
+
+    test('摘录保留 emoji、标点与 Unicode 空白', () async {
+      const excerpt = '👩‍💻 [alpha]\u00a0\u2028\t beta 🧭';
+      const input = 'Prefix\n$excerpt\nSuffix';
+      final client = MockClient((_) async {
+        return _chatResponse(
+          _draftsJson([
+            {
+              'title': '多语言笔记',
+              'body': '跨行摘录。',
+              'excerpt': '👩‍💻 [alpha] beta 🧭',
+            },
+          ]),
+        );
+      });
+
+      final result = await _service(client).generate(input);
+
+      expect(result.error, isNull);
+      expect(result.drafts.single.excerpt, excerpt);
+    });
   });
 
   group('NoteCardSplitService 请求内容', () {
@@ -280,6 +301,22 @@ void main() {
       final result = await _service(client).generate(source);
 
       expect(result.error, NoteCardSplitService.errorNetwork);
+    });
+
+    test('网关报告上游连接截断时仍返回 network', () async {
+      final client = MockClient((_) async {
+        return http.Response(
+          jsonEncode({
+            'error': {'message': '上游连接被截断'},
+          }),
+          502,
+        );
+      });
+
+      final result = await _service(client).generate(source);
+
+      expect(result.error, NoteCardSplitService.errorNetwork);
+      expect(result.drafts, isEmpty);
     });
 
     test('输出被 max_tokens 截断时返回 invalidOutput', () async {

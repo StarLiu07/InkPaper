@@ -148,9 +148,6 @@ class NoteCardSplitService {
     if (message.contains('未填写 API 密钥') || message.contains('非 ASCII')) {
       return errorAiNotConfigured;
     }
-    if (message.contains('截断')) {
-      return errorInvalidOutput;
-    }
     return errorNetwork;
   }
 
@@ -251,71 +248,21 @@ $sourceText
 
   /// 在素材里定位摘录，返回**源文中的原始连续片段**（保留换行与空格）。
   ///
-  /// 先按原样比对；对不上再退一步按空白归一化比对（模型抄长句时偶尔会把
-  /// 换行连成空格）。归一化命中时把匹配区间映射回原文，切出原始片段，
-  /// 这样卡片钉回笔记时换行、缩进都还在。
+  /// 先按原样比对。模型把换行连成空格时，在源文中匹配相同的字词，
+  /// 两段之间允许任意连续空白，直接取出匹配的原文。
   String? _matchExcerpt(String sourceText, String excerpt) {
     if (sourceText.contains(excerpt)) {
       return excerpt;
     }
 
-    final normalizedExcerpt = _normalizeWhitespace(excerpt);
-    if (normalizedExcerpt.isEmpty) {
+    final pattern = excerpt
+        .split(RegExp(r'\s+', unicode: true))
+        .where((part) => part.isNotEmpty)
+        .map(RegExp.escape)
+        .join(r'\s+');
+    if (pattern.isEmpty) {
       return null;
     }
-
-    // 逐字符归一化，同时记下每个归一化字符对应的原文下标区间。
-    final buffer = StringBuffer();
-    final offsets = <int>[];
-    var index = 0;
-    while (index < sourceText.length) {
-      final unit = sourceText[index];
-      if (_isWhitespaceUnit(unit)) {
-        // 连续的空白压成一个空格，映射到这一段的起点
-        final start = index;
-        while (
-            index < sourceText.length && _isWhitespaceUnit(sourceText[index])) {
-          index++;
-        }
-        buffer.write(' ');
-        offsets.add(start);
-        continue;
-      }
-      buffer.write(unit);
-      offsets.add(index);
-      index++;
-    }
-
-    final normalizedSource = buffer.toString().trim();
-    if (normalizedSource.isEmpty) {
-      return null;
-    }
-
-    // trim 会掐掉首尾空白，把下标同步挪一下
-    final leading =
-        buffer.toString().length - buffer.toString().trimLeft().length;
-    final matchStart = normalizedSource.indexOf(normalizedExcerpt);
-    if (matchStart < 0) {
-      return null;
-    }
-
-    final startIndex = leading + matchStart;
-    final endIndex = startIndex + normalizedExcerpt.length - 1;
-    if (startIndex >= offsets.length || endIndex >= offsets.length) {
-      return null;
-    }
-    final originalStart = offsets[startIndex];
-    final originalEnd = offsets[endIndex] + 1;
-    return sourceText.substring(originalStart, originalEnd);
+    return RegExp(pattern, unicode: true).firstMatch(sourceText)?.group(0);
   }
-
-  bool _isWhitespaceUnit(String unit) =>
-      unit == ' ' ||
-      unit == '\n' ||
-      unit == '\r' ||
-      unit == '\t' ||
-      unit == '\u3000';
-
-  String _normalizeWhitespace(String value) =>
-      value.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
