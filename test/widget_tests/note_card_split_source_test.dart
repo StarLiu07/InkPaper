@@ -1,6 +1,8 @@
 // CARD-01「拆成卡片」源笔记选择页：空库/无结果、游标翻到老笔记、仅附件禁用、
 // 查看正文、确认与取消的返回值。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -36,6 +38,14 @@ class _SplitDatabase implements DatabaseService {
   final List<Note> notes;
   final List<String?> cursorLog = <String?>[];
 
+  /// 设了就只在「带游标的续页」上等它，首批照常返回 —— 用来把一条续页
+  /// 挂在空中，好复现「换词时旧请求还在飞」。
+  Completer<void>? holdContinuation;
+
+  /// 每次搜索请求的（关键词，游标），用来断言「新词配旧游标」这种组合没发出去。
+  final List<({String query, String? afterId})> requestLog =
+      <({String query, String? afterId})>[];
+
   @override
   Future<List<Map<String, dynamic>>> noteRowsAfter({
     required int limit,
@@ -54,6 +64,11 @@ class _SplitDatabase implements DatabaseService {
     String? afterId,
   }) async {
     cursorLog.add(afterId);
+    requestLog.add((query: query, afterId: afterId));
+    final hold = holdContinuation;
+    if (afterId != null && hold != null) {
+      await hold.future;
+    }
     final matched = notes
         .where((note) => note.content.contains(query))
         .toList(growable: false);
@@ -237,6 +252,101 @@ void main() {
     expect(
       find.byKey(const ValueKey('noteCardSplitConfirmButton')),
       findsNothing,
+    );
+  });
+
+  testWidgets('CARD-SRC-07 换词时挂着的旧续页不能污染新一轮，新词仍能从 50 翻到 120', (
+    tester,
+  ) async {
+    // 两批笔记：`目标` 那批 120 条是这一轮要翻完的；`旧词` 那批 60 条只
+    // 用来挂一条续页在空中。两批内容不同，旧续页一旦被追加就看得见。
+    final notes = <Note>[
+      for (var i = 0; i < 120; i++)
+        _note(
+          't${i.toString().padLeft(3, '0')}',
+          '目标笔记 第 $i 条',
+          createdAt: DateTime(2026, 11).subtract(Duration(days: i)),
+        ),
+      for (var i = 0; i < 60; i++)
+        _note(
+          'o${i.toString().padLeft(3, '0')}',
+          '旧词笔记 第 $i 条',
+          createdAt: DateTime(2026, 9).subtract(Duration(days: i)),
+        ),
+    ];
+    final database = _SplitDatabase(notes);
+    database.holdContinuation = Completer<void>();
+    final hold = database.holdContinuation!;
+
+    await _openScreen(tester, database);
+
+    // 先用旧词查一批，再把它的续页挂住。
+    await _search(tester, '旧词');
+    await tester.drag(find.byType(ListView), const Offset(0, -4000));
+    await _settle(tester);
+    final heldRequest = database.requestLog.last;
+    expect(heldRequest.query, '旧词');
+    expect(heldRequest.afterId, isNotNull, reason: '要挂住的是一条带游标的续页');
+    final oldCursor = heldRequest.afterId;
+
+    // 换词：旧续页此刻还挂在网络上。防抖窗口里就往下滚 —— 这一下绝不能用
+    // 新关键词配旧游标发出去。
+    await tester.enterText(
+      find.byKey(const ValueKey('noteCardSplitSearchField')),
+      '目标',
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -4000));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      database.requestLog.where(
+        (request) => request.query == '目标' && request.afterId == oldCursor,
+      ),
+      isEmpty,
+      reason: '防抖期间不能拿新关键词和旧游标发续页',
+    );
+
+    // 防抖到点：新一轮首批从「无游标」重开。
+    await tester.pump(const Duration(milliseconds: 300));
+    await _settle(tester);
+    final newRoundRequests = database.requestLog
+        .where((request) => request.query == '目标')
+        .toList(growable: false);
+    expect(newRoundRequests, isNotEmpty);
+    expect(newRoundRequests.first.afterId, isNull, reason: '换词后必须从第一页重开');
+
+    // 放行旧请求：它带的是旧词的结果与旧游标，必须整条丢掉。
+    database.holdContinuation = null;
+    hold.complete();
+    await _settle(tester);
+
+    // 既不能追加旧词那批，也不能把这一轮的游标改回旧值。
+    expect(find.textContaining('旧词笔记'), findsNothing);
+    expect(
+      database.requestLog
+          .where((request) => request.afterId == oldCursor)
+          .length,
+      1,
+      reason: '旧游标只该出现在那次被丢弃的请求里',
+    );
+
+    // 滚到底：从新词自己的 50 条接着翻，一直翻到 120 条。
+    for (var i = 0; i < 14; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -4000));
+      await _settle(tester);
+    }
+
+    // 120 条全在、顺序到末尾、没有重复（计数等于去重后的条数）。
+    expect(find.text('已显示 120 条'), findsOneWidget);
+    expect(find.textContaining('旧词笔记'), findsNothing);
+    expect(find.text('目标笔记 第 119 条'), findsOneWidget);
+    final targetCursors = database.requestLog
+        .where((request) => request.query == '目标' && request.afterId != null)
+        .map((request) => request.afterId!)
+        .toSet();
+    expect(
+      targetCursors,
+      <String>{'t049', 't099'},
+      reason: '续页游标只能沿新词自己那批往前走，不能带旧词的位置',
     );
   });
 

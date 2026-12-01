@@ -120,8 +120,15 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
     final seq = ++_requestSeq;
     setState(() {
       _isLoadingFirst = true;
+      // 新一轮首批接管：上一轮可能还有一条续页挂在网络上，它回来时既不能
+      // 追加结果，也不能把这里的游标/加载/失败状态改回去。分页状态在开局
+      // 就重置成本轮的初始值，旧的续页回来只会在 `seq` 上对不上而被丢掉。
+      _isLoadingMore = false;
       _firstLoadFailed = false;
       _loadMoreFailed = false;
+      _hasMore = false;
+      _cursorCreatedAt = null;
+      _cursorId = null;
     });
 
     try {
@@ -153,15 +160,23 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
     if (_isLoadingMore || _isLoadingFirst || !_hasMore || _loadMoreFailed) {
       return;
     }
+    // 游标与关键词都在发请求这一刻定死：防抖窗口里 `_query` 已经是新词而
+    // 游标还是上一轮的，那种组合查出来的页既不属于旧轮也不属于新轮。
+    final afterCreatedAt = _cursorCreatedAt;
+    final afterId = _cursorId;
+    if (afterCreatedAt == null || afterId == null) {
+      return;
+    }
     final seq = _requestSeq;
+    final queryAtRequest = _query;
     setState(() => _isLoadingMore = true);
 
     try {
       final page = await _fetchPage(
-        afterCreatedAt: _cursorCreatedAt,
-        afterId: _cursorId,
+        afterCreatedAt: afterCreatedAt,
+        afterId: afterId,
       );
-      if (!mounted || seq != _requestSeq) {
+      if (!_isStillCurrent(seq, queryAtRequest)) {
         return;
       }
       final known = <String>{for (final note in _notes) note.id};
@@ -178,7 +193,7 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
       });
     } on Object catch (e) {
       debugPrint('拆成卡片: 续页失败: $e');
-      if (!mounted || seq != _requestSeq) {
+      if (!_isStillCurrent(seq, queryAtRequest)) {
         return;
       }
       setState(() {
@@ -186,6 +201,17 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
         _loadMoreFailed = true;
       });
     }
+  }
+
+  /// 这条响应还属于当前这一轮吗。
+  ///
+  /// 换词、重试、重新首批都会让 `_requestSeq` 前进；关键词变了但新一轮首批
+  /// 还没跑完时，旧续页回来也不能算数——它带的是旧词的结果。
+  bool _isStillCurrent(int seq, String queryAtRequest) {
+    if (!mounted || seq != _requestSeq) {
+      return false;
+    }
+    return queryAtRequest == _query;
   }
 
   /// 换词之后，之前选中的那条如果还在结果里就保留展开状态，否则清掉。
@@ -204,7 +230,21 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
   // ===== 交互 =====
 
   void _handleQueryChanged(String value) {
-    setState(() => _query = value);
+    final changed = value.trim() != _query.trim();
+    setState(() {
+      _query = value;
+      if (changed) {
+        // 关键词一变，上一轮立刻作废：在飞的续页带着旧词的游标，回来只能
+        // 污染新一轮。这里当场把本轮分页状态重置掉，防抖窗口里用户就算
+        // 滚到底，也不会拿新关键词配旧游标去发续页。
+        _requestSeq++;
+        _hasMore = false;
+        _cursorCreatedAt = null;
+        _cursorId = null;
+        _isLoadingMore = false;
+        _loadMoreFailed = false;
+      }
+    });
     _searchDebounce?.cancel();
     _searchDebounce = Timer(
       NoteCardSplitSourceScreen.searchDebounce,
