@@ -1,11 +1,18 @@
-// CARD-01 首页第一层下拉快捷区：入口顺序、窄屏与大字体折行、第二段下拉刷新。
+// 首页下拉快捷区与拆卡入口。
+
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/routes/app_router.dart';
 import 'package:inkpaper/screens/home_screen.dart';
+import 'package:inkpaper/services/database_service.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,7 +23,11 @@ Note _note(String id, String content) {
 
 /// 首页其余部分都按「已初始化、有几条笔记」处理，只记录刷新次数。
 class _PillProvider extends AppProvider {
-  _PillProvider() : super(initialFeed: <Note>[_note('n1', '一条笔记')]);
+  _PillProvider({DatabaseService? database})
+      : super(
+          initialFeed: <Note>[_note('n1', '一条笔记')],
+          databaseService: database,
+        );
 
   int refreshCalls = 0;
 
@@ -37,6 +48,19 @@ class _PillProvider extends AppProvider {
     bool forceRefresh = false,
   }) async =>
       <Note>[];
+}
+
+class _CardSourceDatabase implements DatabaseService {
+  @override
+  Future<List<Map<String, dynamic>>> noteRowsAfter({
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async =>
+      [_note('card-source', '来源笔记正文').toMap()];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<_PillProvider> _pumpHome(
@@ -177,5 +201,92 @@ void main() {
     expect(provider.refreshCalls, 1);
 
     await _tearDown(tester);
+  });
+
+  testWidgets('首页选材后用配置的 AI 生成草稿', (tester) async {
+    const storage =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(storage, (call) async {
+      final args = call.arguments as Map<Object?, Object?>;
+      return args['key'] == 'ai_api_key' ? 'test-key' : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+    SharedPreferences.setMockInitialValues({
+      AppConfig.prefKeyFirstLaunch: false,
+      AppConfig.prefKeyAppConfig: jsonEncode({
+        'aiEnabled': true,
+        'aiApiUrl': 'https://example.test/v1',
+        'aiModel': 'test-model',
+      }),
+    });
+    tester.view.physicalSize = const Size(430, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    debugResetShortcutPillsRevealed();
+    final provider = _PillProvider(database: _CardSourceDatabase());
+    final router = AppRouter(provider).router;
+    addTearDown(provider.dispose);
+    addTearDown(router.dispose);
+    final calls = <http.Request>[];
+
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppProvider>.value(
+            value: provider,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await _revealPills(tester, distance: 150);
+        await tester.tap(find.text('拆成卡片'));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('noteCardSplitNote_card-source')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('noteCardSplitConfirmButton')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('发给已配置的 AI 服务'), findsOneWidget);
+        expect(calls, isEmpty);
+
+        await tester.tap(find.text('生成卡片草稿'));
+        await tester.pumpAndSettle();
+
+        expect(calls.single.url.path, '/v1/chat/completions');
+        expect(calls.single.body, contains('来源笔记正文'));
+        expect(calls.single.body, isNot(contains('一条笔记')));
+        expect(find.text('生成的卡片标题'), findsOneWidget);
+        expect(find.text('保存选中的 1 张'), findsOneWidget);
+        await _tearDown(tester);
+      },
+      () => MockClient((request) async {
+        calls.add(request);
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content': jsonEncode({
+                    'drafts': [
+                      {
+                        'title': '生成的卡片标题',
+                        'body': '生成的卡片正文',
+                        'excerpt': '来源笔记',
+                      },
+                    ],
+                  }),
+                },
+                'finish_reason': 'stop',
+              },
+            ],
+          }),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
   });
 }

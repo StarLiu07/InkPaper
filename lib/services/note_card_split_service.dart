@@ -31,7 +31,7 @@ class NoteCardSplitService {
     AppConfig? config,
     PreferencesService? preferences,
     http.Client? client,
-    this.maxSourceRunes = 8000,
+    this.maxSourceRunes = defaultMaxSourceRunes,
   })  : _config = config,
         _preferences = preferences ?? PreferencesService(),
         _client = client;
@@ -53,6 +53,7 @@ class NoteCardSplitService {
 
   /// 单次最多拆几张。超过这个数就不是「拆开一个观点」，是没收敛。
   static const int maxDrafts = 5;
+  static const int defaultMaxSourceRunes = 8000;
 
   /// 输入预算（Unicode 码点）。
   ///

@@ -2298,8 +2298,8 @@ class AppLocalizationsSimple {
           .replaceAll('{count}', count.toString());
   String get noteCardSplitPickRange =>
       _t('noteCardSplitPickRange', fallback: '选片段');
-  String noteCardSplitPickHint(int count) =>
-      _t('noteCardSplitPickHint', fallback: '只把这一段发出去，最多 {count} 字')
+  String noteCardSplitRangeHint(int count) =>
+      _t('noteCardSplitRangeHint', fallback: '只把这一段发出去，最多 {count} 字')
           .replaceAll('{count}', count.toString());
   String get noteCardSplitTakeStart =>
       _t('noteCardSplitTakeStart', fallback: '取开头');

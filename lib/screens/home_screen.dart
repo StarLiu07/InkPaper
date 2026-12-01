@@ -1237,7 +1237,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       icon: entries[i].icon,
                       fillColor: fillColor,
                       textColor: textColor,
-                      onTap: () => context.push(entries[i].route),
+                      onTap: entries[i].route == '/note-card-split/source'
+                          ? _openNoteCardSplit
+                          : () => context.push(entries[i].route),
                     ),
                   ),
                 ],
@@ -1247,6 +1249,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ],
       ),
     );
+  }
+
+  Future<void> _openNoteCardSplit() async {
+    final source = await context.pushNamed<Note>('noteCardSplitSource');
+    if (!mounted || source == null) {
+      return;
+    }
+    await context.pushNamed<void>('noteCardSplitPreview', extra: source);
   }
 
   /// 四个快捷入口的定义（顺序即界面顺序）。

@@ -19,19 +19,16 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/note_card_save_service.dart';
+import 'package:inkpaper/services/note_card_split_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
-/// 一张草稿的原始形状（与 NoteCardSplitService 的 typedef 结构一致）。
-typedef NoteCardDraftData = ({String title, String body, String excerpt});
+typedef NoteCardDraftData = NoteCardDraft;
 
 /// 一次生成的结局：要么有草稿，要么有一个稳定错误码。
-typedef NoteCardSplitOutcome = ({
-  List<NoteCardDraftData> drafts,
-  String? error,
-});
+typedef NoteCardSplitOutcome = NoteCardSplitResult;
 
 /// 生成回调：把要发送的正文交出去，换回草稿或错误码。
 typedef NoteCardDraftGenerator = Future<NoteCardSplitOutcome> Function(
@@ -40,11 +37,12 @@ typedef NoteCardDraftGenerator = Future<NoteCardSplitOutcome> Function(
 
 /// 生成侧使用的稳定错误码，与 NoteCardSplitService 的常量同值。
 abstract final class NoteCardSplitError {
-  static const String aiNotConfigured = 'aiNotConfigured';
-  static const String emptySource = 'emptySource';
-  static const String sourceTooLong = 'sourceTooLong';
-  static const String network = 'network';
-  static const String invalidOutput = 'invalidOutput';
+  static const String aiNotConfigured =
+      NoteCardSplitService.errorAiNotConfigured;
+  static const String emptySource = NoteCardSplitService.errorEmptySource;
+  static const String sourceTooLong = NoteCardSplitService.errorSourceTooLong;
+  static const String network = NoteCardSplitService.errorNetwork;
+  static const String invalidOutput = NoteCardSplitService.errorInvalidOutput;
 }
 
 class NoteCardSplitPreviewScreen extends StatefulWidget {
@@ -63,7 +61,7 @@ class NoteCardSplitPreviewScreen extends StatefulWidget {
   final NoteCardSaveService? saveService;
 
   /// 一次最多发送多少 Unicode 码点（与生成侧的上限一致）。
-  static const int maxSourceRunes = 8000;
+  static const int maxSourceRunes = NoteCardSplitService.defaultMaxSourceRunes;
 
   @override
   State<NoteCardSplitPreviewScreen> createState() =>
@@ -1005,7 +1003,7 @@ class _RangePickerDialogState extends State<_RangePickerDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              l10n?.noteCardSplitPickHint(widget.maxRunes) ??
+              l10n?.noteCardSplitRangeHint(widget.maxRunes) ??
                   '只把这一段发出去，最多 ${widget.maxRunes} 字',
               style: const TextStyle(fontSize: 12, height: 1.5),
             ),

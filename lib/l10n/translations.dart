@@ -2222,7 +2222,7 @@ class Translations {
       'en': 'Over {count} characters — pick a section first',
     },
     'noteCardSplitPickRange': {'zh': '选片段', 'en': 'Pick a section'},
-    'noteCardSplitPickHint': {
+    'noteCardSplitRangeHint': {
       'zh': '只把这一段发出去，最多 {count} 字',
       'en': 'Only this section is sent, up to {count} characters',
     },
