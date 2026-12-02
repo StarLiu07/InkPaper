@@ -330,6 +330,46 @@ class AppLocalizationsSimple {
   String get searchFailedToLoad =>
       _t('searchFailedToLoad', fallback: '加载搜索结果失败');
 
+  // ===== 拆成卡片（CARD-01） =====
+  String get noteCardSplit => _t('noteCardSplit', fallback: '拆成卡片');
+  String get noteCardSplitPickTitle =>
+      _t('noteCardSplitPickTitle', fallback: '选一条笔记');
+  String get noteCardSplitPickHint => _t(
+        'noteCardSplitPickHint',
+        fallback: '选中的笔记会被拆成几张卡片，原笔记不会改动',
+      );
+  String get noteCardSplitSearchHint => _t(
+        'noteCardSplitSearchHint',
+        fallback: '搜索笔记，可以找到很早以前的',
+      );
+  String get noteCardSplitEmptyLibrary =>
+      _t('noteCardSplitEmptyLibrary', fallback: '还没有笔记可拆');
+  String get noteCardSplitEmptyLibraryHint => _t(
+        'noteCardSplitEmptyLibraryHint',
+        fallback: '先写一条带正文的笔记，再回来拆成卡片',
+      );
+  String get noteCardSplitNoMatch =>
+      _t('noteCardSplitNoMatch', fallback: '没有找到可拆的笔记');
+  String get noteCardSplitNoMatchHint => _t(
+        'noteCardSplitNoMatchHint',
+        fallback: '换个关键词试试；只有附件的笔记不能拆成卡片',
+      );
+  String get noteCardSplitAttachmentOnly =>
+      _t('noteCardSplitAttachmentOnly', fallback: '仅附件');
+  String get noteCardSplitAttachmentOnlyHint => _t(
+        'noteCardSplitAttachmentOnlyHint',
+        fallback: '这条笔记只有附件，没有可以拆成卡片的正文',
+      );
+  String get noteCardSplitSelectedContent =>
+      _t('noteCardSplitSelectedContent', fallback: '所选笔记正文');
+  String get noteCardSplitUseNote =>
+      _t('noteCardSplitUseNote', fallback: '用这条笔记拆卡');
+  String get noteCardSplitLoadFailed =>
+      _t('noteCardSplitLoadFailed', fallback: '加载笔记失败');
+  String noteCardSplitLoadedCount(int count) =>
+      _t('noteCardSplitLoadedCount', fallback: '已显示 {count} 条')
+          .replaceAll('{count}', count.toString());
+
   // ===== 排序 =====
   String get sortBy => locale.languageCode == 'zh' ? '排序方式' : 'Sort By';
   String get relatedNotes => _t('relatedNotes', fallback: '相关笔记');
@@ -2239,6 +2279,106 @@ class AppLocalizationsSimple {
   String relativeTimeInParens(String value) =>
       _t('relativeTimeInParens', fallback: '（{value}）')
           .replaceAll('{value}', value);
+
+  // ===== 拆成卡片（CARD-03）=====
+  String get noteCardSplitTitle => _t('noteCardSplitTitle', fallback: '拆成卡片');
+  String get noteCardSplitSourceLabel =>
+      _t('noteCardSplitSourceLabel', fallback: '来源笔记');
+  String get noteCardSplitSourceHint =>
+      _t('noteCardSplitSourceHint', fallback: '要拆成卡片的正文');
+  String noteCardSplitSendRange(int count) =>
+      _t('noteCardSplitSendRange', fallback: '将发送 {count} 字')
+          .replaceAll('{count}', count.toString());
+  String get noteCardSplitKeepSource => _t(
+        'noteCardSplitKeepSource',
+        fallback: '原笔记不会被改动，卡片里会写上回链',
+      );
+  String noteCardSplitTooLong(int count) =>
+      _t('noteCardSplitTooLong', fallback: '正文超过 {count} 字，请先选一段再生成')
+          .replaceAll('{count}', count.toString());
+  String get noteCardSplitPickRange =>
+      _t('noteCardSplitPickRange', fallback: '选片段');
+  String noteCardSplitRangeHint(int count) =>
+      _t('noteCardSplitRangeHint', fallback: '只把这一段发出去，最多 {count} 字')
+          .replaceAll('{count}', count.toString());
+  String get noteCardSplitTakeStart =>
+      _t('noteCardSplitTakeStart', fallback: '取开头');
+  String get noteCardSplitTakeEnd =>
+      _t('noteCardSplitTakeEnd', fallback: '取结尾');
+  String get noteCardSplitUseRange =>
+      _t('noteCardSplitUseRange', fallback: '用这一段');
+  String get noteCardSplitCancel => _t('noteCardSplitCancel', fallback: '取消');
+  String get noteCardSplitGenerate =>
+      _t('noteCardSplitGenerate', fallback: '生成卡片草稿');
+  String get noteCardSplitGenerating =>
+      _t('noteCardSplitGenerating', fallback: '正在生成…');
+  String get noteCardSplitSendNotice => _t(
+        'noteCardSplitSendNotice',
+        fallback: '点击后会把上面这段正文（或你选的那一段）发给已配置的 AI 服务',
+      );
+  String get noteCardSplitDraftsTitle => _t(
+        'noteCardSplitDraftsTitle',
+        fallback: '卡片草稿（勾选要保存的）',
+      );
+  String noteCardSplitDraftIndex(int index) =>
+      _t('noteCardSplitDraftIndex', fallback: '卡片 {count}')
+          .replaceAll('{count}', index.toString());
+  String get noteCardSplitTitleHint =>
+      _t('noteCardSplitTitleHint', fallback: '标题');
+  String get noteCardSplitBodyHint =>
+      _t('noteCardSplitBodyHint', fallback: '正文');
+  String get noteCardSplitExcerptLabel =>
+      _t('noteCardSplitExcerptLabel', fallback: '原文摘录');
+  String noteCardSplitSave(int count) =>
+      _t('noteCardSplitSave', fallback: '保存选中的 {count} 张')
+          .replaceAll('{count}', count.toString());
+  String noteCardSplitSavedCount(int count) =>
+      _t('noteCardSplitSavedCount', fallback: '已保存 {count} 张卡片')
+          .replaceAll('{count}', count.toString());
+  String noteCardSplitInvalidSkipped(int count) =>
+      _t('noteCardSplitInvalidSkipped', fallback: '{count} 张空白卡片没有保存')
+          .replaceAll('{count}', count.toString());
+  String get noteCardSplitNothingSelected =>
+      _t('noteCardSplitNothingSelected', fallback: '还没有勾选要保存的卡片');
+  String get noteCardSplitSourceMissing => _t(
+        'noteCardSplitSourceMissing',
+        fallback: '来源笔记已经不在了，没有写入任何卡片',
+      );
+  String noteCardSplitWriteFailed(int count) =>
+      _t('noteCardSplitWriteFailed', fallback: '保存失败，已写入 {count} 张')
+          .replaceAll('{count}', count.toString());
+  String noteCardSplitReferenceFailed(int count) =>
+      _t('noteCardSplitReferenceFailed', fallback: '{count} 张卡片的回链还没建好')
+          .replaceAll('{count}', count.toString());
+  String get noteCardSplitRetryReferences =>
+      _t('noteCardSplitRetryReferences', fallback: '补建回链');
+  String noteCardSplitReferencesRepaired(int count) => _t(
+        'noteCardSplitReferencesRepaired',
+        fallback: '已补好 {count} 张卡片的回链',
+      ).replaceAll('{count}', count.toString());
+  String get noteCardSplitReferenceRepairFailed => _t(
+        'noteCardSplitReferenceRepairFailed',
+        fallback: '回链还没补上，可以再试一次',
+      );
+  String get noteCardSplitRetry => _t('noteCardSplitRetry', fallback: '重试');
+  String get noteCardSplitGoSettings =>
+      _t('noteCardSplitGoSettings', fallback: '去设置');
+  String get noteCardSplitErrorAiNotConfigured => _t(
+        'noteCardSplitErrorAiNotConfigured',
+        fallback: '还没有配置 AI 服务，去设置里填好之后再回来',
+      );
+  String get noteCardSplitErrorEmptySource =>
+      _t('noteCardSplitErrorEmptySource', fallback: '先写点内容再生成');
+  String get noteCardSplitErrorSourceTooLong => _t(
+        'noteCardSplitErrorSourceTooLong',
+        fallback: '正文太长了，请先选一段再生成',
+      );
+  String get noteCardSplitErrorNetwork =>
+      _t('noteCardSplitErrorNetwork', fallback: '网络不通，稍后重试');
+  String get noteCardSplitErrorInvalidOutput => _t(
+        'noteCardSplitErrorInvalidOutput',
+        fallback: 'AI 返回的内容读不出来，可以重试一次',
+      );
 }
 
 class _AppLocalizationsDelegate

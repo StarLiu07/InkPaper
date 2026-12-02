@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/about_screen.dart';
 import 'package:inkpaper/screens/ai_insight_screen.dart';
@@ -18,6 +19,8 @@ import 'package:inkpaper/screens/import_export_main_screen.dart';
 import 'package:inkpaper/screens/laboratory_screen.dart';
 import 'package:inkpaper/screens/local_backup_restore_screen.dart';
 import 'package:inkpaper/screens/memos_import_screen.dart';
+import 'package:inkpaper/screens/note_card_split_preview_screen.dart';
+import 'package:inkpaper/screens/note_card_split_source_screen.dart';
 import 'package:inkpaper/screens/note_chat_screen.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
 import 'package:inkpaper/screens/note_edit_history_screen.dart';
@@ -39,6 +42,8 @@ import 'package:inkpaper/screens/tags_screen.dart';
 import 'package:inkpaper/screens/user_preferences_screen.dart'; // 🧠 用户偏好可视化
 import 'package:inkpaper/screens/webdav_settings_screen.dart';
 import 'package:inkpaper/screens/weread_sync_screen.dart';
+import 'package:inkpaper/services/note_card_save_service.dart';
+import 'package:inkpaper/services/note_card_split_service.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
 
 const bool _screenshotMode = bool.fromEnvironment('INKPAPER_SCREENSHOT_MODE');
@@ -195,29 +200,22 @@ Page<void> buildSlideTransition({
         ),
       );
 
-      return Stack(
-        children: [
-          // 🎭 旧页面（带视差、淡出、缩放效果）
-          if (secondaryAnimation.status != AnimationStatus.dismissed)
-            SlideTransition(
-              position: oldPageSlide,
-              child: FadeTransition(
-                opacity: oldPageFade,
-                child: ScaleTransition(
-                  scale: oldPageScale,
-                  child: child,
-                ),
+      // 同一页只挂载一个子树，叠加入场动画和被下一页覆盖时的视差动画。
+      return SlideTransition(
+        position: newPageSlide,
+        child: FadeTransition(
+          opacity: newPageFade,
+          child: SlideTransition(
+            position: oldPageSlide,
+            child: FadeTransition(
+              opacity: oldPageFade,
+              child: ScaleTransition(
+                scale: oldPageScale,
+                child: child,
               ),
             ),
-          // ✨ 新页面（滑入和淡入）
-          SlideTransition(
-            position: newPageSlide,
-            child: FadeTransition(
-              opacity: newPageFade,
-              child: child,
-            ),
           ),
-        ],
+        ),
       );
     },
     // ⏱️ 大厂标准动画时长
@@ -452,6 +450,37 @@ class AppRouter {
           state: state,
           begin: const Offset(-0.15, 0),
           child: const RandomWalkScreen(),
+        ),
+      ),
+
+      // 「拆成卡片」的源笔记选择页（CARD-01）：首页快捷入口点进来，
+      // 确认后用 `context.pop<Note>(note)` 把选中的笔记交回调用方。
+      GoRoute(
+        path: '/note-card-split/source',
+        name: 'noteCardSplitSource',
+        pageBuilder: (context, state) => buildSlideTransition(
+          context: context,
+          state: state,
+          begin: const Offset(0, 0.06),
+          child: const NoteCardSplitSourceScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: '/note-card-split/preview',
+        name: 'noteCardSplitPreview',
+        redirect: (_, state) => state.extra is Note ? null : '/',
+        pageBuilder: (context, state) => buildSlideTransition(
+          context: context,
+          state: state,
+          begin: const Offset(0, 0.06),
+          child: NoteCardSplitPreviewScreen(
+            source: state.extra! as Note,
+            generateDrafts: NoteCardSplitService().generate,
+            saveService: NoteCardSaveService(
+              databaseService: appProvider.databaseService,
+            ),
+          ),
         ),
       ),
 

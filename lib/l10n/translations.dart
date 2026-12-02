@@ -141,6 +141,62 @@ class Translations {
       'en': 'Failed to load search results',
     },
 
+    // ===== 拆成卡片（CARD-01） =====
+    'noteCardSplit': {'zh': '拆成卡片', 'en': 'Split into Cards'},
+    'noteCardSplitPickTitle': {
+      'zh': '选一条笔记',
+      'en': 'Pick a note',
+    },
+    'noteCardSplitPickHint': {
+      'zh': '选中的笔记会被拆成几张卡片，原笔记不会改动',
+      'en':
+          'The note you pick gets split into cards; the note itself stays as is',
+    },
+    'noteCardSplitSearchHint': {
+      'zh': '搜索笔记，可以找到很早以前的',
+      'en': 'Search your notes, older ones included',
+    },
+    'noteCardSplitEmptyLibrary': {
+      'zh': '还没有笔记可拆',
+      'en': 'No notes to split yet',
+    },
+    'noteCardSplitEmptyLibraryHint': {
+      'zh': '先写一条带正文的笔记，再回来拆成卡片',
+      'en': 'Write a note with some text first, then come back',
+    },
+    'noteCardSplitNoMatch': {
+      'zh': '没有找到可拆的笔记',
+      'en': 'No notes match',
+    },
+    'noteCardSplitNoMatchHint': {
+      'zh': '换个关键词试试；只有附件的笔记不能拆成卡片',
+      'en': 'Try another keyword. Notes with only attachments cannot be split',
+    },
+    'noteCardSplitAttachmentOnly': {
+      'zh': '仅附件',
+      'en': 'Attachments only',
+    },
+    'noteCardSplitAttachmentOnlyHint': {
+      'zh': '这条笔记只有附件，没有可以拆成卡片的正文',
+      'en': 'This note only has attachments, so there is no text to split',
+    },
+    'noteCardSplitSelectedContent': {
+      'zh': '所选笔记正文',
+      'en': 'Selected note',
+    },
+    'noteCardSplitUseNote': {
+      'zh': '用这条笔记拆卡',
+      'en': 'Split this note',
+    },
+    'noteCardSplitLoadFailed': {
+      'zh': '加载笔记失败',
+      'en': 'Failed to load notes',
+    },
+    'noteCardSplitLoadedCount': {
+      'zh': '已显示 {count} 条',
+      'en': '{count} shown',
+    },
+
     // ===== 设置 =====
     'settings': {'zh': '设置', 'en': 'Settings'},
     'settingsAccountAndConnection': {
@@ -2148,6 +2204,106 @@ class Translations {
     'relativeMonthsAgo': {'zh': '{count} 个月前', 'en': '{count} mo ago'},
     'relativeYearsAgo': {'zh': '{count} 年前', 'en': '{count} y ago'},
     'relativeTimeInParens': {'zh': '（{value}）', 'en': ' ({value})'},
+
+    // ===== 拆成卡片（CARD-03）=====
+    'noteCardSplitTitle': {'zh': '拆成卡片', 'en': 'Split into cards'},
+    'noteCardSplitSourceLabel': {'zh': '来源笔记', 'en': 'Source note'},
+    'noteCardSplitSourceHint': {'zh': '要拆成卡片的正文', 'en': 'Text to split'},
+    'noteCardSplitSendRange': {
+      'zh': '将发送 {count} 字',
+      'en': 'Sending {count} chars',
+    },
+    'noteCardSplitKeepSource': {
+      'zh': '原笔记不会被改动，卡片里会写上回链',
+      'en': 'The source note stays untouched; each card links back to it',
+    },
+    'noteCardSplitTooLong': {
+      'zh': '正文超过 {count} 字，请先选一段再生成',
+      'en': 'Over {count} characters — pick a section first',
+    },
+    'noteCardSplitPickRange': {'zh': '选片段', 'en': 'Pick a section'},
+    'noteCardSplitRangeHint': {
+      'zh': '只把这一段发出去，最多 {count} 字',
+      'en': 'Only this section is sent, up to {count} characters',
+    },
+    'noteCardSplitTakeStart': {'zh': '取开头', 'en': 'From start'},
+    'noteCardSplitTakeEnd': {'zh': '取结尾', 'en': 'From end'},
+    'noteCardSplitUseRange': {'zh': '用这一段', 'en': 'Use this'},
+    'noteCardSplitCancel': {'zh': '取消', 'en': 'Cancel'},
+    'noteCardSplitGenerate': {'zh': '生成卡片草稿', 'en': 'Generate drafts'},
+    'noteCardSplitGenerating': {'zh': '正在生成…', 'en': 'Generating…'},
+    'noteCardSplitSendNotice': {
+      'zh': '点击后会把上面这段正文（或你选的那一段）发给已配置的 AI 服务',
+      'en':
+          'This sends the text above (or the section you picked) to your AI service',
+    },
+    'noteCardSplitDraftsTitle': {
+      'zh': '卡片草稿（勾选要保存的）',
+      'en': 'Drafts — tick the ones to keep',
+    },
+    'noteCardSplitDraftIndex': {'zh': '卡片 {count}', 'en': 'Card {count}'},
+    'noteCardSplitTitleHint': {'zh': '标题', 'en': 'Title'},
+    'noteCardSplitBodyHint': {'zh': '正文', 'en': 'Body'},
+    'noteCardSplitExcerptLabel': {'zh': '原文摘录', 'en': 'From the source'},
+    'noteCardSplitSave': {
+      'zh': '保存选中的 {count} 张',
+      'en': 'Save {count} selected',
+    },
+    'noteCardSplitSavedCount': {
+      'zh': '已保存 {count} 张卡片',
+      'en': 'Saved {count} cards',
+    },
+    'noteCardSplitInvalidSkipped': {
+      'zh': '{count} 张空白卡片没有保存',
+      'en': '{count} empty cards were skipped',
+    },
+    'noteCardSplitNothingSelected': {
+      'zh': '还没有勾选要保存的卡片',
+      'en': 'No cards selected yet',
+    },
+    'noteCardSplitSourceMissing': {
+      'zh': '来源笔记已经不在了，没有写入任何卡片',
+      'en': 'The source note is gone — nothing was written',
+    },
+    'noteCardSplitWriteFailed': {
+      'zh': '保存失败，已写入 {count} 张',
+      'en': 'Save failed, {count} cards were written',
+    },
+    'noteCardSplitReferenceFailed': {
+      'zh': '{count} 张卡片的回链还没建好',
+      'en': 'Back-links are missing on {count} cards',
+    },
+    'noteCardSplitRetryReferences': {'zh': '补建回链', 'en': 'Fix links'},
+    'noteCardSplitReferencesRepaired': {
+      'zh': '已补好 {count} 张卡片的回链',
+      'en': 'Fixed back-links on {count} cards',
+    },
+    'noteCardSplitReferenceRepairFailed': {
+      'zh': '回链还没补上，可以再试一次',
+      'en': 'Back-links are still missing — try again',
+    },
+    'noteCardSplitRetry': {'zh': '重试', 'en': 'Retry'},
+    'noteCardSplitGoSettings': {'zh': '去设置', 'en': 'Open settings'},
+    'noteCardSplitErrorAiNotConfigured': {
+      'zh': '还没有配置 AI 服务，去设置里填好之后再回来',
+      'en': 'AI is not configured yet — set it up first',
+    },
+    'noteCardSplitErrorEmptySource': {
+      'zh': '先写点内容再生成',
+      'en': 'Write something first',
+    },
+    'noteCardSplitErrorSourceTooLong': {
+      'zh': '正文太长了，请先选一段再生成',
+      'en': 'That text is too long — pick a section first',
+    },
+    'noteCardSplitErrorNetwork': {
+      'zh': '网络不通，稍后重试',
+      'en': 'Network unavailable — try again later',
+    },
+    'noteCardSplitErrorInvalidOutput': {
+      'zh': 'AI 返回的内容读不出来，可以重试一次',
+      'en': 'The AI reply could not be read — try again',
+    },
   };
 
   /// 获取翻译文本

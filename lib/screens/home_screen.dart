@@ -59,12 +59,21 @@ class _FeedMenuChoice {
   final NoteMediaFilter? filter;
 }
 
-/// 三个快捷入口是否已经露出来过。
+/// 快捷入口是否已经露出来过。
 ///
-/// 首页不再默认摆出「AI 洞察 / 周期回顾 / 随机回顾」三颗胶囊：一进来就
-/// 是笔记本身。第一次下拉把它们露出来，之后下拉才是刷新笔记。放在模块级
-/// 是为了在同一次运行里记住——切页回来又藏起来，用户会以为是 bug。
+/// 首页不再默认摆出「AI 洞察 / 随机漫步 / 随机回顾 / 拆成卡片」四颗胶囊：
+/// 一进来就是笔记本身。第一次下拉把它们露出来，之后下拉才是刷新笔记。放在
+/// 模块级是为了在同一次运行里记住——切页回来又藏起来，用户会以为是 bug。
 bool _shortcutPillsRevealed = false;
+
+/// 测试用：把「快捷入口已露出」的会话记忆复位。
+///
+/// 这是模块级状态，同一个测试进程里第一条用例把它拉出来之后，后面所有用例
+/// 都会一进来就看到胶囊。用例之间要能各自复现「第一次下拉」，必须能复位。
+@visibleForTesting
+void debugResetShortcutPillsRevealed() {
+  _shortcutPillsRevealed = false;
+}
 
 class HomeScreen extends StatefulWidget {
   // 🔥 接收分享的内容
@@ -138,8 +147,26 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   double _pullSettleFrom = 0;
   double _pullSettleTo = 0;
 
-  /// 快捷入口条的高度：上 12 + 胶囊 40 + 下 8。
-  static const double _shortcutPillsHeight = 60;
+  /// 单行胶囊的高度（不含上下内边距）。
+  static const double _shortcutPillRowHeight = 40;
+
+  /// 两行之间的间隔。
+  static const double _shortcutPillRowGap = 8;
+
+  /// 快捷入口条当前摆成几行：1 行放得下四个就是 1，否则 2（每行两项）。
+  ///
+  /// 宽度与字体缩放都算进去，在 [didChangeDependencies] 里更新——那里正好是
+  /// MediaQuery 变化的入口，滚动通知里读到的永远是上一次算好的值。
+  int _shortcutPillRows = 1;
+
+  /// 快捷入口条的实际高度：上 12 + 每行 40 + 行间隔 8 + 下 8。
+  ///
+  /// 第一段下拉阈值（露出快捷入口）与第二段刷新提示的落点都引用这个值，
+  /// 所以折成两行之后两段的分界跟着一起下移，不会出现「提示压在第二行上」。
+  double get _shortcutPillsHeight =>
+      _shortcutPillRowHeight * _shortcutPillRows +
+      _shortcutPillRowGap * (_shortcutPillRows - 1) +
+      20;
 
   /// 第一层拉满（快捷入口完全露出）之后，再往下拉这么远才触发刷新。
   static const double _refreshPullSpan = 110;
@@ -208,6 +235,44 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _onThisDayDismissed = false;
 
   // ListView.builder 本身是懒构建，不需要再手写「分帧递增可见数量」。
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateShortcutPillRows();
+  }
+
+  /// 按可用宽度与字体缩放算快捷入口要摆几行。
+  ///
+  /// 四个入口一行排开需要「四份内容宽 + 三个间隔 + 左右内边距」，任何一份
+  /// 量不出来（文案还没本地化、主题还没就绪）就先按一行算，下一帧再说。
+  /// 只在结果变化时 `setState`，避免滚动里反复重建。
+  void _updateShortcutPillRows() {
+    final rows = _measureShortcutPillRows();
+    if (rows == _shortcutPillRows) {
+      return;
+    }
+    // 布局期不能同步 setState：didChangeDependencies 本身在 build 之前，
+    // 直接改字段即可，本轮 build 就会用上新值。
+    _shortcutPillRows = rows;
+  }
+
+  int _measureShortcutPillRows() {
+    final availableWidth =
+        MediaQuery.sizeOf(context).width - _shortcutPillsHorizontalPadding * 2;
+    if (availableWidth <= 0) {
+      return 1;
+    }
+    final textScaler = MediaQuery.textScalerOf(context);
+    var requiredWidth = _shortcutPillsGap * (_shortcutPillCount - 1);
+    for (final entry in _shortcutPillEntries(context)) {
+      requiredWidth += _shortcutPillIntrinsicWidth(
+        entry,
+        textScaler: textScaler,
+      );
+    }
+    return requiredWidth <= availableWidth ? 1 : 2;
+  }
 
   @override
   void initState() {
@@ -1001,8 +1066,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 第一层下拉：快捷入口跟着手指从上往下长出来。
   ///
   /// 不用悬浮层——悬浮层到点后要把入口「插进」列表，下方卡片会跳一下。
-  /// 直接让头部高度从 0 长到 60，列表内容随高度下移，手感就是真的把入口
-  /// 拉下来；拉满后高度固定，之后才轮到第二层的刷新进度。
+  /// 直接让头部高度从 0 长到 [_shortcutPillsHeight]，列表内容随高度下移，
+  /// 手感就是真的把入口拉下来；拉满后高度固定，之后才轮到第二层的刷新进度。
   Widget _buildRevealingShortcutPills() {
     final progress = _pillPullProgress;
     if (progress <= 0) {
@@ -1106,15 +1171,100 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  /// 下拉露出的三个快捷入口，跟随信息流收起。
+  /// 快捷入口条的左右内边距（与卡片外边距对齐）。
+  static const double _shortcutPillsHorizontalPadding = 12;
+
+  /// 胶囊之间的横向间隔。
+  static const double _shortcutPillsGap = 8;
+
+  /// 胶囊内左右内边距。
+  static const double _shortcutPillInnerPadding = 16;
+
+  /// 图标与文字之间的间隔。
+  static const double _shortcutPillIconGap = 6;
+
+  /// 胶囊里图标的边长。
+  static const double _shortcutPillIconSize = 16;
+
+  /// 胶囊里文字的字号（行高与胶囊高度已按它配好）。
+  static const double _shortcutPillFontSize = 14;
+
+  /// 胶囊里文字的行高倍数。
+  static const double _shortcutPillLineHeight = 1.15;
+
+  /// 快捷入口的条目数：一行放下就是一行，否则折成两行、每行两项。
+  static const int _shortcutPillCount = 4;
+
+  /// 第一层下拉露出的四个快捷入口，跟随信息流收起。
+  ///
+  /// 顺序固定为 AI 洞察 → 随机漫步 → 随机回顾 → 拆成卡片：前三项是「读」，
+  /// 最后一项是把一条笔记拆成卡片（进入选源页）。宽度够就一行排开，窄屏或
+  /// 大字体折成两行、每行两项，行数与高度由 [_updateShortcutPillRows] 算。
   Widget _buildShortcutPills() {
-    final l10n = AppLocalizationsSimple.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final fillColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
 
-    final entries = <({String label, IconData icon, String route})>[
+    final entries = _shortcutPillEntries(context);
+    final perRow = (entries.length / _shortcutPillRows).ceil();
+
+    return Padding(
+      // 左右 12 与卡片外边距对齐；底部 8 是卡片之间的常规间距
+      padding: const EdgeInsets.fromLTRB(
+        _shortcutPillsHorizontalPadding,
+        12,
+        _shortcutPillsHorizontalPadding,
+        8,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var row = 0; row < _shortcutPillRows; row++) ...[
+            if (row > 0) const SizedBox(height: _shortcutPillRowGap),
+            Row(
+              children: [
+                for (var i = row * perRow;
+                    i < entries.length && i < (row + 1) * perRow;
+                    i++) ...[
+                  if (i > row * perRow)
+                    const SizedBox(width: _shortcutPillsGap),
+                  // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible
+                  // 让极窄屏/超长文案时能收窄并省略，不至于把整行挤爆
+                  Flexible(
+                    child: _buildShortcutPill(
+                      label: entries[i].label,
+                      icon: entries[i].icon,
+                      fillColor: fillColor,
+                      textColor: textColor,
+                      onTap: entries[i].route == '/note-card-split/source'
+                          ? _openNoteCardSplit
+                          : () => context.push(entries[i].route),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openNoteCardSplit() async {
+    final source = await context.pushNamed<Note>('noteCardSplitSource');
+    if (!mounted || source == null) {
+      return;
+    }
+    await context.pushNamed<void>('noteCardSplitPreview', extra: source);
+  }
+
+  /// 四个快捷入口的定义（顺序即界面顺序）。
+  List<({String label, IconData icon, String route})> _shortcutPillEntries(
+    BuildContext context,
+  ) {
+    final l10n = AppLocalizationsSimple.of(context);
+    return <({String label, IconData icon, String route})>[
       (
         label: l10n?.aiInsight ?? 'AI 洞察',
         icon: Icons.auto_awesome_outlined,
@@ -1130,30 +1280,41 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         icon: Icons.shuffle_rounded,
         route: '/random-review',
       ),
-    ];
-
-    return Padding(
-      // 左右 12 与卡片外边距对齐；底部 8 是卡片之间的常规间距
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-      child: Row(
-        children: [
-          for (var i = 0; i < entries.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible 让
-            // 极窄屏/time长文案时能收窄并省略，不至于把整行挤爆
-            Flexible(
-              child: _buildShortcutPill(
-                label: entries[i].label,
-                icon: entries[i].icon,
-                fillColor: fillColor,
-                textColor: textColor,
-                onTap: () => context.push(entries[i].route),
-              ),
-            ),
-          ],
-        ],
+      (
+        label: l10n?.noteCardSplit ?? '拆成卡片',
+        icon: Icons.dashboard_customize_outlined,
+        route: '/note-card-split/source',
       ),
-    );
+    ];
+  }
+
+  /// 一个胶囊在「不被压缩」时的宽度：左右内边距 + 图标 + 间隔 + 文字宽。
+  ///
+  /// 与 [_buildShortcutPill] 里的尺寸逐项对应；改那边必须同步改这里，否则
+  /// 行数判断会和实际排版对不上（一行摆不下却判成一行 → 文字被省略）。
+  double _shortcutPillIntrinsicWidth(
+    ({String label, IconData icon, String route}) entry, {
+    required TextScaler textScaler,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: entry.label,
+        style: const TextStyle(
+          fontSize: _shortcutPillFontSize,
+          height: _shortcutPillLineHeight,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    final textWidth = painter.width;
+    painter.dispose();
+    return _shortcutPillInnerPadding * 2 +
+        _shortcutPillIconSize +
+        _shortcutPillIconGap +
+        textWidth;
   }
 
   Widget _buildShortcutPill({
@@ -1165,7 +1326,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }) {
     final radius = BorderRadius.circular(12);
     return SizedBox(
-      height: 40,
+      // 尺寸全部走上面那组常量：_shortcutPillIntrinsicWidth 量的是同一套数字，
+      // 两边一旦不一致，行数判断就会和实际排版对不上。
+      height: _shortcutPillRowHeight,
       child: Material(
         color: fillColor,
         borderRadius: radius,
@@ -1173,21 +1336,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(
+              horizontal: _shortcutPillInnerPadding,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 16, color: textColor),
-                const SizedBox(width: 6),
+                Icon(icon, size: _shortcutPillIconSize, color: textColor),
+                const SizedBox(width: _shortcutPillIconGap),
                 Flexible(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
-                      height: 1.15,
+                      fontSize: _shortcutPillFontSize,
+                      height: _shortcutPillLineHeight,
                       fontWeight: FontWeight.w500,
                       color: textColor,
                     ),
