@@ -5,24 +5,17 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/models/note_model.dart';
-import 'package:inkpaper/services/user_behavior_service.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
 import 'package:inkpaper/utils/text_analysis_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 🚀 AI洞察引擎 - 革命性实现
 ///
-/// Phase 1-4 完整实现：
-/// - Phase 1: 上下文增强 + 多Agent分析 + 质量保证
-/// - Phase 2: 向量语义搜索（可选，基于API）
-/// - Phase 3: 用户反馈学习
-/// - Phase 4: 多模态支持（代码块、图片识别）
+/// 结合笔记上下文生成分析，并缓存分析结果。
 class AIInsightEngine {
   factory AIInsightEngine() => _instance;
   AIInsightEngine._internal();
   static final AIInsightEngine _instance = AIInsightEngine._internal();
-
-  final UserBehaviorService _behaviorService = UserBehaviorService();
 
   /// 🎯 主入口：AI分析
   Future<AnalysisResult> analyze({
@@ -52,15 +45,10 @@ class AIInsightEngine {
       final context = await _buildContext(note, allNotes);
       debugPrint('🔗 上下文: ${context.relatedNotes.length}条相关笔记');
 
-      // Phase 3: 用户画像
-      final userProfile = await _buildUserProfile(allNotes);
-      debugPrint('👤 用户水平: ${userProfile.level}');
-
-      // Phase 4: 构建Prompt
+      // 构建提示词
       final prompt = _buildPrompt(
         note: note,
         context: context,
-        userProfile: userProfile,
         type: type,
         strategy: strategy,
         customPrompt: customPrompt, // 🔥 传递自定义提示词
@@ -84,17 +72,12 @@ class AIInsightEngine {
         type,
       );
 
-      // Phase 7: 记录反馈用于学习
       final result = AnalysisResult(
         content: finalOutput,
         context: context,
-        userProfile: userProfile,
         timestamp: DateTime.now(),
       );
 
-      await _recordForLearning(note.id, result);
-
-      // Phase 8: 缓存结果
       await _cacheAnalysis(note.id, type, result);
 
       debugPrint('✅ AI分析完成');
@@ -276,45 +259,10 @@ class AIInsightEngine {
     );
   }
 
-  /// 👤 Phase 3: 构建用户画像
-  Future<UserProfile> _buildUserProfile(List<Note> allNotes) async {
-    final preference = await _behaviorService.getUserPreference();
-
-    // 分析笔记数量
-    final noteCount = allNotes.length;
-    final level = noteCount < 5
-        ? 'beginner'
-        : noteCount < 20
-            ? 'intermediate'
-            : noteCount < 50
-                ? 'advanced'
-                : 'expert';
-
-    // 分析主题分布
-    final topics = <String, int>{};
-    for (final note in allNotes) {
-      final tags = tag_utils.extractTagsFromContent(note.content);
-      for (final tag in tags) {
-        topics[tag] = (topics[tag] ?? 0) + 1;
-      }
-    }
-
-    final topTopics = topics.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    return UserProfile(
-      level: level,
-      noteCount: noteCount,
-      topTopics: topTopics.take(5).map((e) => e.key).toList(),
-      preference: preference,
-    );
-  }
-
   /// 📝 构建Prompt
   String _buildPrompt({
     required Note note,
     required NoteContext context,
-    required UserProfile userProfile,
     required AnalysisType type,
     required AnalysisStrategy strategy,
     String? customPrompt, // 🔥 新增：自定义提示词
@@ -852,25 +800,6 @@ class AIInsightEngine {
     return buffer.toString();
   }
 
-  /// 📝 Phase 7: 记录用于学习
-  Future<void> _recordForLearning(String noteId, AnalysisResult result) async {
-    // 保存分析结果，用于未来的个性化
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final key = 'analysis_${noteId}_${DateTime.now().millisecondsSinceEpoch}';
-      await prefs.setString(
-        key,
-        json.encode({
-          'noteId': noteId,
-          'timestamp': result.timestamp.millisecondsSinceEpoch,
-          'userLevel': result.userProfile.level,
-        }),
-      );
-    } on Object catch (e) {
-      debugPrint('记录失败: $e');
-    }
-  }
-
   /// 💾 缓存AI分析结果（24小时有效）
   Future<void> _cacheAnalysis(
     String noteId,
@@ -886,7 +815,6 @@ class AIInsightEngine {
         json.encode({
           'content': result.content,
           'timestamp': result.timestamp.millisecondsSinceEpoch,
-          'userLevel': result.userProfile.level,
         }),
       );
 
@@ -928,7 +856,6 @@ class AIInsightEngine {
       return AnalysisResult(
         content: data['content'] as String,
         context: NoteContext.empty(),
-        userProfile: UserProfile.empty(),
         timestamp: timestamp,
       );
     } on Object catch (e) {
@@ -1041,20 +968,17 @@ class AnalysisResult {
   const AnalysisResult({
     required this.content,
     required this.context,
-    required this.userProfile,
     required this.timestamp,
   });
 
   factory AnalysisResult.error(String message) => AnalysisResult(
         content: message,
         context: NoteContext.empty(),
-        userProfile: UserProfile.empty(),
         timestamp: DateTime.now(),
       );
 
   final String content;
   final NoteContext context;
-  final UserProfile userProfile;
   final DateTime timestamp;
 }
 
@@ -1115,28 +1039,6 @@ class TimelineAnalysis {
   final List<Note> nextNotes;
   final int totalNotes;
   final int position;
-}
-
-/// 👤 用户画像
-class UserProfile {
-  const UserProfile({
-    required this.level,
-    required this.noteCount,
-    required this.topTopics,
-    required this.preference,
-  });
-
-  factory UserProfile.empty() => UserProfile(
-        level: 'beginner',
-        noteCount: 0,
-        topTopics: const [],
-        preference: UserPreference.empty(),
-      );
-
-  final String level;
-  final int noteCount;
-  final List<String> topTopics;
-  final UserPreference preference;
 }
 
 /// 📊 质量报告

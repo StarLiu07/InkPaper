@@ -39,7 +39,6 @@ import 'package:inkpaper/screens/sidebar_customization_screen.dart';
 import 'package:inkpaper/screens/tag_notes_screen.dart';
 // import 'package:inkpaper/screens/splash_screen.dart'; // 🚀 大厂标准：不需要自定义启动页，只用Native Splash
 import 'package:inkpaper/screens/tags_screen.dart';
-import 'package:inkpaper/screens/user_preferences_screen.dart'; // 🧠 用户偏好可视化
 import 'package:inkpaper/screens/webdav_settings_screen.dart';
 import 'package:inkpaper/screens/weread_sync_screen.dart';
 import 'package:inkpaper/services/note_card_save_service.dart';
@@ -365,17 +364,6 @@ class AppRouter {
             ),
           ),
 
-          // 🧠 用户偏好可视化
-          GoRoute(
-            path: 'user-preferences',
-            name: 'userPreferences',
-            pageBuilder: (context, state) => buildSlideTransition(
-              context: context,
-              state: state,
-              child: const UserPreferencesScreen(),
-            ),
-          ),
-
           GoRoute(
             path: 'webdav-settings',
             name: 'webdavSettings',
@@ -453,7 +441,7 @@ class AppRouter {
         ),
       ),
 
-      // 「拆成卡片」的源笔记选择页（CARD-01）：首页快捷入口点进来，
+      // 「拆成卡片」的源笔记选择页从实验室打开，
       // 确认后用 `context.pop<Note>(note)` 把选中的笔记交回调用方。
       GoRoute(
         path: '/note-card-split/source',

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
-import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/menu_list.dart';
 
 /// 导入导出主页面
 /// 提供各种导入导出功能的入口
@@ -10,43 +10,29 @@ class ImportExportMainScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryTextColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final colors = Theme.of(context).colorScheme;
+    final backgroundColor = colors.surface;
 
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
         title: Text(
           AppLocalizationsSimple.of(context)?.importExport ?? '备份与导入',
-          style: TextStyle(color: textColor),
         ),
         backgroundColor: backgroundColor,
+        centerTitle: true,
         elevation: 0,
-        iconTheme: IconThemeData(color: iconColor),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           // 本地备份与恢复
-          _buildOptionCard(
-            context: context,
-            cardColor: cardColor,
-            textColor: textColor,
-            secondaryTextColor: secondaryTextColor,
-            iconColor: iconColor,
+
+          MenuRow(
             icon: Icons.backup_rounded,
             title: AppLocalizationsSimple.of(context)?.localBackupRestore ??
                 '本地备份与恢复',
-            description:
+            subtitle:
                 AppLocalizationsSimple.of(context)?.localBackupDescription ??
                     '备份数据到本地文件，或从本地文件恢复数据',
             onTap: () {
@@ -54,37 +40,25 @@ class ImportExportMainScreen extends StatelessWidget {
             },
           ),
 
-          const SizedBox(height: 16),
-
           // WebDAV 备份与恢复
-          _buildOptionCard(
-            context: context,
-            cardColor: cardColor,
-            textColor: textColor,
-            secondaryTextColor: secondaryTextColor,
-            iconColor: iconColor,
+
+          MenuRow(
             icon: Icons.cloud_sync_rounded,
             title: AppLocalizationsSimple.of(context)?.webdavSync ??
                 'WebDAV 备份与恢复',
-            description: '通过 WebDAV 服务（如坚果云）在多台设备间备份与恢复数据',
+            subtitle: '通过 WebDAV 服务（如坚果云）在多台设备间备份与恢复数据',
             onTap: () {
               context.push('/webdav-settings');
             },
           ),
 
-          const SizedBox(height: 16),
-
           // Flomo 导入
-          _buildOptionCard(
-            context: context,
-            cardColor: cardColor,
-            textColor: textColor,
-            secondaryTextColor: secondaryTextColor,
-            iconColor: iconColor,
+
+          MenuRow(
             icon: Icons.file_download_rounded,
             title:
                 AppLocalizationsSimple.of(context)?.flomoImport ?? 'Flomo 笔记导入',
-            description:
+            subtitle:
                 AppLocalizationsSimple.of(context)?.flomoImportDescription ??
                     '从 Flomo 导出的 HTML 文件导入笔记',
             onTap: () {
@@ -92,19 +66,13 @@ class ImportExportMainScreen extends StatelessWidget {
             },
           ),
 
-          const SizedBox(height: 16),
-
           // 从 Memos 导入
-          _buildOptionCard(
-            context: context,
-            cardColor: cardColor,
-            textColor: textColor,
-            secondaryTextColor: secondaryTextColor,
-            iconColor: iconColor,
+
+          MenuRow(
             icon: Icons.download_for_offline_rounded,
             title:
                 AppLocalizationsSimple.of(context)?.memosImport ?? '从 Memos 导入',
-            description:
+            subtitle:
                 AppLocalizationsSimple.of(context)?.memosImportDescription ??
                     '填写服务器地址和访问令牌，把 Memos 里的笔记读到本机',
             onTap: () {
@@ -118,7 +86,7 @@ class ImportExportMainScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.1),
+              color: colors.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -126,7 +94,7 @@ class ImportExportMainScreen extends StatelessWidget {
               children: [
                 Icon(
                   Icons.info_outline_rounded,
-                  color: iconColor,
+                  color: colors.primary,
                   size: 20,
                 ),
                 const SizedBox(width: 12),
@@ -135,7 +103,7 @@ class ImportExportMainScreen extends StatelessWidget {
                     AppLocalizationsSimple.of(context)?.backupTip ??
                         '💡 提示：建议定期备份数据，以防数据丢失。导入数据前请仔细检查文件格式。',
                     style: TextStyle(
-                      color: secondaryTextColor,
+                      color: colors.onSurfaceVariant,
                       fontSize: 14,
                     ),
                   ),
@@ -147,80 +115,4 @@ class ImportExportMainScreen extends StatelessWidget {
       ),
     );
   }
-
-  Widget _buildOptionCard({
-    required BuildContext context,
-    required Color cardColor,
-    required Color textColor,
-    required Color secondaryTextColor,
-    required Color iconColor,
-    required IconData icon,
-    required String title,
-    required String description,
-    required VoidCallback onTap,
-  }) =>
-      Card(
-        color: cardColor,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? Colors.white.withValues(alpha: 0.1)
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    icon,
-                    color: iconColor,
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        description,
-                        style: TextStyle(
-                          color: secondaryTextColor,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: secondaryTextColor,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
 }

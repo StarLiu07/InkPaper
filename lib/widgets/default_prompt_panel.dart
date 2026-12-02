@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
-import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/menu_list.dart';
 
 /// 「查看系统默认提示词」折叠面板。
 ///
@@ -33,49 +33,34 @@ class _DefaultPromptPanelState extends State<DefaultPromptPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDarkMode = theme.brightness == Brightness.dark;
-    final textColor = isDarkMode ? Colors.grey[300]! : Colors.grey[800]!;
-    final secondaryColor = isDarkMode ? Colors.grey[500]! : Colors.grey[600]!;
-    final borderColor = isDarkMode ? Colors.grey[800]! : Colors.grey[300]!;
-    final fillColor = isDarkMode ? Colors.grey[900] : Colors.grey[100];
+    final textColor = theme.colorScheme.onSurface;
+    final secondaryColor = textColor.withValues(alpha: 0.68);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: () => setState(() => _expanded = !_expanded),
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: AppTheme.primaryColor,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  AppLocalizationsSimple.of(context)?.defaultSystemPrompt ??
-                      '查看系统默认提示词',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.primaryColor,
-                  ),
-                ),
-              ],
-            ),
+        ListTile(
+          visualDensity: menuListDensity,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          leading: Icon(Icons.article_outlined, color: secondaryColor),
+          title: Text(
+            AppLocalizationsSimple.of(context)?.defaultSystemPrompt ??
+                '查看系统默认提示词',
+            style: theme.textTheme.bodyMedium,
           ),
+          trailing: Icon(
+            _expanded ? Icons.expand_less : Icons.expand_more,
+            color: secondaryColor,
+          ),
+          onTap: () => setState(() => _expanded = !_expanded),
         ),
         if (_expanded)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: fillColor,
+              color: textColor.withValues(alpha: 0.04),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: borderColor),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

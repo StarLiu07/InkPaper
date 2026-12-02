@@ -1,3 +1,5 @@
+import 'package:inkpaper/utils/markdown_fence.dart';
+
 // Memos Markdown转换器
 // 将Memos特殊语法转换为flutter_markdown可以渲染的标准格式
 
@@ -76,7 +78,7 @@ class MemosMarkdownConverter {
     }
 
     final result = <String>[];
-    var inFence = false;
+    final fence = MarkdownFence();
 
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
@@ -87,14 +89,12 @@ class MemosMarkdownConverter {
         continue;
       }
 
-      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-        inFence = !inFence;
+      if (fence.consume(line)) {
         result.add(line);
         continue;
       }
 
-      if (!inFence &&
-          _setextUnderlinePattern.hasMatch(trimmed) &&
+      if (_setextUnderlinePattern.hasMatch(trimmed) &&
           result.isNotEmpty &&
           result.last.trim().isNotEmpty) {
         result.add('');

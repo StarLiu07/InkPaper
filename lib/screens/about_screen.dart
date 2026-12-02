@@ -8,6 +8,7 @@ import 'package:inkpaper/services/app_info_service.dart';
 import 'package:inkpaper/services/update_check_diagnostics.dart';
 import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:inkpaper/widgets/update_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -24,22 +25,14 @@ class AboutScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 卡片与文字对齐首页列表：白底细灰描边 + 次级灰，不再出现品牌绿
     final isDarkMode = theme.brightness == Brightness.dark;
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    final borderColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.05);
-    final cardDecoration = BoxDecoration(
-      color: theme.cardColor,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: borderColor, width: 0.5),
-    );
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
+        backgroundColor: theme.colorScheme.surface,
         automaticallyImplyLeading: false,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -58,7 +51,6 @@ class AboutScreen extends StatelessWidget {
             Container(
               margin: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               padding: const EdgeInsets.all(24),
-              decoration: cardDecoration,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -119,7 +111,6 @@ class AboutScreen extends StatelessWidget {
             Container(
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               padding: const EdgeInsets.all(24),
-              decoration: cardDecoration,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -256,7 +247,6 @@ class AboutScreen extends StatelessWidget {
             Container(
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               padding: const EdgeInsets.all(24),
-              decoration: cardDecoration,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -290,25 +280,22 @@ class AboutScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   _buildContactItem(
-                    context,
                     icon: Icons.email_outlined,
                     label: AppLocalizationsSimple.of(context)?.emailAddress ??
                         '电子邮件',
                     value: AppConfig.supportEmail,
                     onTap: () => context.push('/feedback'),
                   ),
-                  const Divider(height: 24),
+                  const SizedBox(height: 8),
                   _buildContactItem(
-                    context,
                     icon: Icons.code_outlined,
                     label: AppLocalizationsSimple.of(context)?.openSourceRepo ??
                         '开源仓库',
                     value: AppConfig.githubRepo,
                     onTap: () => _launchURL(AppConfig.githubRepo),
                   ),
-                  const Divider(height: 24),
+                  const SizedBox(height: 8),
                   _buildContactItem(
-                    context,
                     icon: Icons.feedback_outlined,
                     label:
                         AppLocalizationsSimple.of(context)?.feedback ?? '意见反馈',
@@ -363,63 +350,19 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildContactItem(
-    BuildContext context, {
+  Widget _buildContactItem({
     required IconData icon,
     required String label,
     required String value,
     required VoidCallback onTap,
-  }) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final iconColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    return InkWell(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 20, color: iconColor),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.color
-                        ?.withValues(alpha: 0.7),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  }) =>
+      MenuRow(
+        icon: icon,
+        title: label,
+        subtitle: value,
+        trailingIcon: Icons.open_in_new_rounded,
+        onTap: onTap,
+      );
 }
 
 /// 关于页底部：本地版本号 + 「检查更新」+ 上次检查结论。

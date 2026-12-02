@@ -9,6 +9,7 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/models/app_config_model.dart' show NoteBodyFont;
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/sort_order.dart';
@@ -61,7 +62,7 @@ class _FeedMenuChoice {
 
 /// 快捷入口是否已经露出来过。
 ///
-/// 首页不再默认摆出「AI 洞察 / 随机漫步 / 随机回顾 / 拆成卡片」四颗胶囊：
+/// 首页不再默认摆出「AI 洞察 / 随机漫步 / 随机回顾」三颗胶囊：
 /// 一进来就是笔记本身。第一次下拉把它们露出来，之后下拉才是刷新笔记。放在
 /// 模块级是为了在同一次运行里记住——切页回来又藏起来，用户会以为是 bug。
 bool _shortcutPillsRevealed = false;
@@ -153,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 两行之间的间隔。
   static const double _shortcutPillRowGap = 8;
 
-  /// 快捷入口条当前摆成几行：1 行放得下四个就是 1，否则 2（每行两项）。
+  /// 快捷入口条当前使用的行数。
   ///
   /// 宽度与字体缩放都算进去，在 [didChangeDependencies] 里更新——那里正好是
   /// MediaQuery 变化的入口，滚动通知里读到的永远是上一次算好的值。
@@ -244,8 +245,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// 按可用宽度与字体缩放算快捷入口要摆几行。
   ///
-  /// 四个入口一行排开需要「四份内容宽 + 三个间隔 + 左右内边距」，任何一份
-  /// 量不出来（文案还没本地化、主题还没就绪）就先按一行算，下一帧再说。
+  /// 一行按各项内容、间隔和左右内边距估算；放不下时改为两行。
   /// 只在结果变化时 `setState`，避免滚动里反复重建。
   void _updateShortcutPillRows() {
     final rows = _measureShortcutPillRows();
@@ -264,8 +264,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return 1;
     }
     final textScaler = MediaQuery.textScalerOf(context);
-    var requiredWidth = _shortcutPillsGap * (_shortcutPillCount - 1);
-    for (final entry in _shortcutPillEntries(context)) {
+    final entries = _shortcutPillEntries(context);
+    var requiredWidth = _shortcutPillsGap * (entries.length - 1);
+    for (final entry in entries) {
       requiredWidth += _shortcutPillIntrinsicWidth(
         entry,
         textScaler: textScaler,
@@ -1193,9 +1194,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   static const double _shortcutPillLineHeight = 1.15;
 
   /// 快捷入口的条目数：一行放下就是一行，否则折成两行、每行两项。
-  static const int _shortcutPillCount = 4;
 
-  /// 第一层下拉露出的四个快捷入口，跟随信息流收起。
+  /// 第一层下拉露出的快捷入口，跟随信息流收起。
   ///
   /// 顺序固定为 AI 洞察 → 随机漫步 → 随机回顾 → 拆成卡片：前三项是「读」，
   /// 最后一项是把一条笔记拆成卡片（进入选源页）。宽度够就一行排开，窄屏或
@@ -1237,9 +1237,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       icon: entries[i].icon,
                       fillColor: fillColor,
                       textColor: textColor,
-                      onTap: entries[i].route == '/note-card-split/source'
-                          ? _openNoteCardSplit
-                          : () => context.push(entries[i].route),
+                      onTap: () => context.push(entries[i].route),
                     ),
                   ),
                 ],
@@ -1251,15 +1249,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Future<void> _openNoteCardSplit() async {
-    final source = await context.pushNamed<Note>('noteCardSplitSource');
-    if (!mounted || source == null) {
-      return;
-    }
-    await context.pushNamed<void>('noteCardSplitPreview', extra: source);
-  }
-
-  /// 四个快捷入口的定义（顺序即界面顺序）。
+  /// 快捷入口的显示顺序。
   List<({String label, IconData icon, String route})> _shortcutPillEntries(
     BuildContext context,
   ) {
@@ -1279,11 +1269,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         label: l10n?.randomReview ?? '随机回顾',
         icon: Icons.shuffle_rounded,
         route: '/random-review',
-      ),
-      (
-        label: l10n?.noteCardSplit ?? '拆成卡片',
-        icon: Icons.dashboard_customize_outlined,
-        route: '/note-card-split/source',
       ),
     ];
   }
@@ -1506,10 +1491,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   /// 标题文本：筛选态用筛选名，否则用品牌名。
-  String _feedTitleText() {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
+  String _feedTitleText(NoteMediaFilter filter) {
     final l10n = AppLocalizationsSimple.of(context);
-    return switch (appProvider.mediaFilter) {
+    return switch (filter) {
       NoteMediaFilter.images => l10n?.imageGallery ?? '有图片',
       NoteMediaFilter.videos => l10n?.videoGallery ?? '有视频',
       NoteMediaFilter.all => AppConfig.appName,
@@ -2376,16 +2360,32 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                 // 标题就是当前视图的名字：筛选态显示「有图片 / 有视频」，
                                 // 否则保持品牌名。用 Selector 只订阅筛选值，切换排序
                                 // 之类的通知不会连带重建标题。
-                                Selector<AppProvider, String>(
-                                  selector: (_, provider) =>
-                                      provider.mediaFilter.name,
-                                  builder: (context, _, __) => Text(
-                                    _feedTitleText(),
-                                    style: TextStyle(
-                                      color: textColor,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 18,
-                                    ),
+                                Flexible(
+                                  child: Selector<AppProvider, NoteMediaFilter>(
+                                    selector: (_, provider) =>
+                                        provider.mediaFilter,
+                                    builder: (context, filter, _) {
+                                      final isBrand =
+                                          filter == NoteMediaFilter.all;
+                                      return Text(
+                                        _feedTitleText(filter),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontFamily: isBrand
+                                              ? NoteBodyFont
+                                                  .sourceHanSerif.family
+                                              : null,
+                                          fontWeight: isBrand
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          fontSize: isBrand ? 20 : 18,
+                                          height: isBrand ? 1.1 : null,
+                                          letterSpacing: isBrand ? -0.3 : null,
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                                 const SizedBox(width: 4),

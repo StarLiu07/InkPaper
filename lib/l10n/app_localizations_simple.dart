@@ -25,7 +25,18 @@ class AppLocalizationsSimple {
   String get themeSelection => _t('theme', fallback: '主题选择');
   String get fontSize => _t('fontSize', fallback: '字体大小');
   String get selectFontSize => _t('selectFontSize', fallback: '选择字体大小');
-  String get fontFamily => locale.languageCode == 'zh' ? '字体选择' : 'Font';
+  String get fontFamily =>
+      locale.languageCode == 'zh' ? '界面字体' : 'Interface font';
+  String get noteBodyFont => _t('noteBodyFont');
+  String get noteBodyFontFollowInterface => _t('noteBodyFontFollowInterface');
+  String get noteBodyFontSerif => _t('noteBodyFontSerif');
+  String get noteBodyFontSans => _t('noteBodyFontSans');
+  String get noteBodyFontWenKai => _t('noteBodyFontWenKai');
+  String get noteBodyFontSample => _t('noteBodyFontSample');
+  String get noteBodyFontSampleBold => _t('noteBodyFontSampleBold');
+  String get importInterfaceFont => _t('importInterfaceFont');
+  String get importInterfaceFontFailed => _t('importInterfaceFontFailed');
+  String get interfaceFontUnavailable => _t('interfaceFontUnavailable');
   String get language => _t('language', fallback: '语言选择');
   String get sync => _t('sync', fallback: '同步');
   String get privacy => _t('privacy', fallback: '隐私');
@@ -86,12 +97,6 @@ class AppLocalizationsSimple {
   String get mediaFilter => _t('mediaFilter', fallback: '筛选');
   String get noImageNotes => _t('noImageNotes', fallback: '还没有带图片的笔记');
   String get noVideoNotes => _t('noVideoNotes', fallback: '还没有带视频的笔记');
-  String get localAiPreferences =>
-      _t('localAiPreferences', fallback: '本地 AI 学习偏好');
-  String get localAiPreferencesDetail => _t(
-        'localAiPreferencesDetail',
-        fallback: '记录你打开过的笔记和停留时长，可随时清除本机的浏览记录。',
-      );
   String get noteHistory => _t('noteHistory', fallback: '历史版本');
   String get noHistory => _t('noHistory', fallback: '暂无历史版本');
   String get noHistoryHint => _t('noHistoryHint', fallback: '每次保存和编辑过程都会自动留档');
@@ -229,16 +234,9 @@ class AppLocalizationsSimple {
   String get privateDesc => _t('privateDesc', fallback: '仅自己可见');
   String get publicDesc => _t('publicDesc', fallback: '所有人可见');
 
-  String get fontFamilyDefault =>
-      _t('fontFamilyDefault', fallback: 'SF Pro Display');
-  String get fontFamilyNotoSans => _t('fontFamilyNotoSans', fallback: '思源黑体');
-  String get fontFamilyNotoSerif => _t('fontFamilyNotoSerif', fallback: '思源宋体');
-  String get fontFamilyMaShanZheng =>
-      _t('fontFamilyMaShanZheng', fallback: '楷体风格');
-  String get fontFamilyZcoolXiaowei =>
-      _t('fontFamilyZcoolXiaowei', fallback: '站酷小薇');
-  String get fontFamilyZcoolQingke =>
-      _t('fontFamilyZcoolQingke', fallback: '站酷庆科');
+  String get fontFamilyDefault => _t('fontFamilyDefault', fallback: '系统默认');
+  String get fontFamilyNotoSans => _t('fontFamilyNotoSans', fallback: '系统黑体');
+  String get fontFamilyNotoSerif => _t('fontFamilyNotoSerif', fallback: '系统宋体');
 
   String get fontFamilyDefaultDesc =>
       _t('fontFamilyDefaultDesc', fallback: '系统默认，清晰现代');
@@ -246,12 +244,6 @@ class AppLocalizationsSimple {
       _t('fontFamilyNotoSansDesc', fallback: 'Noto Sans SC，现代简洁');
   String get fontFamilyNotoSerifDesc =>
       _t('fontFamilyNotoSerifDesc', fallback: 'Noto Serif SC，优雅复古');
-  String get fontFamilyMaShanZhengDesc =>
-      _t('fontFamilyMaShanZhengDesc', fallback: 'Ma Shan Zheng，手写风格');
-  String get fontFamilyZcoolXiaoweiDesc =>
-      _t('fontFamilyZcoolXiaoweiDesc', fallback: 'Zcool XiaoWei，圆润可爱');
-  String get fontFamilyZcoolQingkeDesc =>
-      _t('fontFamilyZcoolQingkeDesc', fallback: 'Zcool QingKe HuangYou，活泼俏皮');
 
   String languageChanged(String language) => locale.languageCode == 'zh'
       ? '语言已切换为$language'
@@ -332,6 +324,7 @@ class AppLocalizationsSimple {
 
   // ===== 拆成卡片（CARD-01） =====
   String get noteCardSplit => _t('noteCardSplit', fallback: '拆成卡片');
+  String get noteCardSplitDescription => _t('noteCardSplitDescription');
   String get noteCardSplitPickTitle =>
       _t('noteCardSplitPickTitle', fallback: '选一条笔记');
   String get noteCardSplitPickHint => _t(
@@ -2044,33 +2037,6 @@ class AppLocalizationsSimple {
   String get presetColors => _t('presetColors', fallback: '预设配色');
   String get backgroundColor => _t('backgroundColor', fallback: '背景色');
   String get textColor => _t('textColor', fallback: '文字色');
-
-  // ===== 个性化页面 =====
-  String get personalization => _t('personalization', fallback: '个性化');
-  String get clearDataTooltip => _t('clearDataTooltip', fallback: '清除数据');
-  String get clearAllDataTitle => _t('clearAllDataTitle', fallback: '清除所有数据');
-  String get clearLearningPreferencesMessage => _t(
-        'clearLearningPreferencesMessage',
-        fallback: '确定要清除本机的浏览记录和学习偏好数据吗？',
-      );
-  String get allDataCleared => _t('allDataCleared', fallback: '已清除所有数据');
-  String get noDataYet => _t('noDataYet', fallback: '暂无数据');
-  String get personalizationEmptyHint => _t(
-        'personalizationEmptyHint',
-        fallback: '开始使用相关笔记后，这里会显示你的使用统计',
-      );
-  String get usageStats => _t('usageStats', fallback: '使用统计');
-  String get totalClicks => _t('totalClicks', fallback: '总点击');
-  String get averageDuration => _t('averageDuration', fallback: '平均时长');
-  String get topTags => _t('topTags', fallback: '高频标签');
-  String get relationTypes => _t('relationTypes', fallback: '关系类型');
-  String get recentActivity => _t('recentActivity', fallback: '最近活动');
-  String get relationContinue => _t('relationContinue', fallback: '📚 延续学习');
-  String get relationComplement =>
-      _t('relationComplement', fallback: '🧩 补充知识');
-  String get relationCompare => _t('relationCompare', fallback: '🔄 对比分析');
-  String get relationQa => _t('relationQa', fallback: '❓ 问答');
-  String get relationPractice => _t('relationPractice', fallback: '🎯 实践');
 
   // ===== 性能看板 =====
   String get performanceMonitoring =>

@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
-import 'package:inkpaper/services/user_behavior_service.dart';
 
 typedef RelatedNoteItem = ({Note note, RelatedNoteLink link, String preview});
 
@@ -87,15 +86,6 @@ class IntelligentRelatedNotesSheet extends StatelessWidget {
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
-                      await UserBehaviorService().recordClick(
-                        noteId: item.note.id,
-                        noteTags: item.note.tags,
-                        relationType: item.link.kind.name,
-                        source: 'related_sheet',
-                      );
-                      if (!context.mounted) {
-                        return;
-                      }
                       final router = GoRouter.of(context);
                       Navigator.of(context).pop();
                       await router.push('/note/${item.note.id}');

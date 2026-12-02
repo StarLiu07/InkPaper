@@ -101,9 +101,6 @@ dependencies:
   uuid: ^4.5.1
   
   
-  # Google Fonts - 免费商用字体
-  google_fonts: ^6.2.1
-  
   # 错误追踪和监控
   sentry_flutter: ^8.9.0
   
@@ -178,10 +175,31 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/fonts/SourceHanSerif-OFL.txt
+    - assets/fonts/SourceHanSans-OFL.txt
+    - assets/fonts/LXGWWenKaiLite-OFL.txt
     # .env files are in .gitignore and managed locally
     # Use .env.example as template
 
-  # ⚠️ 移除SF Pro Display字体（Apple版权字体）
-  # iOS: 使用系统默认字体（San Francisco）
-  # Android: 使用系统默认字体（Roboto）
-  # 用户可通过Google Fonts选择其他开源字体
+  fonts:
+    # Adobe Source Han Serif 2.003R / Source Han Sans 2.005R (SubsetOTF/CN).
+    - family: InkPaperSourceHanSerif
+      fonts:
+        - asset: assets/fonts/SourceHanSerifCN-Regular.otf
+          weight: 400
+        - asset: assets/fonts/SourceHanSerifCN-Bold.otf
+          weight: 700
+    - family: InkPaperSourceHanSans
+      fonts:
+        - asset: assets/fonts/SourceHanSansCN-Regular.otf
+          weight: 400
+        - asset: assets/fonts/SourceHanSansCN-Bold.otf
+          weight: 700
+    # LXGW WenKai Lite v1.530.
+    - family: InkPaperLxgwWenKai
+      fonts:
+        - asset: assets/fonts/LXGWWenKaiLite-Regular.ttf
+          weight: 400
+        # 上游最重的是 Medium，用于笔记的 Markdown 加粗。
+        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
+          weight: 700

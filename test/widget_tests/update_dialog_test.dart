@@ -4,6 +4,7 @@
 // ============================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/widgets/update_dialog.dart';
@@ -84,7 +85,8 @@ void main() {
 
       expect(find.textContaining('安装包 50.0 MB'), findsOneWidget);
       expect(find.text('下载源'), findsOneWidget);
-      expect(find.text('国内镜像'), findsOneWidget);
+      expect(find.text('夸克网盘'), findsOneWidget);
+      expect(find.text('Gitee'), findsOneWidget);
       expect(find.text('GitHub'), findsOneWidget);
     });
 
@@ -101,9 +103,12 @@ void main() {
       expect(find.text('更新内容'), findsNothing);
     });
 
-    testWidgets('UD-05 没有 APK 直链时主按钮退化成「前往发布页」', (tester) async {
-      await _open(tester, _result(withApk: false));
+    testWidgets('UD-05 备用源没有 APK 直链时可打开发布页', (tester) async {
+      await _open(tester, _result(withApk: false, source: 'github'));
 
+      expect(find.text('打开网盘下载'), findsOneWidget);
+      await tester.tap(find.text('GitHub'));
+      await tester.pumpAndSettle();
       expect(find.text('前往发布页'), findsOneWidget);
       expect(find.text('立即更新'), findsNothing);
     });
@@ -150,24 +155,31 @@ void main() {
   });
 
   group('更新弹窗 — 下载源', () {
-    testWidgets('UD-09 默认选中带圆点标记的国内镜像', (tester) async {
+    testWidgets('UD-09 默认选中并打开夸克网盘分享页', (tester) async {
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await _open(tester, _result());
 
-      expect(_weightOf(tester, '国内镜像'), FontWeight.w600);
+      expect(_weightOf(tester, '夸克网盘'), FontWeight.w600);
+      expect(_weightOf(tester, 'Gitee'), FontWeight.w400);
       expect(_weightOf(tester, 'GitHub'), FontWeight.w400);
-
-      // 镜像标是一个 6x6 的圆点（配色已并入浅灰体系，只验证形态）
-      final dots = find.byWidgetPredicate((widget) {
-        if (widget is! Container) {
-          return false;
-        }
-        final decoration = widget.decoration;
-        if (decoration is! BoxDecoration) {
-          return false;
-        }
-        return decoration.shape == BoxShape.circle && decoration.color != null;
-      });
-      expect(dots, findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('夸克网盘')).dx,
+        lessThan(tester.getTopLeft(find.text('Gitee')).dx),
+      );
+      await tester.tap(find.text('打开网盘下载'));
+      await tester.pumpAndSettle();
+      expect(calls.single.method, 'launch');
+      final arguments = calls.single.arguments as Map<Object?, Object?>;
+      expect(arguments['url'], 'https://pan.quark.cn/s/b6295fc61570');
+      expect(arguments['useWebView'], isFalse);
     });
 
     testWidgets('UD-10 点 GitHub 把选中态切过去', (tester) async {
@@ -177,13 +189,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_weightOf(tester, 'GitHub'), FontWeight.w600);
-      expect(_weightOf(tester, '国内镜像'), FontWeight.w400);
+      expect(_weightOf(tester, 'Gitee'), FontWeight.w400);
+      expect(_weightOf(tester, '夸克网盘'), FontWeight.w400);
+      expect(find.text('立即更新'), findsOneWidget);
     });
 
-    testWidgets('UD-11 只有 GitHub 直链时只显示 GitHub，且仍是「立即更新」', (tester) async {
+    testWidgets('UD-11 只有 GitHub 直链时仍可切换到它立即更新', (tester) async {
       await _open(tester, _result(source: 'github'));
 
-      expect(find.text('国内镜像'), findsNothing);
+      expect(find.text('Gitee'), findsOneWidget);
+      await tester.tap(find.text('GitHub'));
+      await tester.pumpAndSettle();
       expect(find.text('GitHub'), findsOneWidget);
       expect(_weightOf(tester, 'GitHub'), FontWeight.w600);
       expect(find.text('立即更新'), findsOneWidget);

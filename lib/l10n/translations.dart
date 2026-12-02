@@ -143,6 +143,10 @@ class Translations {
 
     // ===== 拆成卡片（CARD-01） =====
     'noteCardSplit': {'zh': '拆成卡片', 'en': 'Split into Cards'},
+    'noteCardSplitDescription': {
+      'zh': '将一条笔记整理成可编辑的卡片，保存后可回到原笔记',
+      'en': 'Turn a note into editable cards and link back to the original',
+    },
     'noteCardSplitPickTitle': {
       'zh': '选一条笔记',
       'en': 'Pick a note',
@@ -363,40 +367,52 @@ class Translations {
     'next': {'zh': '下一步', 'en': 'Next'},
 
     // ===== 其他设置 =====
-    'fontSelection': {'zh': '字体选择', 'en': 'Font Selection'},
+    'fontSelection': {'zh': '界面字体', 'en': 'Interface font'},
     'noteVisibility': {'zh': '笔记状态', 'en': 'Note Visibility'},
     'private': {'zh': '私密', 'en': 'Private'},
     'public': {'zh': '公开', 'en': 'Public'},
     'privateDesc': {'zh': '仅自己可见', 'en': 'Visible only to you'},
     'publicDesc': {'zh': '所有人可见', 'en': 'Visible to everyone'},
+    'noteBodyFont': {'zh': '笔记正文字体', 'en': 'Note body font'},
+    'noteBodyFontFollowInterface': {'zh': '跟随界面', 'en': 'Match interface'},
+    'noteBodyFontSerif': {'zh': '思源宋体 · 书页', 'en': 'Source Han Serif SC'},
+    'noteBodyFontSans': {'zh': '思源黑体', 'en': 'Source Han Sans SC'},
+    'noteBodyFontWenKai': {'zh': '霞鹜文楷（轻便版）', 'en': 'LXGW WenKai Lite'},
+    'noteBodyFontSample': {
+      'zh': '把今天的想法写下来。\n',
+      'en': 'Write down what you noticed today.\n',
+    },
+    'noteBodyFontSampleBold': {
+      'zh': '这是加粗后的文字。',
+      'en': 'This is what bold looks like.',
+    },
     'fontFamilyDefaultDesc': {
       'zh': '系统默认，清晰现代',
       'en': 'System default, clear and modern',
     },
-    'fontFamilyNotoSans': {'zh': '思源黑体', 'en': 'Noto Sans SC'},
+    'fontFamilyDefault': {'zh': '系统默认', 'en': 'System default'},
+    'importInterfaceFont': {
+      'zh': '导入字体（TTF / OTF）',
+      'en': 'Import font (TTF / OTF)',
+    },
+    'importInterfaceFontFailed': {
+      'zh': '无法导入字体。请选择小于 48 MiB 的有效 TTF 或 OTF 文件。',
+      'en':
+          'Could not import the font. Choose a valid TTF or OTF file under 48 MiB.',
+    },
+    'interfaceFontUnavailable': {
+      'zh': '无法打开这个字体文件。',
+      'en': 'Could not open this font file.',
+    },
+    'fontFamilyNotoSans': {'zh': '系统黑体', 'en': 'System Sans'},
     'fontFamilyNotoSansDesc': {
-      'zh': 'Noto Sans SC，现代简洁',
-      'en': 'Noto Sans SC, modern and clean',
+      'zh': '使用系统无衬线字体',
+      'en': 'Uses the system sans-serif font',
     },
-    'fontFamilyNotoSerif': {'zh': '思源宋体', 'en': 'Noto Serif SC'},
+    'fontFamilyNotoSerif': {'zh': '系统宋体', 'en': 'System Serif'},
     'fontFamilyNotoSerifDesc': {
-      'zh': 'Noto Serif SC，优雅复古',
-      'en': 'Noto Serif SC, elegant and classic',
-    },
-    'fontFamilyMaShanZheng': {'zh': '楷体风格', 'en': 'Kai Style'},
-    'fontFamilyMaShanZhengDesc': {
-      'zh': 'Ma Shan Zheng，手写风格',
-      'en': 'Ma Shan Zheng, handwriting style',
-    },
-    'fontFamilyZcoolXiaowei': {'zh': '站酷小薇', 'en': 'Zcool XiaoWei'},
-    'fontFamilyZcoolXiaoweiDesc': {
-      'zh': 'Zcool XiaoWei，圆润可爱',
-      'en': 'Zcool XiaoWei, rounded and cute',
-    },
-    'fontFamilyZcoolQingke': {'zh': '站酷庆科', 'en': 'Zcool QingKe'},
-    'fontFamilyZcoolQingkeDesc': {
-      'zh': 'Zcool QingKe HuangYou，活泼俏皮',
-      'en': 'Zcool QingKe, lively and playful',
+      'zh': '使用系统衬线字体',
+      'en': 'Uses the system serif font',
     },
 
     // ===== Markdown相关 =====
@@ -1354,13 +1370,6 @@ class Translations {
     'linkNote': {'zh': '链接', 'en': 'Link'},
     'referenceDetails': {'zh': '引用详情', 'en': 'Reference Details'},
     'detailedInfo': {'zh': '详细信息', 'en': 'Detailed Info'},
-    'localAiPreferences': {'zh': '本地 AI 学习偏好', 'en': 'Local AI Preferences'},
-    'localAiPreferencesDetail': {
-      'zh': '记录你打开过的笔记、停留时长和浏览入口，供你查看常读标签和浏览统计。'
-          '可以随时清除本机的浏览记录。',
-      'en': 'See which notes you opened, how long you stayed, and which tags '
-          'you read most. You can clear your local browsing history at any time.',
-    },
     'noteHistory': {'zh': '历史版本', 'en': 'Version History'},
     'noHistory': {'zh': '暂无历史版本', 'en': 'No version history'},
     'noHistoryHint': {
@@ -1906,32 +1915,6 @@ class Translations {
     'presetColors': {'zh': '预设配色', 'en': 'Presets'},
     'backgroundColor': {'zh': '背景色', 'en': 'Background'},
     'textColor': {'zh': '文字色', 'en': 'Text'},
-
-    // ===== 个性化页面 =====
-    'personalization': {'zh': '个性化', 'en': 'Personalization'},
-    'clearDataTooltip': {'zh': '清除数据', 'en': 'Clear data'},
-    'clearAllDataTitle': {'zh': '清除所有数据', 'en': 'Clear all data'},
-    'clearLearningPreferencesMessage': {
-      'zh': '确定要清除本机的浏览记录和学习偏好数据吗？',
-      'en': 'Clear local browsing history and learning preferences?',
-    },
-    'allDataCleared': {'zh': '已清除所有数据', 'en': 'All data cleared'},
-    'noDataYet': {'zh': '暂无数据', 'en': 'No Data Yet'},
-    'personalizationEmptyHint': {
-      'zh': '开始使用相关笔记后，这里会显示你的使用统计',
-      'en': 'After using related notes, your usage statistics will appear here',
-    },
-    'usageStats': {'zh': '使用统计', 'en': 'Usage Stats'},
-    'totalClicks': {'zh': '总点击', 'en': 'Clicks'},
-    'averageDuration': {'zh': '平均时长', 'en': 'Avg Duration'},
-    'topTags': {'zh': '高频标签', 'en': 'Top Tags'},
-    'relationTypes': {'zh': '关系类型', 'en': 'Relation Types'},
-    'recentActivity': {'zh': '最近活动', 'en': 'Recent Activity'},
-    'relationContinue': {'zh': '📚 延续学习', 'en': '📚 Continue'},
-    'relationComplement': {'zh': '🧩 补充知识', 'en': '🧩 Complement'},
-    'relationCompare': {'zh': '🔄 对比分析', 'en': '🔄 Compare'},
-    'relationQa': {'zh': '❓ 问答', 'en': '❓ Q&A'},
-    'relationPractice': {'zh': '🎯 实践', 'en': '🎯 Practice'},
 
     // ===== 性能看板 =====
     'performanceMonitoring': {'zh': '性能监控', 'en': 'Performance'},

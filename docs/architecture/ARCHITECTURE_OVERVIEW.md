@@ -250,7 +250,7 @@ flowchart TB
         direction LR
         S1["/note/:id 与 /note/:id/edit"]
         S2["/preferences + /preferences/sidebar-customization"]
-        S3["/ai-settings · /user-preferences · /webdav-settings"]
+        S3["/ai-settings · /webdav-settings"]
         S4["/server-info · /data-cleanup · /account-info"]
         S5["/login · /register · /forgot-password"]
         S6["/notifications"]
@@ -376,9 +376,6 @@ flowchart TB
     REM --> DB
     NOTI1 --> REM
     ENH --> INS
-    INS --> UBH["UserBehaviorService"]
-    IRN["IntelligentRelatedNotesService"] --> UBH
-    UBH --> IRN
     SP --> BAIDU
     SP --> IFY
     BAIDU2["BaiduRealtimeSpeechService"] --> BAIDU
@@ -397,7 +394,7 @@ flowchart TB
 | 微信读书导入 | `weread_api_service` `weread_note_builder` `weread_sync_service` |
 | AI 对话/生成 | `deepseek_api_service` `ai_enhanced_service` `notes_qa_service` |
 | AI 洞察 | `ai_insight_engine` `ai_insight_service` `insight_history_service` |
-| AI 分析/本地算法 | `local_note_analysis_service` `user_behavior_service` `random_walk_index` |
+| AI 分析/本地算法 | `local_note_analysis_service` `random_walk_index` |
 | 回顾/漫步 | `periodic_review_service` `random_review_selector_service` |
 | 语音识别 | `speech_service` `iflytek_speech_service` |
 | 通知/提醒 | `notification_service` |
@@ -486,7 +483,7 @@ erDiagram
 
 | 介质 | 存什么 | 备注 |
 |---|---|---|
-| `SharedPreferences` | AppConfig、User、偏好、功能开关、`last_sync_time`、`notion_field_mapping`、行为统计 | key 集中定义在 `config/app_config.dart:245-281` |
+| `SharedPreferences` | AppConfig、User、偏好、功能开关、`last_sync_time`、`notion_field_mapping` | key 集中定义在 `config/app_config.dart:245-281` |
 | `flutter_secure_storage` | `auth_token`、`refresh_token`、`server_url`、`username`、`password`、`ai_api_key`、`iflytek_*`、`webdav_password` | Android 用 `encryptedSharedPreferences: true`（`preferences_service.dart:22-30`） |
 | 文件系统 | 图片、导出备份、导入文件 | — |
 | 原生 `SharedPreferences: inkpaper_widget` | 桌面小组件 JSON 快照 | 由 `widget_snapshot_service.dart` 写入、Kotlin 读取 |
@@ -841,7 +838,6 @@ flowchart TB
 | `/data-cleanup` | dataCleanup | `DataCleanupScreen` |
 | `/preferences`、`/preferences/sidebar-customization` | preferences / sidebarCustomization | `PreferencesScreen`、`SidebarCustomizationScreen` |
 | `/ai-settings` | aiSettings | `AiSettingsScreen` |
-| `/user-preferences` | userPreferences | `UserPreferencesScreen` |
 | `/webdav-settings` | webdavSettings | `WebDavSettingsScreen` |
 | `/login`、`/register`、`/forgot-password` | login / register / forgotPassword | `LoginScreen`、`RegisterScreen`、`ForgotPasswordScreen` |
 | `/notifications` | notifications / notificationsPage | `NotificationsScreen`（**重复注册**） |

@@ -430,6 +430,10 @@ class _HelpScreenState extends State<HelpScreen> {
               content: _aiSettingsFaq(),
             ),
             _HelpSection(
+              title: _helpText(zh: '检查更新与安装', en: 'Updates and Installation'),
+              content: _updateGuide(),
+            ),
+            _HelpSection(
               title: _helpText(zh: '问题反馈', en: 'Feedback'),
               content: _feedbackFaq(),
             ),
@@ -470,11 +474,12 @@ InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签、引�
 ### 当前核心能力
 - **快速记录**：主页直接创建、编辑、删除和搜索笔记
 - **富文本化编辑**：常用样式通过按钮写入，用户不需要记 Markdown 语法
-- **本地优先**：全部数据存在本机数据库，启动、刷新、编辑都不联网
+- **本地优先**：笔记保存在本机，日常记录、搜索和整理可以离线
 - **图片体验**：支持多图浏览、原图查看、保存图片和单击退出预览
 - **标签整理**：支持普通标签和多级标签，侧边栏和标签页可快速筛选
 - **数据备份**：支持本地备份与 WebDAV 备份/恢复，图片与视频附件均可选备份
-- **AI 辅助**：可配置兼容 OpenAI 格式的服务，用于点评、续写和周期回顾
+- **回顾和发现**：首页下拉可打开随机漫步和随机回顾，卡片左滑可查看相关笔记
+- **AI 辅助**：可配置兼容 OpenAI 格式的服务，用于六视角 AI 洞察和辅助写作
         ''',
         en: '''
 InkPaper is a local-first Android note app. Notes, tags, and references live on your own phone without a notes server, and daily note-taking needs no network; when you want to move them, export a local backup or back up to WebDAV.
@@ -482,11 +487,12 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### Core capabilities
 - **Fast capture**: create, edit, delete, and search notes from the home screen
 - **Visual formatting**: apply common styles from the toolbar without memorizing Markdown
-- **Local-first**: all data lives in the local database; launch, refresh, and editing stay offline
+- **Local-first**: notes live on your device. Write, search, and organize them offline
 - **Image experience**: browse multiple images, view originals, save images, and tap once to exit preview
 - **Tag organization**: supports normal and nested tags for fast filtering
 - **Data backup**: supports local backup and WebDAV backup/restore, with optional image and video attachments
-- **AI assistance**: supports OpenAI-compatible services for review, continuation, and periodic review
+- **Review and discovery**: pull down on Home for Random Walk and Random Review, or swipe left on a card for related notes
+- **AI assistance**: use an OpenAI-compatible service for six-lens AI Insight and writing tools
         ''',
       );
 
@@ -530,12 +536,12 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### 编辑现有笔记
 - 点击笔记卡片进入详情页
 - 点击编辑按钮进入编辑模式
-- 修改完成后点击保存
+- 修改完成后点击「完成」
 - 编辑时尽量保留用户原有换行、段落和空行
 
 ### 删除笔记
 - 删除前会弹出确认
-- 删除成功后会显示短提示，提示会自动消失
+- 删除后可在提示里撤销，也可到「设置 → 数据清理 → 最近删除」恢复
         ''',
         en: '''
 ### Create a note
@@ -547,12 +553,12 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### Edit a note
 - Tap a note card to open the detail page
 - Tap edit to enter editing mode
-- Save after making changes
+- Tap Done after making changes
 - Existing line breaks, paragraphs, and blank lines are preserved as much as possible
 
 ### Delete a note
 - A confirmation appears before deletion
-- A short auto-dismissing message appears after deletion succeeds
+- Undo from the deletion message, or restore the note in Settings → Data Cleanup → Recently Deleted
         ''',
       );
 
@@ -560,7 +566,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
         zh: '''
 ### 主页渲染
 - 主页按可见内容排版，链接、标签、图片会按渲染结果展示
-- 展开按钮按渲染后的实际可见内容计算
+- 长笔记点「展开」可在卡片内查看全文，也可以点进详情页阅读
 - 不会为了排版主动合并用户换行
 
 ### 图片查看
@@ -572,7 +578,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
         en: '''
 ### Home rendering
 - The home screen lays out rendered visible content, including links, tags, and images
-- The expand control is based on the actual rendered content
+- Tap Expand on a long note to read the full text in its card, or open the note detail
 - User-authored line breaks are not merged for layout convenience
 
 ### Image viewer
@@ -588,7 +594,12 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### 搜索
 - 支持按正文关键词搜索
 - 支持按标签内容搜索
-- 搜索结果来自本地数据库，不只限于首页已经加载的笔记
+- 搜索全库，先显示首批结果，向下滚动可加载更多
+
+### 随机漫步与相关笔记
+- 在首页顶部下拉，点「随机漫步」，沿笔记关联向前探索，随时可回到上一步
+- 可以查看跳转原因、展开卡片正文和查看本次漫步小结
+- 在首页卡片上左滑可查看本机相关笔记及推荐理由
 
 ### 随机回顾
 - 从已有笔记中抽取历史内容
@@ -599,7 +610,12 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### Search
 - Search by note text
 - Search by tag text
-- Results come from the local database, not just the currently loaded home list
+- Search the whole local library, then scroll to load more results
+
+### Random Walk and related notes
+- Pull down at the top of Home to open Random Walk. Follow note connections and go back a step anytime
+- See why a note was suggested, expand its text, and view a recap of your path
+- Swipe left on a home card to see related notes and why they match
 
 ### Random review
 - Samples historical notes from your library
@@ -663,23 +679,23 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### 笔记存在哪里
 - 笔记、标签、引用关系都在本机数据库里，卸载应用会一起删掉，请定期备份
 - 媒体文件保存在本机，WebDAV 可选备份本地图片和视频
-- 删除先进回收站，可以随时还原
+- 删除先进「最近删除」，30 天内可以恢复
 
 ### 不需要服务器
-- 应用不再连接任何笔记服务器：启动、下拉刷新、新建、编辑、删除都不会发同步请求
-- 唯一会主动读旧服务器的是你亲手点开的「从 Memos 导入」，它只用一次性的只读会话
-- 启用 WebDAV 自动备份后，应用会按配置连接你的备份服务器。在线服务和正文外链也需要网络
+- 新建、编辑和删除都会写入本机，日常记录无需连接服务器
+- 「从 Memos 导入」使用一次性只读会话，迁移后笔记留在本机
+- WebDAV、Notion、微信读书和 AI 等在线功能按各自设置联网，正文里的远程资源也需要网络
         ''',
         en: '''
 ### Where notes live
 - Notes, tags, and references live in the local database; uninstalling the app deletes them, so back up regularly
 - Media files are stored on this device. WebDAV can optionally back up local images and videos
-- Deleted notes go to the recycle bin first and can be restored at any time
+- Deleted notes can be restored from Recently Deleted within 30 days
 
 ### No server required
-- The app no longer connects to any notes server: launch, pull-to-refresh, create, edit, and delete make no sync requests
-- The only thing that reaches an old server is "Import from Memos", which you start yourself and which uses a one-off read-only session
-- When automatic WebDAV backup is enabled, the app connects to your backup server according to your settings. Online services and external links also require a connection
+- Creating, editing, and deleting notes works on this device without a server
+- Import from Memos uses a one-time, read-only session. Imported notes stay on your device
+- WebDAV, Notion, WeRead, and AI connect according to their settings. Remote resources in notes also need a connection
         ''',
       );
 
@@ -715,6 +731,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### 当前入口
 - 本地备份与恢复
 - Flomo 数据导入
+- 微信读书笔记同步，可将划线和想法增量导入本机
 - 从 Memos 导入（一次性迁移旧笔记）
 - WebDAV 备份与恢复
 
@@ -738,6 +755,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 ### Current entry points
 - Local backup and restore
 - Flomo data import
+- WeRead Highlights Sync brings new highlights and thoughts into the local library
 - Import from Memos (one-time migration of old notes)
 - WebDAV backup and restore
 
@@ -865,6 +883,11 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - 常用模型按钮只是快速填充，不限制你输入新模型
 - API 地址需要填写兼容 OpenAI 格式的接口地址
 
+### AI 洞察
+- 在首页顶部下拉打开「AI 洞察」，可从内置六个视角中选择，也可以添加自定义视角
+- 可在 AI 设置中关闭洞察摘要。运行 AI 功能时，相关文本会发给配置的服务商
+- 在「设置 → 实验室 → 拆成卡片」可选一条笔记生成草稿。保存的卡片带有 #拆分笔记 标签，并可回到来源笔记
+
 ### 自定义提示词
 - 开启后按功能使用对应提示词
 - 关闭开关会暂时停用，不会删除输入框里的内容
@@ -876,10 +899,28 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - Preset buttons only fill common examples; they do not limit what you can type
 - The API URL should point to an OpenAI-compatible endpoint
 
+### AI Insight
+- Pull down at the top of Home to open AI Insight. Choose from six built-in lenses or add your own
+- You can turn off insight summaries in AI Settings. Running an AI feature sends the relevant text to your configured provider
+- Open Settings → Laboratory → Split into Cards to turn a note into drafts. Saved cards carry the #拆分笔记 tag and link back to the source note
+
 ### Custom prompts
 - When enabled, each feature uses its corresponding prompt
 - Turning the switch off temporarily disables it without deleting text
 - Clear the field and save to remove a custom prompt
+        ''',
+      );
+
+  String _updateGuide() => _helpText(
+        zh: '''
+- 打开「关于 → 检查更新」，发现新版本时可查看版本号和更新内容
+- 默认选择「夸克网盘」，打开后下载对应版本的 APK，再从手机上手动安装
+- 也可以切换到 Gitee 或 GitHub。有 APK 直链时可在应用里下载安装
+        ''',
+        en: '''
+- Open About → Check for updates to see the new version and release notes
+- Quark Drive is selected by default. Open it, download the APK for the version shown, and install it on your phone
+- You can also choose Gitee or GitHub. When a direct APK is available, download and install it from the app
         ''',
       );
 

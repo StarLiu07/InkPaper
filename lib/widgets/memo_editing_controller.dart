@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:inkpaper/utils/markdown_fence.dart';
 
 enum MemoTextMark {
   bold,
@@ -10,6 +11,7 @@ enum MemoTextMark {
   code,
   heading,
   link,
+  reference,
 }
 
 class MemoStyleRange {
@@ -107,33 +109,46 @@ class MemoEditingController extends TextEditingController {
     if (safeLabel.isEmpty || safeUrl.isEmpty) {
       return;
     }
+    _insertMarkedText(safeLabel, MemoTextMark.link, safeUrl);
+  }
 
+  void insertReference(String noteId) {
+    _insertMarkedText(
+      MemoMarkdownEditingCodec.referenceLabel(noteId),
+      MemoTextMark.reference,
+      noteId,
+    );
+  }
+
+  void _insertMarkedText(String label, MemoTextMark mark, String data) {
     final selection = value.selection;
     final start = selection.isValid
         ? math.min(selection.start, selection.end)
         : text.length;
     final end =
         selection.isValid ? math.max(selection.start, selection.end) : start;
-    final nextText = text.replaceRange(start, end, safeLabel);
+    final nextText = text.replaceRange(start, end, label);
 
     value = TextEditingValue(
       text: nextText,
-      selection: TextSelection.collapsed(offset: start + safeLabel.length),
+      selection: TextSelection.collapsed(offset: start + label.length),
     );
 
     _addRange(
       MemoStyleRange(
         start: start,
-        end: start + safeLabel.length,
-        mark: MemoTextMark.link,
-        data: safeUrl,
+        end: start + label.length,
+        mark: mark,
+        data: data,
       ),
     );
     notifyListeners();
   }
 
   void toggleMark(MemoTextMark mark) {
-    if (mark == MemoTextMark.heading || mark == MemoTextMark.link) {
+    if (mark == MemoTextMark.heading ||
+        mark == MemoTextMark.link ||
+        mark == MemoTextMark.reference) {
       return;
     }
 
@@ -315,6 +330,7 @@ class MemoEditingController extends TextEditingController {
           fontWeight: FontWeight.w700,
         );
       case MemoTextMark.link:
+      case MemoTextMark.reference:
         return style.copyWith(
           color: Theme.of(context).colorScheme.primary,
           decoration: TextDecoration.combine([
@@ -395,6 +411,11 @@ class MemoEditingController extends TextEditingController {
         start: range.start + delta,
         end: range.end + delta,
       );
+    }
+
+    if (range.mark == MemoTextMark.reference) {
+      // 编辑引用标签内部时，将其转成普通文本，避免留下残缺链接。
+      return null;
     }
 
     if (removedLength == 0) {
@@ -512,7 +533,8 @@ class MemoEditingController extends TextEditingController {
       }
 
       final last = result.last;
-      if (last.mark == range.mark &&
+      if (range.mark != MemoTextMark.reference &&
+          last.mark == range.mark &&
           last.data == range.data &&
           range.start <= last.end) {
         result[result.length - 1] = last.copyWith(
@@ -546,7 +568,7 @@ class MemoMarkdownEditingCodec {
     final output = StringBuffer();
     final ranges = <MemoStyleRange>[];
     final lines = markdown.split('\n');
-    var inFence = false;
+    final fence = MarkdownFence();
 
     for (var i = 0; i < lines.length; i++) {
       if (i > 0) {
@@ -554,15 +576,8 @@ class MemoMarkdownEditingCodec {
       }
 
       final line = lines[i];
-      final trimmedLeft = line.trimLeft();
-      final isFence =
-          trimmedLeft.startsWith('```') || trimmedLeft.startsWith('~~~');
-
-      if (inFence || isFence) {
+      if (fence.consume(line)) {
         output.write(line);
-        if (isFence) {
-          inFence = !inFence;
-        }
         continue;
       }
 
@@ -579,10 +594,16 @@ class MemoMarkdownEditingCodec {
     final normalizedRanges = ranges.where((range) => range.isValid).toList();
     final lines = text.split('\n');
     final encoded = <String>[];
+    final fence = MarkdownFence();
     var lineStart = 0;
 
     for (final line in lines) {
       final lineEnd = lineStart + line.length;
+      if (fence.consume(line)) {
+        encoded.add(line);
+        lineStart = lineEnd + 1;
+        continue;
+      }
       var encodedLine = _encodeInlineLine(
         line,
         lineStart,
@@ -686,8 +707,10 @@ class MemoMarkdownEditingCodec {
       if (source.startsWith('**', index)) {
         final end = source.indexOf('**', index + 2);
         if (end != -1) {
-          _appendMarked(
-            source.substring(index + 2, end),
+          _appendInlineMark(
+            source,
+            index,
+            end,
             output,
             ranges,
             MemoTextMark.bold,
@@ -700,8 +723,10 @@ class MemoMarkdownEditingCodec {
       if (source.startsWith('~~', index)) {
         final end = source.indexOf('~~', index + 2);
         if (end != -1) {
-          _appendMarked(
-            source.substring(index + 2, end),
+          _appendInlineMark(
+            source,
+            index,
+            end,
             output,
             ranges,
             MemoTextMark.strikethrough,
@@ -722,6 +747,26 @@ class MemoMarkdownEditingCodec {
             trimWhitespace: false,
           );
           index = end + 1;
+          continue;
+        }
+      }
+
+      if (source.startsWith('[[', index) &&
+          (index == 0 || source[index - 1] != r'\')) {
+        final end = source.indexOf(']]', index + 2);
+        if (end > index + 2) {
+          final reference = source.substring(index + 2, end);
+          final start = output.length;
+          output.write(referenceLabel(reference));
+          ranges.add(
+            MemoStyleRange(
+              start: start,
+              end: output.length,
+              mark: MemoTextMark.reference,
+              data: reference,
+            ),
+          );
+          index = end + 2;
           continue;
         }
       }
@@ -757,6 +802,37 @@ class MemoMarkdownEditingCodec {
     }
   }
 
+  static final _referenceAlias = RegExp(r'\?text=([^&]*)');
+
+  static String referenceLabel(String reference) {
+    var label = _referenceAlias.firstMatch(reference)?[1] ?? '';
+    if (label.contains('%')) {
+      try {
+        label = Uri.decodeComponent(label);
+      } on Object {
+        // 保留无法解码的别名。
+      }
+    }
+    label = label.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return label.isEmpty ? '↗ 引用笔记' : label;
+  }
+
+  static void _appendInlineMark(
+    String source,
+    int start,
+    int end,
+    StringBuffer output,
+    List<MemoStyleRange> ranges,
+    MemoTextMark mark,
+  ) {
+    final inner = source.substring(start + 2, end);
+    if (inner.trim().isEmpty) {
+      output.write(source.substring(start, end + 2));
+      return;
+    }
+    _appendMarked(inner, output, ranges, mark);
+  }
+
   static void _appendMarked(
     String raw,
     StringBuffer output,
@@ -765,6 +841,11 @@ class MemoMarkdownEditingCodec {
     bool trimWhitespace = true,
   }) {
     if (raw.isEmpty) {
+      return;
+    }
+
+    if (trimWhitespace && raw.trim().isEmpty) {
+      output.write(raw);
       return;
     }
 
@@ -800,9 +881,18 @@ class MemoMarkdownEditingCodec {
   ) {
     final startMarkers = <int, List<String>>{};
     final endMarkers = <int, List<String>>{};
+    final references = <int, MemoStyleRange>{
+      for (final range in ranges)
+        if (range.mark == MemoTextMark.reference &&
+            range.data != null &&
+            range.start >= lineStart &&
+            range.end <= lineStart + line.length)
+          range.start - lineStart: range,
+    };
 
     for (final range in ranges) {
-      if (range.mark == MemoTextMark.heading) {
+      if (range.mark == MemoTextMark.heading ||
+          range.mark == MemoTextMark.reference) {
         continue;
       }
       if (range.end <= lineStart || range.start >= lineStart + line.length) {
@@ -812,6 +902,13 @@ class MemoMarkdownEditingCodec {
       final localStart = math.max(0, range.start - lineStart);
       final localEnd = math.min(line.length, range.end - lineStart);
       if (localStart >= localEnd) {
+        continue;
+      }
+      if (references.values.any(
+        (reference) =>
+            (range.start > reference.start && range.start < reference.end) ||
+            (range.end > reference.start && range.end < reference.end),
+      )) {
         continue;
       }
 
@@ -827,7 +924,10 @@ class MemoMarkdownEditingCodec {
       for (final marker in startMarkers[i] ?? const <String>[]) {
         buffer.write(marker);
       }
-      if (i < line.length) {
+      if (references[i] case final reference?) {
+        buffer.write('[[${reference.data}]]');
+        i = reference.end - lineStart - 1;
+      } else if (i < line.length) {
         buffer.write(line[i]);
       }
     }
@@ -850,6 +950,7 @@ class MemoMarkdownEditingCodec {
       case MemoTextMark.link:
         return '[';
       case MemoTextMark.heading:
+      case MemoTextMark.reference:
         return '';
     }
   }
@@ -869,6 +970,7 @@ class MemoMarkdownEditingCodec {
       case MemoTextMark.link:
         return '](${range.data ?? ''})';
       case MemoTextMark.heading:
+      case MemoTextMark.reference:
         return '';
     }
   }

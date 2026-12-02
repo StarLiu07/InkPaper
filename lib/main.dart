@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -110,6 +112,19 @@ Future<void> _resolveImageOnce(ImageProvider provider) {
 void main() async {
   // 需要在任何平台通道调用前初始化（package_info_plus 等）
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    const bodyFontLicenses = {
+      'Source Han Serif': 'SourceHanSerif-OFL.txt',
+      'Source Han Sans': 'SourceHanSans-OFL.txt',
+      'LXGW WenKai Lite': 'LXGWWenKaiLite-OFL.txt',
+    };
+    for (final entry in bodyFontLicenses.entries) {
+      yield LicenseEntryWithLineBreaks(
+        [entry.key],
+        await rootBundle.loadString('assets/fonts/${entry.value}'),
+      );
+    }
+  });
   if (Config.AppConfig.isReleaseBuild) {
     debugPrint = (String? message, {int? wrapWidth}) {};
   }

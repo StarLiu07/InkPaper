@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:inkpaper/config/app_config.dart';
+import 'package:inkpaper/models/app_config_model.dart' show NoteBodyFont;
+import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/routes/app_router.dart';
@@ -123,18 +125,31 @@ void main() {
     });
   });
 
-  testWidgets('CARD-PILL-01 下拉露出的入口顺序是 AI 洞察 → 随机漫步 → 随机回顾 → 拆成卡片',
-      (tester) async {
+  testWidgets('首页只给 InkPaper 品牌名使用思源宋体', (tester) async {
+    final provider = await _pumpHome(tester, size: const Size(360, 800));
+    expect(
+      tester.widget<Text>(find.text('InkPaper')).style?.fontFamily,
+      NoteBodyFont.sourceHanSerif.family,
+    );
+    expect(tester.widget<Text>(find.text('InkPaper')).style?.fontSize, 20);
+    await provider.setMediaFilter(NoteMediaFilter.images);
+    await tester.pump();
+    expect(tester.widget<Text>(find.text('有图片')).style?.fontFamily, isNull);
+    await _tearDown(tester);
+  });
+
+  testWidgets('CARD-PILL-01 首页下拉只保留洞察、漫步和回顾', (tester) async {
     await _pumpHome(tester);
     await _revealPills(tester);
 
-    for (final label in <String>['AI 洞察', '随机漫步', '随机回顾', '拆成卡片']) {
+    for (final label in <String>['AI 洞察', '随机漫步', '随机回顾']) {
       expect(find.text(label), findsOneWidget, reason: '缺少入口 $label');
     }
+    expect(find.text('拆成卡片'), findsNothing);
 
-    // 宽屏一行：四个入口同高，横向依次向右。
+    // 宽屏一行：三个入口同高，横向依次向右。
     final rowTop = _topOf(tester, 'AI 洞察');
-    for (final label in <String>['随机漫步', '随机回顾', '拆成卡片']) {
+    for (final label in <String>['随机漫步', '随机回顾']) {
       expect(
         _topOf(tester, label),
         closeTo(rowTop, 0.5),
@@ -143,29 +158,18 @@ void main() {
     }
     expect(_leftOf(tester, 'AI 洞察'), lessThan(_leftOf(tester, '随机漫步')));
     expect(_leftOf(tester, '随机漫步'), lessThan(_leftOf(tester, '随机回顾')));
-    expect(_leftOf(tester, '随机回顾'), lessThan(_leftOf(tester, '拆成卡片')));
 
     await _tearDown(tester);
   });
 
-  testWidgets('CARD-PILL-02 窄屏折成两行、每行两项', (tester) async {
-    // 360 宽：四个入口一行放不下，正好折成两行。
+  testWidgets('CARD-PILL-02 窄屏仍可找到三个首页入口', (tester) async {
     await _pumpHome(tester, size: const Size(360, 1600));
     await _revealPills(tester, distance: 150);
 
-    final firstRowTop = _topOf(tester, 'AI 洞察');
-    expect(_topOf(tester, '随机漫步'), closeTo(firstRowTop, 0.5));
-
-    final secondRowTop = _topOf(tester, '随机回顾');
-    expect(
-      secondRowTop,
-      greaterThan(firstRowTop + 20),
-      reason: '窄屏下第三项应该换到下一行',
-    );
-    expect(_topOf(tester, '拆成卡片'), closeTo(secondRowTop, 0.5));
-
-    // 每行两项：第二行从左边起排，不是接着上一行的位置。
-    expect(_leftOf(tester, '随机回顾'), closeTo(_leftOf(tester, 'AI 洞察'), 1));
+    for (final label in ['AI 洞察', '随机漫步', '随机回顾']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('拆成卡片'), findsNothing);
 
     await _tearDown(tester);
   });
@@ -175,16 +179,16 @@ void main() {
     await _pumpHome(tester, size: const Size(430, 1600), textScale: 2);
     await _revealPills(tester, distance: 150);
 
-    expect(find.text('拆成卡片'), findsOneWidget);
+    expect(find.text('拆成卡片'), findsNothing);
     expect(_topOf(tester, '随机回顾'), greaterThan(_topOf(tester, 'AI 洞察') + 20));
-    expect(_topOf(tester, '拆成卡片'), closeTo(_topOf(tester, '随机回顾'), 0.5));
 
     await _tearDown(tester);
   });
 
   testWidgets('CARD-PILL-04 第二段下拉能刷新，提示落在快捷区下面', (tester) async {
     // 一次手势连过两层：先露出快捷区，再拉出刷新提示。
-    final provider = await _pumpHome(tester, size: const Size(360, 1600));
+    final provider =
+        await _pumpHome(tester, size: const Size(430, 1600), textScale: 2);
 
     await tester.drag(find.byType(ListView).first, const Offset(0, 260));
     await tester.pump();
@@ -192,7 +196,7 @@ void main() {
     expect(find.text('松开刷新'), findsOneWidget);
 
     // 两行模式下快捷区更高，刷新提示必须让开它，不能压在入口上。
-    final pillsBottom = tester.getBottomLeft(find.text('拆成卡片')).dy;
+    final pillsBottom = tester.getBottomLeft(find.text('随机回顾')).dy;
     final hintTop = tester.getTopLeft(find.text('松开刷新')).dy;
     expect(hintTop, greaterThan(pillsBottom), reason: '刷新提示要让开已经展开的快捷入口');
 
@@ -203,7 +207,7 @@ void main() {
     await _tearDown(tester);
   });
 
-  testWidgets('首页选材后用配置的 AI 生成草稿', (tester) async {
+  testWidgets('设置中从实验室选材并用配置的 AI 生成草稿', (tester) async {
     const storage =
         MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
     final messenger =
@@ -240,7 +244,10 @@ void main() {
           ),
         );
         await tester.pump(const Duration(milliseconds: 400));
-        await _revealPills(tester, distance: 150);
+        router.go('/settings');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('实验室'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('拆成卡片'));
         await tester.pumpAndSettle();
         await tester

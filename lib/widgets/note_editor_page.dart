@@ -21,17 +21,15 @@ class NoteEditorPage {
   }) {
     return Navigator.of(context).push<void>(
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 200),
-        reverseTransitionDuration: const Duration(milliseconds: 180),
+        // 直接切换读写状态，避免键盘弹出时把两页正文叠在一起绘制。
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
         pageBuilder: (_, __, ___) => NoteEditor(
           fullScreen: true,
           currentNoteId: noteId,
           initialContent: initialContent,
           onSave: onSave,
         ),
-        // 同一篇笔记换个状态，不是跳到别处：淡入比整页滑入更像「就地展开编辑」
-        transitionsBuilder: (_, animation, __, child) =>
-            FadeTransition(opacity: animation, child: child),
       ),
     );
   }

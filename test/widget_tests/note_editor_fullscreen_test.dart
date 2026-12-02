@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
@@ -49,6 +50,68 @@ void main() {
   });
 
   group('编辑器两种容器', () {
+    testWidgets('正文字体保存后同时应用到阅读与编辑，界面沿用主题', (tester) async {
+      final config = AppConfig(fontFamily: AppConfig.FONT_FAMILY_NOTO_SANS);
+      final restored = AppConfig.fromJson(
+        config.copyWith(noteBodyFont: NoteBodyFont.sourceHanSerif).toJson(),
+      );
+      expect(restored.fontFamily, config.fontFamily);
+      expect(AppConfig.fromJson({}).noteBodyFont, NoteBodyFont.followInterface);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => AppProvider(initialConfig: restored),
+          child: MaterialApp(
+            theme: ThemeData(fontFamily: 'interface-test-font'),
+            home: Scaffold(
+              appBar: AppBar(title: const Text('界面标题')),
+              body: const NotePreviewText(
+                content: '正文 **重点**',
+                style: TextStyle(),
+              ),
+              floatingActionButton: Builder(
+                builder: (context) => FloatingActionButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NoteEditor(
+                        initialContent: '正文 **重点**',
+                        fullScreen: true,
+                        onSave: (_) async {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final preview = find.descendant(
+        of: find.byType(NotePreviewText),
+        matching: find.byType(RichText),
+      );
+      expect(
+        tester.widget<RichText>(preview).text.style?.fontFamily,
+        NoteBodyFont.sourceHanSerif.family,
+      );
+      final title = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(RichText),
+      );
+      expect(
+        tester.widget<RichText>(title).text.style?.fontFamily,
+        'interface-test-font',
+      );
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).style.fontFamily,
+        NoteBodyFont.sourceHanSerif.family,
+      );
+    });
+
     testWidgets('FS-01 全屏模式是取消/完成，没有卡片的发送按钮', (tester) async {
       await _open(tester, fullScreen: true);
 
@@ -132,7 +195,7 @@ void main() {
       expect(tapped, isTrue);
     });
 
-    testWidgets('FS-04 NoteEditorPage 打开的就是全屏编辑器', (tester) async {
+    testWidgets('FS-04 全屏编辑器首帧切换且只自动聚焦一次', (tester) async {
       await tester.pumpWidget(
         ChangeNotifierProvider(
           create: (_) => AppProvider(),
@@ -156,10 +219,20 @@ void main() {
         ),
       );
       await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
+      await tester.pump();
 
       expect(find.text('完成'), findsOneWidget);
       expect(find.byIcon(Icons.send), findsNothing);
+      final editor = find.byType(NoteEditor);
+      final route = ModalRoute.of(tester.element(editor))!;
+      expect(route.animation!.isCompleted, isTrue);
+      expect(route.reverseTransitionDuration, Duration.zero);
+
+      final input = tester.widget<EditableText>(find.byType(EditableText));
+      expect(input.focusNode.hasFocus, isTrue);
+      input.focusNode.unfocus();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(input.focusNode.hasFocus, isFalse);
     });
 
     testWidgets('FS-06 全屏头部落在状态栏下方，底部让开手势条', (tester) async {
@@ -202,10 +275,6 @@ void main() {
         lessThanOrEqualTo(2742 / 3 - 24 + 0.5),
         reason: '底部工具栏压进了手势条',
       );
-
-      // 编辑器打开后有个 180ms 的聚焦定时器，推掉它再结束，
-      // 否则测试会因为 pending timer 报失败
-      await tester.pump(const Duration(seconds: 1));
     });
   });
 }

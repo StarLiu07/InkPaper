@@ -85,6 +85,7 @@ class NoteCardSaveService {
 
   /// 卡片正文里写回来源笔记的链接，格式与编辑器插入的一致（`[[id]]`）。
   static String backLinkFor(String sourceNoteId) => '[[$sourceNoteId]]';
+  static const splitTag = '拆分笔记';
 
   /// 一张卡片的正文：标题当首行（首页按首行取标题），空行分隔，末尾回链。
   static String buildContent({
@@ -106,6 +107,9 @@ class NoteCardSaveService {
     }
     if (buffer.isNotEmpty) {
       buffer.write('\n\n');
+    }
+    if (!extractTags(buffer.toString()).contains(splitTag)) {
+      buffer.write('#$splitTag\n\n');
     }
     buffer.write(backLinkFor(sourceNoteId));
     return buffer.toString();

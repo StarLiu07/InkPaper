@@ -227,7 +227,6 @@ InkPaper 是只面向 Android 的 Flutter 应用。核心业务代码在 `lib/`�
 - `tag_notes_screen.dart`：某个标签下的笔记列表。
 - `tags_screen.dart`：全部标签列表和标签管理。
 - `user_agreement_screen.dart`：用户协议展示页。
-- `user_preferences_screen.dart`：用户行为偏好和学习数据查看。
 - `webdav_settings_screen.dart`：WebDAV 配置、测试、备份和恢复入口。
 - `weread_import_screen.dart`：微信读书数据导入页面。
 
@@ -278,7 +277,6 @@ InkPaper 是只面向 Android 的 Flutter 应用。核心业务代码在 `lib/`�
 - `update_check_service.dart`：更新检查的多个数据源与汇总。
 - `update_download_service.dart`：安装包下载与进度。
 - `update_installer.dart`：应用内更新的「下载 → 安装」链路。
-- `user_behavior_service.dart`：用户点击、偏好学习和个性化权重。
 - `webdav_service.dart`：WebDAV 基础请求、目录、上传下载。
 - `webdav_sync_engine.dart`：WebDAV 备份、恢复、图片附件处理。
 - `weread_api_service.dart`：微信读书 Agent 网关接口。

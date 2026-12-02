@@ -84,7 +84,7 @@ void main() {
       sourceNoteId: 'src-1',
     );
 
-    expect(content, '第一张\n\n正文内容\n\n[[src-1]]');
+    expect(content, '第一张\n\n正文内容\n\n#拆分笔记\n\n[[src-1]]');
   });
 
   test('SAVE-02 只填标题或只填正文时不留多余空行', () {
@@ -94,7 +94,7 @@ void main() {
         body: '   ',
         sourceNoteId: 'src-1',
       ),
-      '只有标题\n\n[[src-1]]',
+      '只有标题\n\n#拆分笔记\n\n[[src-1]]',
     );
     expect(
       NoteCardSaveService.buildContent(
@@ -102,7 +102,7 @@ void main() {
         body: '只有正文',
         sourceNoteId: 'src-1',
       ),
-      '只有正文\n\n[[src-1]]',
+      '只有正文\n\n#拆分笔记\n\n[[src-1]]',
     );
   });
 
@@ -133,7 +133,7 @@ void main() {
     expect(outcome.savedCount, 2);
 
     final first = await service.getNoteById('card-a');
-    expect(first!.content, '第一张\n\n甲的正文\n\n[[src-1]]');
+    expect(first!.content, '第一张\n\n甲的正文\n\n#拆分笔记\n\n[[src-1]]');
     expect(first.createdAt, fixedNow);
     expect(first.updatedAt, fixedNow);
 
@@ -149,7 +149,7 @@ void main() {
     );
 
     final card = await service.getNoteById('card-a');
-    expect(card!.tags, containsAll(<String>['读书', '笔记']));
+    expect(card!.tags, containsAll(<String>['读书', '笔记', '拆分笔记']));
   });
 
   test('SAVE-06 空白卡片被跳过，不写进库里', () async {
@@ -247,7 +247,7 @@ void main() {
     final card = await service.getNoteById('card-a');
     expect(
       card!.content,
-      '原标题\n\n原正文\n\n[[src-1]]',
+      '原标题\n\n原正文\n\n#拆分笔记\n\n[[src-1]]',
       reason: '已经落库的卡片不会被重试覆盖',
     );
   });

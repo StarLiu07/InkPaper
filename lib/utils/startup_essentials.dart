@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/feed_snapshot_service.dart';
+import 'package:inkpaper/services/interface_font_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
@@ -89,4 +90,12 @@ Future<void> _prepareThumbCache() => ThumbCache.instance.prepare();
 
 Future<List<Note>> _loadFeedSnapshot() => FeedSnapshotService.instance.load();
 
-Future<AppConfig> _loadAppConfig() => PreferencesService().loadAppConfig();
+Future<AppConfig> _loadAppConfig() async {
+  final config = await PreferencesService().loadAppConfig();
+  try {
+    await InterfaceFontService.instance.prepare(config.fontFamily);
+    return config;
+  } on Object {
+    return config.copyWith(fontFamily: AppConfig.FONT_FAMILY_DEFAULT);
+  }
+}

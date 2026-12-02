@@ -4,6 +4,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/sidebar_config.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:provider/provider.dart';
 
 /// 侧边栏自定义设置页面
@@ -115,8 +116,7 @@ class _SidebarCustomizationScreenState
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
+    final backgroundColor = Theme.of(context).colorScheme.surface;
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -127,7 +127,7 @@ class _SidebarCustomizationScreenState
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           icon: Icon(
-            Icons.arrow_back_ios_new,
+            Icons.arrow_back,
             size: 20,
             color:
                 isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
@@ -172,7 +172,7 @@ class _SidebarCustomizationScreenState
                         AppLocalizationsSimple.of(context)?.headerComponents ??
                             '头部组件',
                     children: [
-                      _buildSwitchTile(
+                      MenuSwitch(
                         icon: Icons.calendar_today_rounded,
                         title: AppLocalizationsSimple.of(context)
                                 ?.showActivityLog ??
@@ -187,7 +187,6 @@ class _SidebarCustomizationScreenState
                             _hasChanges = true;
                           });
                         },
-                        isDarkMode: isDarkMode,
                       ),
                     ],
                   ),
@@ -447,103 +446,42 @@ class _SidebarCustomizationScreenState
         children: [
           _buildSectionHeader(title: title, subtitle: subtitle),
           const SizedBox(height: 12),
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? const Color(0xFF1C1C1E)
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(children: children),
-          ),
+          ...children,
         ],
       );
 
-  /// 构建开关项
-  Widget _buildSwitchTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    required bool isDarkMode,
-  }) =>
-      ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryColor.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 18, color: AppTheme.primaryColor),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-            color: isDarkMode ? Colors.white : Colors.black87,
-          ),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: TextStyle(
-            fontSize: 13,
-            color: Colors.grey[600],
-          ),
-        ),
-        trailing: Switch(
-          value: value,
-          onChanged: onChanged,
-          activeThumbColor: AppTheme.primaryColor,
-        ),
-      );
-
   /// 构建可排序列表（A-11：sliver 版，替掉嵌套 `ReorderableListView` + `shrinkWrap`）
-  Widget _buildReorderableSliver(bool isDarkMode) => DecoratedSliver(
-        decoration: BoxDecoration(
-          color: Theme.of(context).brightness == Brightness.dark
-              ? const Color(0xFF1C1C1E)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        sliver: SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverReorderableList(
-            itemCount: _items.length,
-            // 拖动中的代理项被插入到 Overlay，脱离 Scaffold 的 Material 祖先，
-            // 项内 ListTile 会触发 "No Material widget found"；这里补一层 Material
-            proxyDecorator: (child, index, animation) => Material(
-              color: Colors.transparent,
-              elevation: 6,
-              shadowColor: Colors.black26,
-              borderRadius: BorderRadius.circular(12),
-              child: child,
-            ),
-            onReorderItem: (oldIndex, newIndex) {
-              setState(() {
-                final item = _items.removeAt(oldIndex);
-                _items.insert(newIndex, item);
-                _hasChanges = true;
-              });
-            },
-            itemBuilder: (context, index) {
-              final item = _items[index];
-              return _buildMenuItem(
-                key: ValueKey(item.id),
-                item: item,
-                isFirst: index == 0,
-                isLast: index == _items.length - 1,
-                isVisible: _visibleIds.contains(item.id),
-                canHide: item.canHide,
-                isDarkMode: isDarkMode,
-                index: index,
-              );
-            },
+  Widget _buildReorderableSliver(bool isDarkMode) => SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverReorderableList(
+          itemCount: _items.length,
+          // 拖动中的代理项被插入到 Overlay，脱离 Scaffold 的 Material 祖先，
+          // 项内 ListTile 会触发 "No Material widget found"；这里补一层 Material
+          proxyDecorator: (child, index, animation) => Material(
+            color: Colors.transparent,
+            elevation: 6,
+            shadowColor: Colors.black26,
+            borderRadius: BorderRadius.circular(12),
+            child: child,
           ),
+          onReorderItem: (oldIndex, newIndex) {
+            setState(() {
+              final item = _items.removeAt(oldIndex);
+              _items.insert(newIndex, item);
+              _hasChanges = true;
+            });
+          },
+          itemBuilder: (context, index) {
+            final item = _items[index];
+            return _buildMenuItem(
+              key: ValueKey(item.id),
+              item: item,
+              isVisible: _visibleIds.contains(item.id),
+              canHide: item.canHide,
+              isDarkMode: isDarkMode,
+              index: index,
+            );
+          },
         ),
       );
 
@@ -551,138 +489,114 @@ class _SidebarCustomizationScreenState
   Widget _buildMenuItem({
     required Key key,
     required SidebarMenuItem item,
-    required bool isFirst,
-    required bool isLast,
     required bool isVisible,
     required bool canHide,
     required bool isDarkMode,
     required int index,
   }) =>
-      DecoratedBox(
+      ListTile(
         key: key,
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: isLast
-                ? BorderSide.none
-                : BorderSide(
-                    color: isDarkMode ? Colors.grey[800]! : Colors.grey[200]!,
-                    width: 0.5,
+        visualDensity: menuListDensity,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 拖动手柄
+            if (item.id != 'all_notes') // 全部笔记不可移动
+              ReorderableDragStartListener(
+                index: index,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.drag_handle_rounded,
+                    size: 20,
+                    color: Colors.grey[500],
                   ),
-          ),
-        ),
-        child: ListTile(
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 拖动手柄
-              if (item.id != 'all_notes') // 全部笔记不可移动
-                ReorderableDragStartListener(
-                  index: index,
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.drag_handle_rounded,
-                      size: 20,
-                      color: Colors.grey[500],
-                    ),
-                  ),
-                )
-              else
-                const SizedBox(width: 32),
-
-              const SizedBox(width: 4),
-
-              // 菜单图标
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: isVisible
-                      ? AppTheme.primaryColor.withValues(alpha: 0.1)
-                      : Colors.grey.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(
-                  item.icon as IconData,
-                  size: 18,
-                  color: isVisible ? AppTheme.primaryColor : Colors.grey,
-                ),
-              ),
-            ],
-          ),
-          title: Text(
-            item.getLocalizedLabel(context),
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
+              )
+            else
+              const SizedBox(width: 32),
+
+            const SizedBox(width: 4),
+
+            Icon(
+              item.icon as IconData,
+              size: 20,
               color: isVisible
-                  ? (isDarkMode ? Colors.white : Colors.black87)
-                  : Colors.grey[500],
+                  ? Theme.of(context).colorScheme.onSurface
+                  : Colors.grey,
             ),
-          ),
-          subtitle: item.id == 'all_notes'
-              ? Text(
-                  AppLocalizationsSimple.of(context)?.defaultHome ?? '默认首页',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey[600],
-                  ),
-                )
-              : null,
-          trailing: canHide
-              ? Switch(
-                  value: isVisible,
-                  onChanged: (value) {
-                    // 设置菜单必须保留：挡掉后就没有别的入口能回到设置页
-                    if (item.id == 'settings' && !value) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Row(
-                            children: [
-                              const Icon(
-                                Icons.warning,
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                AppLocalizationsSimple.of(context)
-                                        ?.profileOrSettingsRequired ??
-                                    '设置菜单需要保留，否则无法再进入设置页',
-                              ),
-                            ],
-                          ),
-                          duration: const Duration(seconds: 2),
-                          behavior: SnackBarBehavior.floating,
-                          backgroundColor: Colors.orange,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-
-                    setState(() {
-                      if (value) {
-                        _visibleIds.add(item.id);
-                      } else {
-                        _visibleIds.remove(item.id);
-                      }
-                      _hasChanges = true;
-                    });
-                  },
-                  activeThumbColor: AppTheme.primaryColor,
-                )
-              : Icon(
-                  Icons.lock_outline,
-                  size: 20,
-                  color: Colors.grey[400],
-                ),
+          ],
         ),
+        title: Text(
+          item.getLocalizedLabel(context),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            color: isVisible
+                ? (isDarkMode ? Colors.white : Colors.black87)
+                : Colors.grey[500],
+          ),
+        ),
+        subtitle: item.id == 'all_notes'
+            ? Text(
+                AppLocalizationsSimple.of(context)?.defaultHome ?? '默认首页',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[600],
+                ),
+              )
+            : null,
+        trailing: canHide
+            ? CompactMenuSwitch(
+                value: isVisible,
+                onChanged: (value) {
+                  // 设置菜单必须保留：挡掉后就没有别的入口能回到设置页
+                  if (item.id == 'settings' && !value) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Row(
+                          children: [
+                            const Icon(
+                              Icons.warning,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              AppLocalizationsSimple.of(context)
+                                      ?.profileOrSettingsRequired ??
+                                  '设置菜单需要保留，否则无法再进入设置页',
+                            ),
+                          ],
+                        ),
+                        duration: const Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
+                        backgroundColor: Colors.orange,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+
+                  setState(() {
+                    if (value) {
+                      _visibleIds.add(item.id);
+                    } else {
+                      _visibleIds.remove(item.id);
+                    }
+                    _hasChanges = true;
+                  });
+                },
+              )
+            : Icon(
+                Icons.lock_outline,
+                size: 20,
+                color: Colors.grey[400],
+              ),
       );
 }

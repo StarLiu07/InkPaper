@@ -1546,10 +1546,13 @@ class _NoteEditorState extends State<NoteEditor>
                                           // 同一套 bodyLarge：编辑态与浏览态
                                           // 字号、行高、字距完全一致，否则切换
                                           // 时整段文本重排、肉眼看是闪一下。
-                                          style: AppTextStyles.bodyLarge(
+                                          style: AppTextStyles.withNoteBodyFont(
                                             context,
-                                            height: 1.6,
-                                            color: textColor,
+                                            AppTextStyles.bodyLarge(
+                                              context,
+                                              height: 1.6,
+                                              color: textColor,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -3153,10 +3156,7 @@ class _NoteEditorState extends State<NoteEditor>
         return;
       }
 
-      // 🎯 底层存储笔记ID（v1 API 兼容格式）
-      // 使用纯数字 ID（v1 API 格式），确保 Memos 网站能识别
-      final referenceText = '[[${referencedNote.id}]]';
-      _insertText(referenceText);
+      _textController.insertReference(referencedNote.id);
 
       // 如果是新笔记（没有currentNoteId），只插入内容，保存时再建立关系
       if (widget.currentNoteId == null) {
@@ -3348,6 +3348,10 @@ class _NoteEditorState extends State<NoteEditor>
         return;
       }
       FocusScope.of(context).requestFocus(_textFocusNode);
+      // 全屏路由首帧即可聚焦，不需要等底部弹层入场后再抢一次焦点。
+      if (widget.fullScreen) {
+        return;
+      }
       Future<void>.delayed(const Duration(milliseconds: 180), () {
         if (!mounted) {
           return;

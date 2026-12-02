@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/utils/note_preview_builder.dart';
+import 'package:inkpaper/utils/todo_parser.dart';
+import 'package:inkpaper/widgets/memo_editing_controller.dart';
 
 void main() {
   group('buildNotePreview', () {
@@ -11,6 +13,93 @@ void main() {
       expect(preview.ranges.single.styles, contains(PreviewInlineStyle.bold));
       expect(preview.ranges.single.start, 2);
       expect(preview.ranges.single.end, 4);
+    });
+
+    test('中文粗体句以标点结尾且紧接正文时仍加粗', () {
+      final preview = buildNotePreview(
+        '**第二层，是资本、增长意义上的我。**资本继续增长。'
+        '**第三层，是社会关系意义上的我。**接下去是正文。',
+      );
+
+      expect(
+        preview.text,
+        '第二层，是资本、增长意义上的我。资本继续增长。'
+        '第三层，是社会关系意义上的我。接下去是正文。',
+      );
+      expect(
+        preview.ranges
+            .where((range) => range.styles.contains(PreviewInlineStyle.bold))
+            .map((range) => preview.text.substring(range.start, range.end)),
+        ['第二层，是资本、增长意义上的我。', '第三层，是社会关系意义上的我。'],
+      );
+    });
+
+    test('代码和转义的中文加粗标记保持原样', () {
+      final preview = buildNotePreview(
+        r'`**句子。**正文` 和 \*\*保留。**原文',
+      );
+
+      expect(preview.text, '**句子。**正文 和 **保留。**原文');
+      expect(
+        preview.ranges.any(
+          (range) => range.styles.contains(PreviewInlineStyle.bold),
+        ),
+        isFalse,
+      );
+    });
+
+    test('混排标点和标记内部空格沿用编辑器的加粗、删除线', () {
+      for (final (source, previewMark, editorMark, styled) in [
+        ('**重点.**正文', PreviewInlineStyle.bold, MemoTextMark.bold, '重点.'),
+        ('**重点。**next', PreviewInlineStyle.bold, MemoTextMark.bold, '重点。'),
+        ('甲** 重点 **正文', PreviewInlineStyle.bold, MemoTextMark.bold, '重点'),
+        (
+          '~~过时。~~继续',
+          PreviewInlineStyle.strike,
+          MemoTextMark.strikethrough,
+          '过时。'
+        ),
+        (
+          '甲~~ 旧词 ~~正文',
+          PreviewInlineStyle.strike,
+          MemoTextMark.strikethrough,
+          '旧词'
+        ),
+      ]) {
+        final preview = buildNotePreview(source);
+        final editor = MemoMarkdownEditingCodec.decode(source);
+        expect(preview.text, editor.text, reason: source);
+        final range = preview.ranges.singleWhere(
+          (range) => range.styles.contains(previewMark),
+        );
+        final editorRange = editor.ranges.singleWhere(
+          (range) => range.mark == editorMark,
+        );
+        expect(preview.text.substring(range.start, range.end), styled);
+        expect(
+          editor.text.substring(editorRange.start, editorRange.end),
+          styled,
+        );
+      }
+    });
+
+    test('围栏内的格式、图片、引用和待办按原文显示', () {
+      const sample = '**句子。**正文\n  ~~旧词~~\n'
+          '- [ ] 示例\n![图](https://example.org/a.png)\n[[示例]]';
+      for (final marker in ['```', '~~~']) {
+        final source = '$marker\n$sample\n$marker\n\n- [x] 真待办';
+        final preview = buildNotePreview(source);
+        expect(preview.text, '$sample\n\n☑ 真待办');
+        expect(preview.links, isEmpty);
+        expect(preview.ranges.single.styles, {PreviewInlineStyle.code});
+        expect(preview.checkboxes.single.checked, isTrue);
+        final todo = TodoParser.parseTodos(source).single;
+        expect(todo.text, '真待办');
+        expect(
+          TodoParser.toggleTodoAtLine(source, todo.lineNumber),
+          '$marker\n$sample\n$marker\n\n- [ ] 真待办',
+        );
+      }
     });
 
     test('标题只加粗，不保留 # 标记', () {

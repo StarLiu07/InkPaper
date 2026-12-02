@@ -3,6 +3,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/widgets/memo_editing_controller.dart';
 
 void main() {
+  test('站内引用用可读标签显示，编辑周围文字后仍原样保存链接', () {
+    const source = '原文 [[e0ec5c18-4899-4b30-8f1a-78aaf9dac489]]'
+        ' [[local-a?text=%E6%9D%A5%E6%BA%90]]';
+    final controller = MemoEditingController(markdown: source);
+    addTearDown(controller.dispose);
+    expect(controller.text, '原文 ↗ 引用笔记 来源');
+    expect(controller.toMarkdown(), source);
+    controller.insertPlainText(' 已补充');
+    expect(controller.toMarkdown(), '$source 已补充');
+  });
+
+  test('删除可读的引用标签后，保存结果不含隐藏的引用', () {
+    final controller = MemoEditingController(markdown: '正文\n[[note-a]]');
+    addTearDown(controller.dispose);
+    controller.value = const TextEditingValue(text: '正文\n');
+    expect(controller.toMarkdown(), '正文\n');
+  });
+
+  test('只包含空白的双标记不触发越界并保留原文', () {
+    const source = '**  ** 和 ~~  ~~';
+    final result = MemoMarkdownEditingCodec.decode(source);
+    expect(result.text, source);
+    expect(result.ranges, isEmpty);
+    expect(MemoMarkdownEditingCodec.encode(result.text, result.ranges), source);
+  });
+
+  test('不同种类和较短的围栏不会提前结束代码块', () {
+    const source = '````md\n~~~\n```\n☐ 原文\n**保留符号**\n````\n**正文**';
+    final result = MemoMarkdownEditingCodec.decode(source);
+    expect(result.text, source.replaceFirst('**正文**', '正文'));
+    expect(result.ranges.single.mark, MemoTextMark.bold);
+    expect(MemoMarkdownEditingCodec.encode(result.text, result.ranges), source);
+  });
+
   group('MemoEditingController', () {
     test('decodes markdown into visual text and serializes back', () {
       final controller = MemoEditingController(

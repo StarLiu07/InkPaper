@@ -2,6 +2,7 @@ import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/services/apk_install_service.dart';
 import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/services/update_download_service.dart';
@@ -12,9 +13,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// 弹出版本更新提示，下载进度直接在弹窗里滚动。
 ///
-/// 开屏自动检查与关于页手动检查都走这一个弹窗，弹窗内自己做「下载 → 拉起
-/// 系统安装器」，不再把用户丢给浏览器 —— 之前那条链路是：页面底部悄悄显示
-/// 一条细进度条，下完弹一个 SnackBar，用户体感就是「下完了什么也没发生」。
+/// 开屏自动检查与关于页手动检查都走这一个弹窗。网盘打开外部分享页，
+/// 备用源有 APK 直链时在应用里下载并拉起系统安装器。
 ///
 /// [onPostpone] 在用户点「稍后再说」或直接返回时调用，用来记住「这个版本先
 /// 不打扰」，下次启动不再重复弹。
@@ -50,9 +50,8 @@ enum _UpdatePhase {
 
 /// 安装包从哪个源下载。
 ///
-/// 默认国内镜像（Gitee）：国内网络下它比 GitHub 快一个数量级，所以弹窗里
-/// 把它排在前面并打绿标；GitHub 作为可选的备用源，两边装出来的是同一个包。
-enum _DownloadSource { gitee, github }
+/// 网盘打开分享页，Gitee 和 GitHub 提供安装包直链。
+enum _DownloadSource { quark, gitee, github }
 
 class _UpdateDialog extends StatefulWidget {
   const _UpdateDialog({required this.result, this.onPostpone});
@@ -73,8 +72,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
   String? _error;
   File? _apk;
 
-  /// 用户选的下载源，默认国内镜像 —— 两个源装出来是同一个包，只是速度差。
-  late _DownloadSource _source = _initialSource();
+  _DownloadSource _source = _DownloadSource.quark;
 
   /// 刚才是因为缺「安装未知应用」授权被打断的：用户从设置页回来后自动续上。
   bool _awaitingPermission = false;
@@ -116,8 +114,6 @@ class _UpdateDialogState extends State<_UpdateDialog>
     }
   }
 
-  bool get _canInstallInApp => widget.result.apkDownloadUrl != null;
-
   /// 国内镜像（Gitee）直链；命中 GitHub 源等取不到时返回 null。
   Uri? get _giteeUrl {
     final url = widget.result.apkDownloadUrl;
@@ -148,12 +144,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   static bool _isGitee(Uri url) => url.host == 'gitee.com';
 
-  /// 默认国内镜像，只有确实拿不到镜像地址时才退回 GitHub。
-  _DownloadSource _initialSource() =>
-      _giteeUrl != null ? _DownloadSource.gitee : _DownloadSource.github;
-
-  Uri? get _selectedUrl =>
-      _source == _DownloadSource.gitee ? _giteeUrl : _githubUrl;
+  Uri? get _selectedUrl => switch (_source) {
+        _DownloadSource.quark => null,
+        _DownloadSource.gitee => _giteeUrl,
+        _DownloadSource.github => _githubUrl,
+      };
 
   List<Uri> get _selectedFallbacks {
     final other = _source == _DownloadSource.gitee ? _githubUrl : _giteeUrl;
@@ -292,9 +287,10 @@ class _UpdateDialogState extends State<_UpdateDialog>
     }
   }
 
-  Future<void> _openInBrowser() async {
+  Future<void> _openInBrowser({Uri? url}) async {
+    final destination = url ?? _selectedUrl ?? widget.result.downloadUrl;
     final launched = await launchUrl(
-      widget.result.downloadUrl,
+      destination,
       mode: LaunchMode.externalApplication,
     );
     if (!mounted) {
@@ -303,10 +299,27 @@ class _UpdateDialogState extends State<_UpdateDialog>
     if (!launched) {
       setState(() {
         _phase = _UpdatePhase.blocked;
-        _error = '没找到能打开链接的浏览器，请手动访问 ${widget.result.downloadUrl}';
+        _error = '没找到能打开链接的浏览器，请手动访问 $destination';
       });
     } else if (_phase == _UpdatePhase.prompt) {
       _close();
+    }
+  }
+
+  Future<void> _openQuarkDownload() async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri.parse(AppConfig.quarkUpdateShare),
+        mode: LaunchMode.externalApplication,
+      );
+    } on Exception {
+      // 浏览器不可用时，用户仍可在当前弹窗切换备用下载源。
+    }
+    if (mounted) {
+      setState(() {
+        _error = opened ? null : '无法打开夸克网盘，请重试或选择其他下载源。';
+      });
     }
   }
 
@@ -495,40 +508,38 @@ class _UpdateDialogState extends State<_UpdateDialog>
         ],
       );
 
-  /// 至少有一个可用直链时才谈「选源」。
-  bool get _hasSourceChoice => _giteeUrl != null || _githubUrl != null;
-
   Widget _buildSourcePicker(Color subtle) {
-    final options = <_DownloadSource>[
-      if (_giteeUrl != null) _DownloadSource.gitee,
-      if (_githubUrl != null) _DownloadSource.github,
-    ];
-    final selectable = options.length > 1;
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
           '下载源',
           style: TextStyle(fontSize: 12, height: 1.2, color: subtle),
         ),
-        const SizedBox(width: 10),
-        for (final option in options) ...[
-          _buildSourceChip(option, subtle, selectable: selectable),
-          const SizedBox(width: 8),
-        ],
+        for (final option in _DownloadSource.values)
+          _buildSourceChip(option, subtle),
       ],
     );
   }
 
   Widget _buildSourceChip(
     _DownloadSource source,
-    Color subtle, {
-    required bool selectable,
-  }) {
-    final isMirror = source == _DownloadSource.gitee;
+    Color subtle,
+  ) {
+    final label = switch (source) {
+      _DownloadSource.quark => '夸克网盘',
+      _DownloadSource.gitee => 'Gitee',
+      _DownloadSource.github => 'GitHub',
+    };
     final selected = _source == source;
     final accent = _accentColor;
     return InkWell(
-      onTap: selectable ? () => setState(() => _source = source) : null,
+      onTap: () => setState(() {
+        _source = source;
+        _error = null;
+      }),
       borderRadius: BorderRadius.circular(999),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -544,7 +555,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (isMirror) ...[
+            if (source == _DownloadSource.quark) ...[
               Container(
                 width: 6,
                 height: 6,
@@ -556,7 +567,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
               const SizedBox(width: 6),
             ],
             Text(
-              isMirror ? '国内镜像' : 'GitHub',
+              label,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.2,
@@ -644,9 +655,17 @@ class _UpdateDialogState extends State<_UpdateDialog>
               ),
             ),
           ],
-          if (_hasSourceChoice) ...[
-            const SizedBox(height: 12),
-            _buildSourcePicker(subtle),
+          const SizedBox(height: 12),
+          _buildSourcePicker(subtle),
+          if (_source == _DownloadSource.quark) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error ?? '在网盘下载对应版本的 APK 后手动安装。',
+              style: TextStyle(
+                fontSize: 12,
+                color: _error == null ? subtle : theme.colorScheme.error,
+              ),
+            ),
           ],
         ];
       case _UpdatePhase.downloading:
@@ -735,22 +754,33 @@ class _UpdateDialogState extends State<_UpdateDialog>
   Widget _buildActions(ThemeData theme) {
     switch (_phase) {
       case _UpdatePhase.prompt:
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.end,
+        final isQuark = _source == _DownloadSource.quark;
+        final hasApk = _selectedUrl != null;
+        return Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 4,
           children: [
             TextButton(
               onPressed: _close,
               child: const Text('稍后再说', style: TextStyle(fontSize: 14)),
             ),
-            const SizedBox(width: 4),
             FilledButton(
-              onPressed: _canInstallInApp ? _startDownload : _openInBrowser,
+              onPressed: isQuark
+                  ? _openQuarkDownload
+                  : hasApk
+                      ? _startDownload
+                      : () => _openInBrowser(
+                            url: (_source == _DownloadSource.gitee
+                                    ? UpdateSource.gitee
+                                    : UpdateSource.github)
+                                .releasePageFor('v$_version'),
+                          ),
               style: FilledButton.styleFrom(
                 backgroundColor: _accentColor,
                 foregroundColor: _onAccentColor,
               ),
               child: Text(
-                _canInstallInApp ? '立即更新' : '前往发布页',
+                isQuark ? '打开网盘下载' : (hasApk ? '立即更新' : '前往发布页'),
                 style: const TextStyle(fontSize: 14),
               ),
             ),

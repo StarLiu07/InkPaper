@@ -366,8 +366,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
+    final backgroundColor = Theme.of(context).colorScheme.surface;
     final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;

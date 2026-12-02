@@ -1,5 +1,22 @@
+import 'package:inkpaper/models/imported_interface_font.dart';
 import 'package:inkpaper/models/sidebar_config.dart';
 import 'package:inkpaper/utils/logger.dart';
+
+enum NoteBodyFont {
+  followInterface(),
+  sourceHanSerif('InkPaperSourceHanSerif'),
+  sourceHanSans('InkPaperSourceHanSans'),
+  lxgwWenKai('InkPaperLxgwWenKai');
+
+  const NoteBodyFont([this.family]);
+
+  final String? family;
+
+  static NoteBodyFont fromJson(Object? value) => values.firstWhere(
+        (font) => font.name == value,
+        orElse: () => followInterface,
+      );
+}
 
 class AppConfig {
   AppConfig({
@@ -8,6 +25,7 @@ class AppConfig {
     this.themeSelection = THEME_SYSTEM, // 默认跟随系统
     this.fontScale = FONT_SCALE_NORMAL, // 默认标准字体
     this.fontFamily = FONT_FAMILY_DEFAULT, // 默认字体家族
+    this.noteBodyFont = NoteBodyFont.followInterface,
     this.locale = LOCALE_SYSTEM, // 默认跟随系统
     this.aiApiUrl,
     this.aiApiKey,
@@ -43,7 +61,8 @@ class AppConfig {
       themeMode: json['themeMode'] ?? 'default',
       themeSelection: json['themeSelection'] ?? THEME_SYSTEM,
       fontScale: json['fontScale'] ?? FONT_SCALE_NORMAL,
-      fontFamily: json['fontFamily'] ?? FONT_FAMILY_DEFAULT,
+      fontFamily: normalizeInterfaceFont(json['fontFamily']),
+      noteBodyFont: NoteBodyFont.fromJson(json['noteBodyFont']),
       locale: json['locale'], // null表示跟随系统
       aiApiUrl: _migrateDeepSeekApiUrl(
         json['aiApiUrl']?.toString(),
@@ -119,9 +138,9 @@ class AppConfig {
   final String themeMode; // 主题模式：default(默认), fenglan(凤蓝)
   final String themeSelection; // 主题选择：system(跟随系统)、light(纸白)、dark(幽谷)
   final double fontScale; // 字体缩放倍数：0.85(小), 1.0(标准), 1.15(大), 1.3(特大)
-  final String
-      fontFamily; // 字体家族：default(默认), noto-sans(思源黑体), noto-serif(思源宋体), ma-shan-zheng(楷体风格), zcool-xiaowei(站酷小薇)
+  final String fontFamily;
   final String? locale; // 语言选择：null(跟随系统), zh_CN(简体中文), en_US(English)
+  final NoteBodyFont noteBodyFont;
   final bool autoShowEditorOnLaunch; // 启动时自动弹出编辑框
   final int widgetReviewRefreshIntervalMinutes; // 随机回顾小组件刷新间隔（分钟）
   final int widgetReviewRangeDays; // 随机回顾小组件回顾范围（天，0表示全部）
@@ -176,9 +195,19 @@ class AppConfig {
   static const String FONT_FAMILY_DEFAULT = 'default';
   static const String FONT_FAMILY_NOTO_SANS = 'noto-sans'; // 思源黑体
   static const String FONT_FAMILY_NOTO_SERIF = 'noto-serif'; // 思源宋体
-  static const String FONT_FAMILY_MA_SHAN_ZHENG = 'ma-shan-zheng'; // 楷体风格
-  static const String FONT_FAMILY_ZCOOL_XIAOWEI = 'zcool-xiaowei'; // 站酷小薇
-  static const String FONT_FAMILY_ZCOOL_QINGKE = 'zcool-qingke'; // 站酷庆科黄油体
+
+  static String normalizeInterfaceFont(Object? value) {
+    if (value is String &&
+        (value == FONT_FAMILY_NOTO_SANS || value == FONT_FAMILY_NOTO_SERIF)) {
+      return value;
+    }
+    for (final font in NoteBodyFont.values) {
+      if (font.family != null && font.family == value) {
+        return font.family!;
+      }
+    }
+    return ImportedInterfaceFont.parse(value)?.id ?? FONT_FAMILY_DEFAULT;
+  }
 
   // 语言选项。当前产品入口只开放中英文，其它常量为后续多语言扩展预留。
   static const String? LOCALE_SYSTEM = null; // 跟随系统
@@ -384,6 +413,7 @@ class AppConfig {
     String? themeSelection,
     double? fontScale,
     String? fontFamily,
+    NoteBodyFont? noteBodyFont,
     String? locale,
     bool updateLocale = false, // 标记是否要更新locale（因为locale可能是null）
     String? aiApiUrl,
@@ -418,6 +448,7 @@ class AppConfig {
         themeSelection: themeSelection ?? this.themeSelection,
         fontScale: fontScale ?? this.fontScale,
         fontFamily: fontFamily ?? this.fontFamily,
+        noteBodyFont: noteBodyFont ?? this.noteBodyFont,
         locale: updateLocale
             ? locale
             : (locale ??
@@ -464,6 +495,7 @@ class AppConfig {
         'themeSelection': themeSelection,
         'fontScale': fontScale,
         'fontFamily': fontFamily,
+        'noteBodyFont': noteBodyFont.name,
         'locale': locale,
         'aiApiUrl': aiApiUrl,
         'aiApiKey': aiApiKey,

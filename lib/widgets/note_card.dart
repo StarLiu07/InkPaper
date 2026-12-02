@@ -13,7 +13,6 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/image_viewer_screen.dart';
-import 'package:inkpaper/services/user_behavior_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart'; // 🔥 添加长期缓存管理器
 import 'package:inkpaper/utils/image_decode_width.dart';
@@ -167,11 +166,12 @@ class _NoteCardState extends State<NoteCard>
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth;
-        final needsExpansion = _shouldOfferExpansion(
-          expansionText,
-          availableWidth,
-          AppTextStyles.bodyLarge(context, height: 1.6).fontSize ?? 15,
-        );
+        final needsExpansion = note.content.length > defaultPreviewParseLimit ||
+            _shouldOfferExpansion(
+              expansionText,
+              availableWidth,
+              AppTextStyles.bodyLarge(context, height: 1.6).fontSize ?? 15,
+            );
 
         // 计算图片网格尺寸
         const spacing = 6.0;
@@ -190,7 +190,7 @@ class _NoteCardState extends State<NoteCard>
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (hasTextContent)
+            if (hasTextContent || needsExpansion)
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -198,6 +198,11 @@ class _NoteCardState extends State<NoteCard>
                     valueListenable: _expandedNotifier,
                     builder: (context, isExpanded, child) => NotePreviewText(
                       content: note.content,
+                      trimTrailingWhitespace:
+                          imagePaths.isNotEmpty || videoPaths.isNotEmpty,
+                      parseLimit: isExpanded
+                          ? note.content.length
+                          : defaultPreviewParseLimit,
                       style: AppTextStyles.bodyLarge(
                         context,
                         height: 1.6,
@@ -826,14 +831,6 @@ class _NoteCardState extends State<NoteCard>
       onTap: () {
         // 🎯 单击：跳转到笔记详情页（查看模式）
         _precacheDetailImages(context);
-        // 🧠 本地 AI 学习偏好：记录从卡片点开（时长由详情页关闭后回填）
-        unawaited(
-          UserBehaviorService().recordClick(
-            noteId: widget.id,
-            noteTags: widget.tags,
-            source: 'card',
-          ),
-        );
         context.push('/note/${widget.id}');
       },
       onLongPress: _copyNoteContent,

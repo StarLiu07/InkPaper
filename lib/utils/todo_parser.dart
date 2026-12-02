@@ -1,6 +1,7 @@
 // 待办事项解析和处理工具类
 
 import 'package:flutter/foundation.dart';
+import 'package:inkpaper/utils/markdown_fence.dart';
 
 /// 待办事项信息
 class TodoItem {
@@ -28,18 +29,28 @@ class TodoParser {
   ///
   /// 提成常量是因为它原先写在 `parseTodos` 的逐行循环里，**每行都 new 一次**
   /// 正则（60 行的笔记一次统计就编译 60 次）。正则无状态，复用不影响语义。
-  static final RegExp _todoLine = RegExp(r'^(\s*)-\s+\[([ xX])\]\s+(.+)$');
+  static const _listMarker = r'(?:[-*+]|\d{1,9}[.)])';
+  static final _todoLine = RegExp(
+    '^(\\s*)$_listMarker' r'\s+\[([ xX])\]\s+(.+)$',
+  );
+  static final _toggleLine = RegExp(
+    '^(\\s*$_listMarker\\s+)' r'\[([ xX])\](\s+.+)$',
+  );
 
   /// 从内容中提取所有待办事项
   static List<TodoItem> parseTodos(String content) {
     final todos = <TodoItem>[];
     final lines = content.split('\n');
+    final fence = MarkdownFence();
 
     var currentIndex = 0;
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       final lineStartIndex = currentIndex;
       currentIndex += line.length + 1; // +1 for newline
+      if (fence.consume(line)) {
+        continue;
+      }
 
       // 匹配待办事项：- [ ] 或 - [x] 或 - [X]
       final match = _todoLine.firstMatch(line);
@@ -80,8 +91,13 @@ class TodoParser {
     }
 
     final line = lines[lineNumber];
-    final todoRegex = RegExp(r'^(\s*-\s+)\[([ xX])\](\s+.+)$');
-    final match = todoRegex.firstMatch(line);
+    final fence = MarkdownFence();
+    for (var i = 0; i <= lineNumber; i++) {
+      if (fence.consume(lines[i]) && i == lineNumber) {
+        return content;
+      }
+    }
+    final match = _toggleLine.firstMatch(line);
 
     if (match != null) {
       final prefix = match.group(1)!; // "- "
@@ -136,7 +152,11 @@ class TodoParser {
     }
     var total = 0;
     var completed = 0;
+    final fence = MarkdownFence();
     for (final line in content.split('\n')) {
+      if (fence.consume(line)) {
+        continue;
+      }
       final match = _todoLine.firstMatch(line);
       if (match == null) {
         continue;

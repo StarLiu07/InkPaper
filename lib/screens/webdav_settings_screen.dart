@@ -127,8 +127,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkSurfaceColor : Colors.white;
+    final backgroundColor = Theme.of(context).colorScheme.surface;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final l10n = AppLocalizationsSimple.of(context);

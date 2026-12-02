@@ -32,7 +32,7 @@ const EdgeInsets _sidebarRowPadding = EdgeInsets.symmetric(
   horizontal: 14,
   vertical: 9,
 );
-const double _sidebarRowRadius = 16;
+const double _sidebarRowRadius = 10;
 const double _sidebarIconSize = 22;
 const double _sidebarIconGap = 16;
 
@@ -249,30 +249,14 @@ class _SidebarState extends State<Sidebar> {
     });
   }
 
-  /// 选中行的底色与投影。
-  ///
-  /// 1.1.118 之前一直是这样：一层极淡的品牌色底 + 一点点同色投影，字色直接
-  /// 用品牌绿。2026-11-21 中间试过「品牌色渐变胶囊 + 顶部白色高光 + 描边」
-  /// 的玻璃观感，真机上偏重、和白色抽屉不搭，用户否掉，已退回原样。
-  /// 别再往这里加渐变、高光、描边 —— 选中态就是一块很淡的色块。
   BoxDecoration _selectedRowDecoration(
     bool isDarkMode,
     BorderRadius radius,
-  ) {
-    final accentColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return BoxDecoration(
-      color: accentColor.withValues(alpha: isDarkMode ? 0.15 : 0.10),
-      borderRadius: radius,
-      boxShadow: [
-        BoxShadow(
-          color: accentColor.withValues(alpha: 0.10),
-          blurRadius: 4,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
-  }
+  ) =>
+      BoxDecoration(
+        color: _selectedRowColor(isDarkMode),
+        borderRadius: radius,
+      );
 
   // 构建菜单项
   Widget _buildMenuItem({
@@ -287,9 +271,8 @@ class _SidebarState extends State<Sidebar> {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final accentColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    // 🎯 大厂标准：图标和文字使用统一颜色。选中就是品牌色本身，不再压深。
     final itemColor = isSelected
-        ? accentColor
+        ? _selectedForeground(isDarkMode)
         : (isDarkMode
             ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.85)
             : AppTheme.textPrimaryColor.withValues(alpha: 0.85));
@@ -341,7 +324,6 @@ class _SidebarState extends State<Sidebar> {
       ),
     );
 
-    // flomo 风格：菜单块更窄更贴边，圆角放大到 16
     final menuItem = Container(
       key: isSelected ? const ValueKey('sidebarSelectedRow') : null,
       margin: _sidebarRowMargin,
@@ -475,7 +457,7 @@ class _SidebarState extends State<Sidebar> {
     final onHome = currentPath == menuItem.path;
     final showSelected = onHome && activeFilter == NoteMediaFilter.all;
     final itemColor = showSelected
-        ? accentColor
+        ? _selectedForeground(isDarkMode)
         : (isDarkMode
             ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.85)
             : AppTheme.textPrimaryColor.withValues(alpha: 0.85));
@@ -618,23 +600,20 @@ class _SidebarState extends State<Sidebar> {
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final isSelected = item.mediaFilter == activeFilter;
     final color = isSelected
-        ? accentColor
+        ? _selectedForeground(isDarkMode)
         : (isDarkMode
             ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.8)
             : AppTheme.textPrimaryColor.withValues(alpha: 0.8));
 
+    final radius = BorderRadius.circular(_sidebarRowRadius);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 1),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        color: isSelected
-            ? accentColor.withValues(alpha: isDarkMode ? 0.16 : 0.10)
-            : null,
-      ),
+      decoration:
+          isSelected ? _selectedRowDecoration(isDarkMode, radius) : null,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: radius,
           onTap: () => _openMediaFilter(context, item.mediaFilter!),
           splashColor: accentColor.withValues(alpha: 0.08),
           highlightColor: Colors.transparent,
@@ -673,7 +652,7 @@ class _SidebarState extends State<Sidebar> {
 
     final isSelected = currentPath == menuItem.path ||
         currentPath.startsWith('${menuItem.path}/');
-    final activeColor = _tagActiveColor(isDarkMode);
+    final activeColor = _selectedForeground(isDarkMode);
     final itemColor = isSelected
         ? activeColor
         : (isDarkMode
@@ -805,7 +784,7 @@ class _SidebarState extends State<Sidebar> {
     final hasChildren = children.isNotEmpty;
     final expanded = _expandedTagPaths.contains(path);
     final isSelected = selectedTagPath == path;
-    final activeColor = _tagActiveColor(isDarkMode);
+    final activeColor = _selectedForeground(isDarkMode);
     final textColor = isSelected
         ? activeColor
         : (isDarkMode
@@ -821,7 +800,7 @@ class _SidebarState extends State<Sidebar> {
         padding: const EdgeInsets.only(left: 4, right: 8),
         decoration: BoxDecoration(
           color:
-              isSelected ? _tagSelectedBgColor(isDarkMode) : Colors.transparent,
+              isSelected ? _selectedRowColor(isDarkMode) : Colors.transparent,
           borderRadius: BorderRadius.circular(7),
         ),
         child: Row(
@@ -992,11 +971,11 @@ class _SidebarState extends State<Sidebar> {
     bool compact = false,
   }) {
     final bgColor = isSelected
-        ? _tagActiveColor(isDarkMode)
+        ? _selectedForeground(isDarkMode)
             .withValues(alpha: isDarkMode ? 0.24 : 0.12)
         : (isDarkMode ? const Color(0xFF242936) : const Color(0xFFEEF1F5));
     final textColor = isSelected
-        ? _tagActiveColor(isDarkMode)
+        ? _selectedForeground(isDarkMode)
         : (isDarkMode ? Colors.grey[400]! : const Color(0xFF7A818C));
 
     return Container(
@@ -1299,13 +1278,11 @@ class _SidebarState extends State<Sidebar> {
     return 0;
   }
 
-  Color _tagActiveColor(bool isDarkMode) =>
-      isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+  Color _selectedForeground(bool isDarkMode) =>
+      isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryDarkColor;
 
-  /// 标签树子行（不是「全部标签」这一行）的选中底色。
-  /// 「全部标签」那一行和其它菜单项一样走 [_selectedRowDecoration]。
-  Color _tagSelectedBgColor(bool isDarkMode) =>
-      isDarkMode ? const Color(0xFF17352E) : const Color(0xFFE9F6F1);
+  Color _selectedRowColor(bool isDarkMode) =>
+      isDarkMode ? const Color(0xFF17352E) : const Color(0xFFE5F4EC);
 
   String _localizedText(
     BuildContext context, {
@@ -1548,7 +1525,7 @@ class _SidebarState extends State<Sidebar> {
     bool isDarkMode,
   ) {
     final isSelected = _selectedTagPathFromRoute(context) == path;
-    final activeColor = _tagActiveColor(isDarkMode);
+    final activeColor = _selectedForeground(isDarkMode);
     final textColor = isSelected
         ? activeColor
         : (isDarkMode
@@ -1562,8 +1539,7 @@ class _SidebarState extends State<Sidebar> {
       margin: const EdgeInsets.only(bottom: 1),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color:
-            isSelected ? _tagSelectedBgColor(isDarkMode) : Colors.transparent,
+        color: isSelected ? _selectedRowColor(isDarkMode) : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
       ),
       child: Row(

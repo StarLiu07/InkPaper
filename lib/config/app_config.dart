@@ -371,6 +371,9 @@ class AppConfig {
   /// 帮助文档地址
   static const String helpDocUrl = '$officialWebsite/help';
 
+  /// 更新弹窗默认打开的网盘分享页。
+  static const String quarkUpdateShare = 'https://pan.quark.cn/s/b6295fc61570';
+
   /// GitHub仓库地址
   static const String githubRepo = 'https://github.com/liudengxing/InkPaper';
 

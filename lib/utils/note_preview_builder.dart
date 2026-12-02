@@ -40,7 +40,7 @@ class PreviewCheckbox {
 /// 预览文本里的一处链接，半开区间 [start, end)。
 ///
 /// [href] 可能是外部 URL，也可能是站内引用的 `ref:<encodedId>`
-/// （预处理阶段已把 `[[id]]` 转成 markdown 链接，见 [_prepare]）。
+/// （`[[id]]` 由 [_NoteReferenceSyntax] 转成链接）。
 class PreviewLink {
   const PreviewLink(this.start, this.end, this.href);
 
@@ -92,18 +92,24 @@ const int defaultPreviewParseLimit = 2400;
 
 // 正则与 InlineSyntax 都是「编译一次、反复使用」的东西，放在函数里等于每次
 // 缓存未命中都重新编译一遍模式。
-final RegExp _todoPattern = RegExp(
-  r'^([ \t]*[-*+][ \t]+)\[([ xX])\][ \t]?',
-  multiLine: true,
-);
-final RegExp _imagePattern = RegExp(r'!\[[^\]]*\]\([^)]*\)');
-final RegExp _fencePattern = RegExp(r'^[ \t]*```[^\n]*$', multiLine: true);
-final RegExp _referencePattern = RegExp(r'\[\[([^\]]+)\]\]');
 final RegExp _referenceTextPattern = RegExp(r'\?text=([^&]*)');
 final RegExp _markdownEscapePattern = RegExp(r'[*_\[\]]');
 final RegExp _leadingSpacePattern = RegExp(r'^[ \t]+');
-final RegExp _whitespaceRunPattern = RegExp(r'\s+');
 final md.InlineSyntax _underlineSyntax = _UnderlineSyntax();
+final md.InlineSyntax _noteReferenceSyntax = _NoteReferenceSyntax();
+final md.InlineSyntax _strongPunctuationSyntax = _PunctuationMarkSyntax(
+  md.EmphasisSyntax.asterisk(),
+  marker: r'\*\*',
+  codeUnit: 0x2a,
+);
+final md.InlineSyntax _strikePunctuationSyntax = _PunctuationMarkSyntax(
+  md.StrikethroughSyntax(),
+  marker: '~~',
+  codeUnit: 0x7e,
+);
+final RegExp _looseInlineMarks = RegExp(
+  r'(?<![\\*~])(\*\*|~~)(?![*~])([ \t]*)([^*~\r\n]*?[^*~\s])([ \t]*)\1(?![*~])',
+);
 
 /// 把一条笔记的原始 Markdown 降维成 [NotePreview]。
 ///
@@ -122,12 +128,7 @@ NotePreview buildNotePreview(
     _safePrefix(content, parseLimit),
   );
 
-  final nodes = md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
-    blockSyntaxes: [_SourceOrderedListSyntax()],
-    inlineSyntaxes: <md.InlineSyntax>[_underlineSyntax],
-    encodeHtml: false,
-  ).parse(_prepare(source));
+  final nodes = _NotePreviewDocument().parse(source);
 
   final walker = _PreviewWalker()..walkBlocks(nodes);
   return NotePreview(
@@ -206,6 +207,83 @@ class _UnderlineSyntax extends md.InlineSyntax {
   }
 }
 
+class _NotePreviewDocument extends md.Document {
+  _NotePreviewDocument()
+      : super(
+          extensionSet: md.ExtensionSet.gitHubFlavored,
+          blockSyntaxes: [_SourceOrderedListSyntax()],
+          inlineSyntaxes: [
+            _underlineSyntax,
+            _noteReferenceSyntax,
+            _strongPunctuationSyntax,
+            _strikePunctuationSyntax,
+          ],
+          encodeHtml: false,
+        );
+
+  // Fenced code is already parsed as literal text before this inline pass.
+  @override
+  List<md.Node> parseInline(String text) {
+    if (text.contains('`')) {
+      return super.parseInline(text);
+    }
+    return super.parseInline(
+      text.replaceAllMapped(_looseInlineMarks, (match) {
+        final marker = match[1]!;
+        return '${match[2]}$marker${match[3]}$marker${match[4]}';
+      }),
+    );
+  }
+}
+
+/// 句末标点之后的双标记可以紧接正文，沿用 Markdown 的配对和嵌套规则。
+class _PunctuationMarkSyntax extends md.DelimiterSyntax {
+  _PunctuationMarkSyntax(
+    md.DelimiterSyntax mark, {
+    required String marker,
+    required int codeUnit,
+  }) : super(
+          '(?<=${_punctuation.pattern})$marker(?=${_followingText.pattern})',
+          startCharacter: codeUnit,
+          tags: mark.tags,
+          allowIntraWord: true,
+        );
+
+  static final _punctuation = md.DelimiterRun.unicodePunctuationPattern;
+  static final _followingText = RegExp(r'[A-Za-z0-9\u3400-\u9fff]');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final node = md.Text(match[0]!);
+    parser.pushDelimiter(_PunctuationCloser(node, this));
+    parser.addNode(node);
+    return true;
+  }
+}
+
+class _PunctuationCloser implements md.DelimiterRun {
+  _PunctuationCloser(this.node, this.syntax);
+
+  @override
+  md.Text node;
+  @override
+  final md.DelimiterSyntax syntax;
+  @override
+  bool isActive = true;
+  @override
+  int get length => node.text.length;
+  @override
+  int get char => node.text.codeUnitAt(0);
+  @override
+  bool get canOpen => true;
+  @override
+  bool get canClose => true;
+  @override
+  bool get allowIntraWord => true;
+  @override
+  List<md.DelimiterTag> get tags => syntax.tags!;
+}
+
 /// 按 UTF-16 长度截断，但不切断代理对（emoji 等）。
 String _safePrefix(String value, int limit) =>
     value.substring(0, _safePrefixLength(value, limit));
@@ -223,58 +301,29 @@ int _safePrefixLength(String value, int limit) {
   return end;
 }
 
-/// 解析前的字符级预处理：抽掉图片、把待办标记换成勾选字符。
-///
-/// 图片由卡片单独用网格渲染，正文里再留一份 `![]()` 只会变成噪声；
-/// 待办用字符而非 `WidgetSpan`，避免打断文本布局。
-String _prepare(String source) {
-  var text = source;
+/// 站内引用只在普通 Markdown 中转换，代码里的示例保持原样。
+class _NoteReferenceSyntax extends md.InlineSyntax {
+  _NoteReferenceSyntax() : super(r'\[\[([^\]]+)\]\]', startCharacter: 0x5b);
 
-  // 待办列表标记 -> 勾选字符
-  text = text.replaceAllMapped(
-    _todoPattern,
-    (match) =>
-        '${match.group(1)}${match.group(2)!.toLowerCase() == 'x' ? '☑' : '☐'} ',
-  );
-
-  // 图片整段移除（卡片会用独立网格展示）
-  text = text.replaceAll(_imagePattern, '');
-
-  // 围栏标记行去掉，保留内部文本
-  text = text.replaceAll(_fencePattern, '');
-
-  // 站内引用 [[id]] / [[id?text=xxx]]：预览不查标题表（那是 O(n) 查找，
-  // 详情页仍会解析成真实标题），只保留自定义文字或一个可读占位。
-  // 转成 `ref:` 协议的 markdown 链接，与详情页 SimpleMemoContent 同一约定，
-  // 解析后进 walker 的链接区间，渲染侧才知道哪里可以点。
-  text = text.replaceAllMapped(_referencePattern, (match) {
-    final raw = match.group(1)!;
-    final custom = _referenceTextPattern.firstMatch(raw);
-    if (custom != null) {
-      var decoded = custom.group(1)!;
-      if (decoded.contains('%')) {
-        try {
-          decoded = Uri.decodeComponent(decoded);
-        } on Object {
-          // 非法百分号编码，按原文展示
-        }
-      }
-      final cleaned = decoded.replaceAll(_markdownEscapePattern, '').trim();
-      if (cleaned.isNotEmpty) {
-        return _referenceMarkdownLink(raw, cleaned);
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final raw = match[1]!;
+    var label = _referenceTextPattern.firstMatch(raw)?[1] ?? '';
+    if (label.contains('%')) {
+      try {
+        label = Uri.decodeComponent(label);
+      } on Object {
+        // 非法百分号编码，按原文展示。
       }
     }
-    return _referenceMarkdownLink(raw, '↗ 引用笔记');
-  });
-
-  return text;
-}
-
-/// 把一条站内引用转成 `ref:` 协议的 markdown 链接。
-String _referenceMarkdownLink(String rawReference, String label) {
-  final id = rawReference.split('?').first.trim();
-  final encodedId = Uri.encodeComponent(id);
-  return '[$label](ref:$encodedId "note")';
+    label = label.replaceAll(_markdownEscapePattern, '').trim();
+    final id = Uri.encodeComponent(raw.split('?').first.trim());
+    parser.addNode(
+      md.Element.text('a', label.isEmpty ? '↗ 引用笔记' : label)
+        ..attributes['href'] = 'ref:$id',
+    );
+    return true;
+  }
 }
 
 class _PreviewWalker {
@@ -365,6 +414,18 @@ class _PreviewWalker {
       case 'code':
         // 行内代码：等宽 + 主色文字，不加底色盒子（底色会盖住行距）。
         _walkChildren(children, _plus(styles, PreviewInlineStyle.code));
+      case 'input':
+        if (node.attributes['type'] == 'checkbox') {
+          final checked = node.attributes.containsKey('checked');
+          _append(checked ? '☑ ' : '☐ ', styles);
+          _checkboxes.add(
+            PreviewCheckbox(
+              index: _checkboxIndex++,
+              offset: _length - 2,
+              checked: checked,
+            ),
+          );
+        }
       case 'pre':
         _gap();
         _walkCodeBlock(node, styles);
@@ -383,7 +444,7 @@ class _PreviewWalker {
         _append('—', styles);
         _gap();
       case 'img':
-        // 已在预处理阶段移除，兜底跳过。
+        // 图片由卡片单独渲染，不占正文行数。
         break;
       case 'table':
         _gap();
@@ -413,35 +474,33 @@ class _PreviewWalker {
   }
 
   void _walkCodeBlock(md.Element node, Set<PreviewInlineStyle> styles) {
-    final raw = node.textContent.replaceAll(_whitespaceRunPattern, ' ').trim();
+    final text = node.textContent;
+    final raw = text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
     if (raw.isEmpty) {
       return;
     }
-    final snippet = raw.length > 90 ? '${_safePrefix(raw, 90)}…' : raw;
-    _append(snippet, _plus(styles, PreviewInlineStyle.code));
+    _flushPendingBreak();
+    _writeRaw(raw, _plus(styles, PreviewInlineStyle.code));
   }
 
   void _walkTable(md.Element node, Set<PreviewInlineStyle> styles) {
     final rows = <String>[];
-    for (final row in node.children ?? const <md.Node>[]) {
-      if (row is! md.Element) {
+    for (final section in node.children ?? const <md.Node>[]) {
+      if (section is! md.Element) {
         continue;
       }
-      final cells = <String>[];
-      for (final cell in row.children ?? const <md.Node>[]) {
-        final value = cell is md.Element ? cell.textContent.trim() : '';
-        if (value.isNotEmpty) {
-          cells.add(value);
+      for (final row in section.children?.whereType<md.Element>() ??
+          const <md.Element>[]) {
+        final cells = row.children?.map((cell) => cell.textContent.trim());
+        if (cells != null) {
+          rows.add(cells.join(' | '));
         }
-      }
-      if (cells.isNotEmpty) {
-        rows.add(cells.join(' | '));
       }
     }
     if (rows.isEmpty) {
       return;
     }
-    _append(rows.take(2).join('  '), styles);
+    _append(rows.join('\n'), styles);
   }
 
   /// 展开一层列表。`depth` 只影响行首缩进，嵌套列表靠它对齐编辑页的原文。
@@ -461,7 +520,8 @@ class _PreviewWalker {
       }
       _break();
       // 待办项本身就有勾选框，再补一个 `-` 会变成「- ☐ 任务」
-      final isTodo = child.textContent.trimLeft().startsWith('☐') ||
+      final isTodo = child.attributes['class'] == 'task-list-item' ||
+          child.textContent.trimLeft().startsWith('☐') ||
           child.textContent.trimLeft().startsWith('☑');
       final marker = ordered
           ? '${child.attributes[_sourceListMarker] ?? '$index.'} '
@@ -598,21 +658,6 @@ class _PreviewWalker {
 
     if (styles.isNotEmpty) {
       _ranges.add(PreviewRange(start, _length, styles));
-    }
-
-    // 勾选字符：记录真实偏移与出现顺序，供点击回写
-    for (var i = 0; i < content.length; i++) {
-      final char = content[i];
-      if (char != '☑' && char != '☐') {
-        continue;
-      }
-      _checkboxes.add(
-        PreviewCheckbox(
-          index: _checkboxIndex++,
-          offset: start + i,
-          checked: char == '☑',
-        ),
-      );
     }
   }
 

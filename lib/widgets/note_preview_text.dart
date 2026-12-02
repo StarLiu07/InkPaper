@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/utils/note_preview_builder.dart';
 import 'package:inkpaper/utils/tag_utils.dart';
+import 'package:inkpaper/utils/text_style_helper.dart';
 
 /// 列表卡片用的轻量 Markdown 预览。
 ///
@@ -26,6 +27,7 @@ class NotePreviewText extends StatefulWidget {
     this.accentColor,
     this.selectable = false,
     this.compactBlankLines = true,
+    this.trimTrailingWhitespace = false,
     this.parseLimit = defaultPreviewParseLimit,
     super.key,
   });
@@ -64,6 +66,9 @@ class NotePreviewText extends StatefulWidget {
   /// 排版了一次。
   final bool compactBlankLines;
 
+  /// 媒体移到正文下方单独显示时，去掉图片标记遗留在文本末尾的换行。
+  final bool trimTrailingWhitespace;
+
   /// 解析前的字符上限。
   ///
   /// 默认只按卡片预览的长度解析；详情页要显示全文，必须传
@@ -91,6 +96,7 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     Brightness brightness,
     String query,
     bool compactBlankLines,
+    bool trimTrailingWhitespace,
     bool hasCheckboxTap,
     bool hasTagTap,
     bool hasLinkTap,
@@ -153,6 +159,7 @@ class _NotePreviewTextState extends State<NotePreviewText> {
 
   @override
   Widget build(BuildContext context) {
+    final style = AppTextStyles.withNoteBodyFont(context, widget.style);
     _ensurePreview();
     if (_pendingPreview case final pending?) {
       return FutureBuilder<NotePreview>(
@@ -166,16 +173,20 @@ class _NotePreviewTextState extends State<NotePreviewText> {
             );
           }
           if (snapshot.hasError) {
-            return Text(widget.content, style: widget.style);
+            return Text(widget.content, style: style);
           }
-          return _renderPreview(context, snapshot.requireData);
+          return _renderPreview(context, snapshot.requireData, style);
         },
       );
     }
-    return _renderPreview(context, _preview);
+    return _renderPreview(context, _preview, style);
   }
 
-  Widget _renderPreview(BuildContext context, NotePreview preview) {
+  Widget _renderPreview(
+    BuildContext context,
+    NotePreview preview,
+    TextStyle style,
+  ) {
     if (preview.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -188,7 +199,7 @@ class _NotePreviewTextState extends State<NotePreviewText> {
       return SelectableText.rich(
         span,
         maxLines: widget.maxLines,
-        style: widget.style,
+        style: style,
       );
     }
 
@@ -198,26 +209,27 @@ class _NotePreviewTextState extends State<NotePreviewText> {
       return LayoutBuilder(
         builder: (context, constraints) {
           if (!constraints.hasBoundedWidth || constraints.maxWidth == 0) {
-            return _richText(span);
+            return _richText(span, style);
           }
           final paragraphs = _splitAtWrappedLines(
             spans.cast<TextSpan>(),
             context,
             constraints.maxWidth,
+            style,
           );
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final paragraph in paragraphs)
-                _richText(TextSpan(children: paragraph)),
+                _richText(TextSpan(children: paragraph), style),
             ],
           );
         },
       );
     }
 
-    return _richText(span);
+    return _richText(span, style);
   }
 
   TextSpan _resolveSpan(BuildContext context, NotePreview preview) {
@@ -228,6 +240,7 @@ class _NotePreviewTextState extends State<NotePreviewText> {
       brightness: theme.brightness,
       query: widget.highlightQuery?.trim() ?? '',
       compactBlankLines: widget.compactBlankLines,
+      trimTrailingWhitespace: widget.trimTrailingWhitespace,
       hasCheckboxTap: widget.onCheckboxTap != null,
       hasTagTap: widget.onTagTap != null,
       hasLinkTap: widget.onLinkTap != null,
@@ -248,13 +261,13 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     return span;
   }
 
-  Widget _richText(TextSpan span) => Text.rich(
+  Widget _richText(TextSpan span, TextStyle style) => Text.rich(
         span,
         maxLines: widget.maxLines,
         overflow:
             widget.maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
         softWrap: true,
-        style: widget.style,
+        style: style,
       );
 
   // 控制单个 Flutter 文本段落的样式片段数。在实际换行位置切分，
@@ -263,9 +276,10 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     List<TextSpan> spans,
     BuildContext context,
     double width,
+    TextStyle bodyStyle,
   ) {
     final defaults = DefaultTextStyle.of(context);
-    var style = defaults.style.merge(widget.style);
+    var style = defaults.style.merge(bodyStyle);
     if (MediaQuery.boldTextOf(context)) {
       style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
@@ -336,7 +350,8 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     Brightness brightness,
     String query,
   ) {
-    final text = preview.text;
+    final text =
+        widget.trimTrailingWhitespace ? preview.text.trimRight() : preview.text;
     final highlights = _findHighlightRanges(text, query);
     final tags = _findTagRanges(text);
     final links = preview.links;

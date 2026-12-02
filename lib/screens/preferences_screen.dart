@@ -1,2316 +1,525 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/app_config_model.dart';
+import 'package:inkpaper/models/imported_interface_font.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/sidebar_customization_screen.dart';
+import 'package:inkpaper/services/interface_font_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:provider/provider.dart';
 
-class PreferencesScreen extends StatefulWidget {
+class PreferencesScreen extends StatelessWidget {
   const PreferencesScreen({super.key});
 
   @override
-  State<PreferencesScreen> createState() => _PreferencesScreenState();
-}
-
-class _PreferencesScreenState extends State<PreferencesScreen> {
-  @override
   Widget build(BuildContext context) {
-    final appProvider = Provider.of<AppProvider>(context);
-    final appConfig = appProvider.appConfig;
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkSurfaceColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final provider = context.watch<AppProvider>();
+    final config = provider.appConfig;
     final l10n = AppLocalizationsSimple.of(context);
-    final isDesktop = ResponsiveUtils.isDesktop(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hiddenCount = provider.hiddenHomeTags.length;
+    final isEnglish = l10n?.locale.languageCode == 'en';
+
+    final themes = {
+      AppConfig.THEME_SYSTEM: l10n?.themeSystem ?? '跟随系统',
+      AppConfig.THEME_LIGHT: l10n?.themeLight ?? '纸白',
+      AppConfig.THEME_DARK: l10n?.themeDark ?? '幽谷',
+    };
+    final sizes = {
+      AppConfig.FONT_SCALE_MINI: l10n?.fontSizeMini ?? '极小',
+      AppConfig.FONT_SCALE_SMALL: l10n?.fontSizeSmall ?? '小',
+      AppConfig.FONT_SCALE_NORMAL: l10n?.fontSizeNormal ?? '标准',
+      AppConfig.FONT_SCALE_LARGE: l10n?.fontSizeLarge ?? '大',
+      AppConfig.FONT_SCALE_XLARGE: l10n?.fontSizeXLarge ?? '特大',
+    };
+    final bodyFonts = {
+      NoteBodyFont.followInterface: l10n?.noteBodyFontFollowInterface ?? '跟随界面',
+      NoteBodyFont.sourceHanSerif: l10n?.noteBodyFontSerif ?? '思源宋体 · 书页',
+      NoteBodyFont.sourceHanSans: l10n?.noteBodyFontSans ?? '思源黑体',
+      NoteBodyFont.lxgwWenKai: l10n?.noteBodyFontWenKai ?? '霞鹜文楷（轻便版）',
+    };
+    final systemFontLabel = l10n?.fontFamilyDefault ?? '系统默认';
+    final isApple = theme.platform == TargetPlatform.iOS ||
+        theme.platform == TargetPlatform.macOS;
+    final interfaceFonts = {
+      AppConfig.FONT_FAMILY_DEFAULT:
+          isApple ? '$systemFontLabel · SF Pro' : systemFontLabel,
+      AppConfig.FONT_FAMILY_NOTO_SANS: l10n?.fontFamilyNotoSans ?? '系统黑体',
+      AppConfig.FONT_FAMILY_NOTO_SERIF: l10n?.fontFamilyNotoSerif ?? '系统宋体',
+      for (final entry in bodyFonts.entries)
+        if (entry.key.family case final family?) family: entry.value,
+    };
+    final languages = {
+      for (final locale in [
+        AppConfig.LOCALE_SYSTEM,
+        AppConfig.LOCALE_ZH_CN,
+        AppConfig.LOCALE_EN_US,
+      ])
+        locale: _getLanguageName(locale, l10n),
+    };
+
+    String refreshLabel(int minutes) {
+      if (minutes < 60) {
+        return isEnglish ? '$minutes min' : '$minutes 分钟';
+      }
+      final hours = minutes ~/ 60;
+      return isEnglish ? '$hours hr' : '$hours 小时';
+    }
+
+    final ranges = {
+      30: isEnglish ? 'Past 30 days' : '近 30 天',
+      90: isEnglish ? 'Past 90 days' : '近 90 天',
+      180: isEnglish ? 'Past 6 months' : '近半年',
+      365: isEnglish ? 'Past year' : '近一年',
+      0: isEnglish ? 'All notes' : '全部',
+    };
 
     return Scaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor: colors.surface,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: isDesktop
+        leading: ResponsiveUtils.isDesktop(context)
             ? null
             : IconButton(
                 icon: const Icon(Icons.arrow_back),
                 onPressed: () => context.pop(),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
               ),
-        title: Text(
-          l10n?.preferences ?? '偏好设置',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w500,
-            color: textColor,
-          ),
-        ),
+        title: Text(l10n?.preferences ?? '偏好设置'),
         centerTitle: true,
-        elevation: 0,
-        backgroundColor: backgroundColor,
+        scrolledUnderElevation: 0,
+        backgroundColor: colors.surface,
       ),
-      body: ListView(
-        children: [
-          // 外观设置
-          _buildSectionHeader(context, l10n?.appearance ?? '外观'),
-
-          // 主题选择
-          _buildThemeSelector(context, appProvider, appConfig),
-
-          SizedBox(height: ResponsiveUtils.fontScaledSpacing(context, 4)),
-
-          // 字体大小选择
-          _buildFontSizeSelector(context, appProvider, appConfig),
-
-          SizedBox(height: ResponsiveUtils.fontScaledSpacing(context, 4)),
-
-          // 字体家族选择
-          _buildFontFamilySelector(context, appProvider, appConfig),
-
-          SizedBox(height: ResponsiveUtils.fontScaledSpacing(context, 4)),
-
-          // 语言选择
-          _buildLanguageSelector(context, appProvider, appConfig),
-
-          SizedBox(height: ResponsiveUtils.fontScaledSpacing(context, 4)),
-
-          // 侧边栏自定义
-          _buildSidebarCustomizationSelector(context),
-
-          const Divider(),
-
-          // 首页信息流
-          _buildSectionHeader(context, '首页'),
-
-          // 主页标签屏蔽
-          _buildHomeTagFilterSelector(context),
-
-          const Divider(),
-
-          _buildSectionHeader(context, '桌面小组件'),
-
-          _buildWidgetReviewRefreshSetting(context, appProvider, appConfig),
-
-          SizedBox(height: ResponsiveUtils.fontScaledSpacing(context, 4)),
-
-          _buildWidgetReviewRangeSetting(context, appProvider, appConfig),
-
-          const Divider(),
-
-          // 其他设置
-          _buildSectionHeader(context, l10n?.other ?? '其他'),
-
-          // 启动自动弹出编辑框设置
-          _buildSwitchItem(
-            context,
-            icon: Icons.edit_note_rounded,
-            title: l10n?.autoShowEditor ?? '启动自动弹出编辑框',
-            subtitle: l10n?.autoShowEditorDesc ?? '打开应用时自动弹出笔记编辑框，快速记录灵感',
-            value: appConfig.autoShowEditorOnLaunch,
-            onChanged: (value) => _updateAutoShowEditor(appProvider, value),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWidgetReviewRefreshSetting(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final options = <int>[15, 30, 60, 180, 360, 720];
-    return _buildChoiceSetting(
-      context,
-      icon: Icons.schedule_rounded,
-      title: AppLocalizationsSimple.of(context)?.reviewWidgetRefreshTitle ??
-          '随机回顾刷新',
-      subtitle:
-          AppLocalizationsSimple.of(context)?.reviewWidgetRefreshSubtitle ??
-              '控制随机回顾小组件多久换一条内容',
-      options: options,
-      selectedValue: appConfig.widgetReviewRefreshIntervalMinutes,
-      labelBuilder: (value) => value < 60 ? '$value分钟' : '${value ~/ 60}小时',
-      onSelected: (value) => _updateWidgetReviewSettings(
-        appProvider,
-        refreshIntervalMinutes: value,
-      ),
-    );
-  }
-
-  Widget _buildWidgetReviewRangeSetting(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final options = <int>[30, 90, 180, 365, 0];
-    return _buildChoiceSetting(
-      context,
-      icon: Icons.history_rounded,
-      title: AppLocalizationsSimple.of(context)?.reviewWidgetRangeTitle ??
-          '随机回顾范围',
-      subtitle: AppLocalizationsSimple.of(context)?.reviewWidgetRangeSubtitle ??
-          '控制小组件优先从多久以前的笔记里抽取',
-      options: options,
-      selectedValue: appConfig.widgetReviewRangeDays,
-      labelBuilder: (value) => switch (value) {
-        0 => '全部',
-        30 => '近30天',
-        90 => '近90天',
-        180 => '近半年',
-        365 => '近一年',
-        _ => '$value天',
-      },
-      onSelected: (value) => _updateWidgetReviewSettings(
-        appProvider,
-        rangeDays: value,
-      ),
-    );
-  }
-
-  Widget _buildChoiceSetting(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required List<int> options,
-    required int selectedValue,
-    required String Function(int value) labelBuilder,
-    required ValueChanged<int> onSelected,
-  }) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Container(
-        padding: EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: primaryColor.withValues(alpha: isDarkMode ? 0.2 : 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: primaryColor, size: 20),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                MenuSection(
+                  title: l10n?.appearance ?? '外观',
+                  children: [
+                    _choice(
+                      context,
+                      icon: Icons.palette_outlined,
+                      title: l10n?.themeSelection ?? '主题选择',
+                      options: themes,
+                      selected: config.themeSelection,
+                      currentLabel: themes[config.themeSelection] ??
+                          themes[AppConfig.THEME_SYSTEM],
+                      onSelected: provider.setThemeSelection,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: TextStyle(fontSize: 14, color: subTextColor),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: options.map((value) {
-                      final selected = value == selectedValue;
-                      return ChoiceChip(
-                        label: Text(labelBuilder(value)),
-                        selected: selected,
-                        selectedColor: primaryColor.withValues(alpha: 0.18),
-                        labelStyle: TextStyle(
-                          color: selected
-                              ? primaryColor
-                              : (isDarkMode
-                                  ? Colors.grey[300]
-                                  : Colors.black87),
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w400,
+                    _choice(
+                      context,
+                      icon: Icons.format_size_rounded,
+                      title: l10n?.fontSize ?? '字体大小',
+                      options: sizes,
+                      selected: config.fontScale,
+                      currentLabel: sizes[config.fontScale] ??
+                          sizes[AppConfig.FONT_SCALE_NORMAL],
+                      preview: (scale) => Text(
+                        l10n?.noteBodyFontSample.trim() ?? '把今天的想法写下来。',
+                        style: TextStyle(fontSize: 16 * scale),
+                      ),
+                      onSelected: (scale) => provider.updateConfig(
+                        provider.appConfig.copyWith(fontScale: scale),
+                      ),
+                    ),
+                    _choice(
+                      context,
+                      icon: Icons.font_download_outlined,
+                      title: l10n?.fontFamily ?? '界面字体',
+                      options: interfaceFonts,
+                      selected: config.fontFamily,
+                      currentLabel: interfaceFonts[config.fontFamily] ??
+                          ImportedInterfaceFont.parse(config.fontFamily)
+                              ?.name ??
+                          interfaceFonts[AppConfig.FONT_FAMILY_DEFAULT],
+                      preview: (font) => _fontPreview(
+                        context,
+                        l10n,
+                        AppTheme.getFontStyle(font)?.fontFamily,
+                        system: font == AppConfig.FONT_FAMILY_DEFAULT,
+                      ),
+                      loadOptions: () async => {
+                        for (final font
+                            in await InterfaceFontService.instance.list())
+                          font.id: font.name,
+                      },
+                      importOption: _pickInterfaceFont,
+                      prepare: InterfaceFontService.instance.prepare,
+                      onSelected: (font) => provider.updateConfig(
+                        provider.appConfig.copyWith(fontFamily: font),
+                      ),
+                    ),
+                    _choice(
+                      context,
+                      icon: Icons.notes_outlined,
+                      title: l10n?.noteBodyFont ?? '笔记正文字体',
+                      options: bodyFonts,
+                      selected: config.noteBodyFont,
+                      preview: (font) =>
+                          _fontPreview(context, l10n, font.family),
+                      onSelected: (font) => provider.updateConfig(
+                        provider.appConfig.copyWith(noteBodyFont: font),
+                      ),
+                    ),
+                    _choice(
+                      context,
+                      icon: Icons.language_outlined,
+                      title: l10n?.language ?? '语言选择',
+                      options: languages,
+                      selected: config.locale,
+                      currentLabel: _getLanguageName(config.locale, l10n),
+                      onSelected: provider.setLocale,
+                    ),
+                    MenuRow(
+                      icon: Icons.view_sidebar_outlined,
+                      title: l10n?.sidebarCustomization ?? '侧边栏',
+                      subtitle: l10n?.adjustMenuDisplay ?? '调整菜单显示与排序',
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SidebarCustomizationScreen(),
                         ),
-                        onSelected: (isSelected) {
-                          if (isSelected) {
-                            onSelected(value);
-                          }
-                        },
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
+                      ),
+                    ),
+                  ],
+                ),
+                MenuSection(
+                  title: l10n?.home ?? '首页',
+                  children: [
+                    MenuRow(
+                      icon: Icons.filter_alt_outlined,
+                      title: isEnglish ? 'Hidden tags' : '首页标签屏蔽',
+                      subtitle: isEnglish
+                          ? 'Hide notes with these tags from Home'
+                          : '带这些标签的笔记不在首页显示',
+                      value: isEnglish
+                          ? (hiddenCount == 0 ? 'None' : '$hiddenCount')
+                          : (hiddenCount == 0 ? '未设置' : '$hiddenCount 个'),
+                      onTap: () => context.push('/preferences/home-tag-filter'),
+                    ),
+                  ],
+                ),
+                MenuSection(
+                  title: isEnglish ? 'Home screen widget' : '桌面小组件',
+                  children: [
+                    _choice(
+                      context,
+                      icon: Icons.schedule_rounded,
+                      title: l10n?.reviewWidgetRefreshTitle ?? '随机回顾刷新',
+                      description: l10n?.reviewWidgetRefreshSubtitle ??
+                          '控制随机回顾小组件多久换一条内容',
+                      options: {
+                        for (final minutes in [15, 30, 60, 180, 360, 720])
+                          minutes: refreshLabel(minutes),
+                      },
+                      selected: config.widgetReviewRefreshIntervalMinutes,
+                      currentLabel: refreshLabel(
+                        config.widgetReviewRefreshIntervalMinutes,
+                      ),
+                      onSelected: (minutes) async {
+                        await provider.updateConfig(
+                          provider.appConfig.copyWith(
+                            widgetReviewRefreshIntervalMinutes: minutes,
+                          ),
+                        );
+                        provider.refreshWidgetSnapshotNow();
+                      },
+                    ),
+                    _choice(
+                      context,
+                      icon: Icons.history_rounded,
+                      title: l10n?.reviewWidgetRangeTitle ?? '随机回顾范围',
+                      description: l10n?.reviewWidgetRangeSubtitle ??
+                          '控制小组件优先从多久以前的笔记里抽取',
+                      options: ranges,
+                      selected: config.widgetReviewRangeDays,
+                      currentLabel: ranges[config.widgetReviewRangeDays] ??
+                          (isEnglish
+                              ? '${config.widgetReviewRangeDays} days'
+                              : '${config.widgetReviewRangeDays} 天'),
+                      onSelected: (days) async {
+                        await provider.updateConfig(
+                          provider.appConfig
+                              .copyWith(widgetReviewRangeDays: days),
+                        );
+                        provider.refreshWidgetSnapshotNow();
+                      },
+                    ),
+                  ],
+                ),
+                MenuSection(
+                  title: l10n?.other ?? '其他',
+                  children: [
+                    MenuSwitch(
+                      icon: Icons.edit_note_rounded,
+                      title: l10n?.autoShowEditor ?? '启动自动弹出编辑框',
+                      subtitle:
+                          l10n?.autoShowEditorDesc ?? '打开应用时自动弹出笔记编辑框，快速记录灵感',
+                      value: config.autoShowEditorOnLaunch,
+                      onChanged: (enabled) async {
+                        await provider.updateConfig(
+                          provider.appConfig
+                              .copyWith(autoShowEditorOnLaunch: enabled),
+                        );
+                        if (context.mounted) {
+                          SnackBarUtils.showSuccess(
+                            context,
+                            enabled
+                                ? l10n?.autoShowEditorEnabled ?? '已开启启动自动弹出编辑框'
+                                : l10n?.autoShowEditorDisabled ??
+                                    '已关闭启动自动弹出编辑框',
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _fontPreview(
+    BuildContext context,
+    AppLocalizationsSimple? l10n,
+    String? family, {
+    bool system = false,
+  }) =>
+      Text.rich(
+        TextSpan(
+          text: l10n?.noteBodyFontSample ?? '把今天的想法写下来。\n',
+          children: [
+            TextSpan(
+              text: l10n?.noteBodyFontSampleBold ?? '这是加粗后的文字。',
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  // 构建字体大小选择器
-  Widget _buildFontSizeSelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    // 获取当前字体大小名称
-    String getCurrentFontSizeName() {
-      if (appConfig.fontScale == AppConfig.FONT_SCALE_MINI) {
-        return l10n?.fontSizeMini ?? '极小';
-      } else if (appConfig.fontScale == AppConfig.FONT_SCALE_SMALL) {
-        return l10n?.fontSizeSmall ?? '小';
-      } else if (appConfig.fontScale == AppConfig.FONT_SCALE_LARGE) {
-        return l10n?.fontSizeLarge ?? '大';
-      } else if (appConfig.fontScale == AppConfig.FONT_SCALE_XLARGE) {
-        return l10n?.fontSizeXLarge ?? '特大';
-      } else {
-        return l10n?.fontSizeNormal ?? '标准';
-      }
-    }
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showFontSizeSelector(context, appProvider, appConfig),
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          child: Container(
-            padding:
-                EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                // 图标容器
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                        : primaryColorWithOpacity,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.text_fields,
-                    color: iconColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                // 标题和当前值
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n?.fontSize ?? '字体大小',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        getCurrentFontSizeName(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: subTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 右侧箭头
-                Icon(
-                  Icons.chevron_right,
-                  color: subTextColor,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 构建主题选择器
-  Widget _buildThemeSelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    // 获取当前主题名称
-    String getCurrentThemeName() {
-      switch (appConfig.themeSelection) {
-        case AppConfig.THEME_SYSTEM:
-          return l10n?.themeSystem ?? '跟随系统';
-        case AppConfig.THEME_LIGHT:
-          return l10n?.themeLight ?? '纸白';
-        case AppConfig.THEME_DARK:
-          return l10n?.themeDark ?? '幽谷';
-        default:
-          return l10n?.unknown ?? '未知';
-      }
-    }
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showThemeSelector(context, appProvider, appConfig),
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          child: Container(
-            padding:
-                EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(
-                ResponsiveUtils.fontScaledBorderRadius(context, 12),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                // 图标容器
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                        : primaryColorWithOpacity,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.palette_outlined,
-                    color: iconColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                // 标题和当前值
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n?.themeSelection ?? '主题选择',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        getCurrentThemeName(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: subTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 右侧箭头
-                Icon(
-                  Icons.chevron_right,
-                  color: subTextColor,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 构建分区标题
-  Widget _buildSectionHeader(BuildContext context, String title) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Text(
-        title,
         style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: textColor,
+          inherit: !system,
+          fontFamily: family,
+          fontSize: 16,
+          height: 1.6,
+          color: Theme.of(context).colorScheme.onSurface,
         ),
-      ),
-    );
-  }
-
-  // 构建开关设置项
-  Widget _buildSwitchItem(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Container(
-        padding: EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: isDarkMode
-                    ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                    : primaryColorWithOpacity,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                icon,
-                color: iconColor,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: subTextColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Switch(
-              value: value,
-              onChanged: onChanged,
-              activeThumbColor: iconColor,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 更新主题选择
-  Future<void> _updateThemeSelection(
-    AppProvider appProvider,
-    String value,
-  ) async {
-    await appProvider.setThemeSelection(value);
-
-    if (mounted) {
-      String themeName;
-      final l10n = AppLocalizationsSimple.of(context);
-      switch (value) {
-        case AppConfig.THEME_SYSTEM:
-          themeName = l10n?.themeSystem ?? '跟随系统';
-          break;
-        case AppConfig.THEME_LIGHT:
-          themeName = l10n?.themeLight ?? '纸白';
-          break;
-        case AppConfig.THEME_DARK:
-          themeName = l10n?.themeDark ?? '幽谷';
-          break;
-        default:
-          themeName = l10n?.unknown ?? '未知';
-      }
-
-      SnackBarUtils.showSuccess(context, '主题已切换为$themeName');
-    }
-  }
-
-  // 更新启动自动弹出编辑框设置
-  Future<void> _updateAutoShowEditor(
-    AppProvider appProvider,
-    bool value,
-  ) async {
-    final newConfig = appProvider.appConfig.copyWith(
-      autoShowEditorOnLaunch: value,
-    );
-    await appProvider.updateConfig(newConfig);
-
-    // 显示提示信息
-    if (mounted) {
-      SnackBarUtils.showSuccess(
-        context,
-        value
-            ? (AppLocalizationsSimple.of(context)?.autoShowEditorEnabled ??
-                '已开启启动自动弹出编辑框')
-            : (AppLocalizationsSimple.of(context)?.autoShowEditorDisabled ??
-                '已关闭启动自动弹出编辑框'),
       );
+
+  Future<MapEntry<String, String>?> _pickInterfaceFont() async {
+    final result = await FilePicker.platform.pickFiles();
+    if (result == null) {
+      return null;
     }
-  }
-
-  Future<void> _updateWidgetReviewSettings(
-    AppProvider appProvider, {
-    int? refreshIntervalMinutes,
-    int? rangeDays,
-  }) async {
-    final newConfig = appProvider.appConfig.copyWith(
-      widgetReviewRefreshIntervalMinutes: refreshIntervalMinutes,
-      widgetReviewRangeDays: rangeDays,
+    final picked = result.files.single;
+    final path = picked.path;
+    if (path == null) {
+      throw const FileSystemException('Font path unavailable');
+    }
+    final font = await InterfaceFontService.instance.importFile(
+      File(path),
+      picked.name,
     );
-    await appProvider.updateConfig(newConfig);
-    appProvider.refreshWidgetSnapshotNow();
+    return MapEntry(font.id, font.name);
   }
 
-  // 显示iOS风格的主题选择器
-  void _showThemeSelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final primaryColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
-        behavior: HitTestBehavior.opaque,
-        child: GestureDetector(
-          onTap: () {},
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDarkMode ? 0.5 : 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 拖动指示器
-                  Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: secondaryColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-
-                  // 标题
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      l10n?.selectTheme ?? '选择主题',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
-                    ),
-                  ),
-
-                  // 选项列表
-                  _buildThemeOption(
-                    context,
-                    icon: Icons.brightness_auto,
-                    title: l10n?.themeSystem ?? '跟随系统',
-                    subtitle: l10n?.themeSystemDesc ?? '跟随系统设置',
-                    value: AppConfig.THEME_SYSTEM,
-                    currentValue: appConfig.themeSelection,
-                    primaryColor: primaryColor,
-                    textColor: textColor,
-                    secondaryColor: secondaryColor,
-                    onTap: () {
-                      _updateThemeSelection(
-                        appProvider,
-                        AppConfig.THEME_SYSTEM,
-                      );
-                      Navigator.pop(context);
-                    },
-                  ),
-
-                  Divider(
-                    height: 1,
-                    color: isDarkMode
-                        ? AppTheme.darkDividerColor
-                        : AppTheme.dividerColor,
-                  ),
-
-                  _buildThemeOption(
-                    context,
-                    icon: Icons.wb_sunny_outlined,
-                    title: l10n?.themeLight ?? '纸白',
-                    subtitle: l10n?.themeLightDesc ?? '浅色主题',
-                    value: AppConfig.THEME_LIGHT,
-                    currentValue: appConfig.themeSelection,
-                    primaryColor: primaryColor,
-                    textColor: textColor,
-                    secondaryColor: secondaryColor,
-                    onTap: () {
-                      _updateThemeSelection(appProvider, AppConfig.THEME_LIGHT);
-                      Navigator.pop(context);
-                    },
-                  ),
-
-                  Divider(
-                    height: 1,
-                    color: isDarkMode
-                        ? AppTheme.darkDividerColor
-                        : AppTheme.dividerColor,
-                  ),
-
-                  _buildThemeOption(
-                    context,
-                    icon: Icons.nightlight_round,
-                    title: l10n?.themeDark ?? '幽谷',
-                    subtitle: l10n?.themeDarkDesc ?? '深色主题',
-                    value: AppConfig.THEME_DARK,
-                    currentValue: appConfig.themeSelection,
-                    primaryColor: primaryColor,
-                    textColor: textColor,
-                    secondaryColor: secondaryColor,
-                    onTap: () {
-                      _updateThemeSelection(appProvider, AppConfig.THEME_DARK);
-                      Navigator.pop(context);
-                    },
-                  ),
-
-                  const SizedBox(height: 20),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 构建主题选项
-  Widget _buildThemeOption(
+  Widget _choice<T>(
     BuildContext context, {
     required IconData icon,
     required String title,
-    required String subtitle,
-    required String value,
-    required String currentValue,
-    required Color primaryColor,
-    required Color textColor,
-    required Color secondaryColor,
-    required VoidCallback onTap,
+    required Map<T, String> options,
+    required T selected,
+    required Future<void> Function(T) onSelected,
+    String? currentLabel,
+    String? description,
+    Widget Function(T)? preview,
+    Future<Map<T, String>> Function()? loadOptions,
+    Future<MapEntry<T, String>?> Function()? importOption,
+    Future<void> Function(T)? prepare,
   }) {
-    final isSelected = value == currentValue;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? primaryColor.withValues(alpha: 0.15)
-                      : primaryColor.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  icon,
-                  color: isSelected ? primaryColor : secondaryColor,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
-                        color: isSelected ? primaryColor : textColor,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: secondaryColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isSelected)
-                Icon(
-                  Icons.check_circle,
-                  color: primaryColor,
-                  size: 24,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 显示iOS风格的字体大小选择器
-  void _showFontSizeSelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final primaryColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
-        behavior: HitTestBehavior.opaque,
-        child: GestureDetector(
-          onTap: () {},
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDarkMode ? 0.5 : 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 拖动指示器
-                  Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: secondaryColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-
-                  // 标题
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      l10n?.selectFontSize ?? '选择字体大小',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
-                    ),
-                  ),
-
-                  // 选项列表（可滚动）
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildFontSizeOption(
-                            context,
-                            icon: Icons.text_fields,
-                            title: l10n?.fontSizeMini ?? '极小',
-                            subtitle: l10n?.fontSizeMiniDesc ?? '最小字体，节省空间',
-                            value: AppConfig.FONT_SCALE_MINI,
-                            currentValue: appConfig.fontScale,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontScale(
-                                appProvider,
-                                AppConfig.FONT_SCALE_MINI,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-                          _buildFontSizeOption(
-                            context,
-                            icon: Icons.text_fields,
-                            title: l10n?.fontSizeSmall ?? '小',
-                            subtitle: l10n?.fontSizeSmallDesc ?? '适合阅读大量文字',
-                            value: AppConfig.FONT_SCALE_SMALL,
-                            currentValue: appConfig.fontScale,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontScale(
-                                appProvider,
-                                AppConfig.FONT_SCALE_SMALL,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-                          _buildFontSizeOption(
-                            context,
-                            icon: Icons.text_fields,
-                            title: l10n?.fontSizeNormal ?? '标准',
-                            subtitle: l10n?.fontSizeNormalDesc ?? '默认字体大小',
-                            value: AppConfig.FONT_SCALE_NORMAL,
-                            currentValue: appConfig.fontScale,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontScale(
-                                appProvider,
-                                AppConfig.FONT_SCALE_NORMAL,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-                          _buildFontSizeOption(
-                            context,
-                            icon: Icons.text_fields,
-                            title: l10n?.fontSizeLarge ?? '大',
-                            subtitle: l10n?.fontSizeLargeDesc ?? '更易于阅读',
-                            value: AppConfig.FONT_SCALE_LARGE,
-                            currentValue: appConfig.fontScale,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontScale(
-                                appProvider,
-                                AppConfig.FONT_SCALE_LARGE,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-                          _buildFontSizeOption(
-                            context,
-                            icon: Icons.text_fields,
-                            title: l10n?.fontSizeXLarge ?? '特大',
-                            subtitle: l10n?.fontSizeXLargeDesc ?? '最大字体',
-                            value: AppConfig.FONT_SCALE_XLARGE,
-                            currentValue: appConfig.fontScale,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontScale(
-                                appProvider,
-                                AppConfig.FONT_SCALE_XLARGE,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 构建字体大小选项
-  Widget _buildFontSizeOption(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required double value,
-    required double currentValue,
-    required Color primaryColor,
-    required Color textColor,
-    required Color secondaryColor,
-    required VoidCallback onTap,
-  }) {
-    final isSelected = value == currentValue;
-    final fontSize = 16.0 * value; // 预览效果
-    final iconSize = 20.0 * value; // 图标按比例缩放
-    final containerSize = (iconSize + 16).clamp(40.0, 60.0); // 容器自适应，最小40最大60
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Container(
-                width: containerSize,
-                height: containerSize,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? primaryColor.withValues(alpha: 0.15)
-                      : primaryColor.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Center(
-                  child: Icon(
-                    icon,
-                    color: isSelected ? primaryColor : secondaryColor,
-                    size: iconSize,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return MenuRow(
+      icon: icon,
+      title: title,
+      subtitle: currentLabel ?? options[selected],
+      onTap: () async {
+        final availableOptions = {...options};
+        final l10n = AppLocalizationsSimple.of(context);
+        final unavailable = l10n?.interfaceFontUnavailable ?? '无法打开这个字体文件。';
+        String? error;
+        var shouldLoadOptions = loadOptions != null;
+        var draft = selected;
+        var busy = false;
+        // 用结果包裹值，区分取消弹窗和选择「跟随系统」的 null。
+        final choice = await showDialog<({T value})>(
+          context: context,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) {
+              if (shouldLoadOptions) {
+                shouldLoadOptions = false;
+                unawaited(
+                  Future.microtask(() async {
+                    try {
+                      final imported = await loadOptions!();
+                      if (context.mounted) {
+                        setDialogState(() => availableOptions.addAll(imported));
+                      }
+                    } on Object {
+                      if (context.mounted) {
+                        setDialogState(() => error ??= unavailable);
+                      }
+                    }
+                  }),
+                );
+              }
+              final theme = Theme.of(context);
+              final colors = theme.colorScheme;
+              final accent = theme.brightness == Brightness.dark
+                  ? colors.secondary
+                  : colors.primary;
+              final l10n = AppLocalizationsSimple.of(context);
+              return AlertDialog(
+                title: Text(title),
+                scrollable: true,
+                contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                content: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: fontSize,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
-                        color: isSelected ? primaryColor : textColor,
+                    if (description != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                        child: Text(
+                          description,
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: secondaryColor,
+                    for (final entry in availableOptions.entries)
+                      ListTile(
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        title: Text(entry.value),
+                        selected: draft == entry.key,
+                        selectedColor: accent,
+                        selectedTileColor: accent.withValues(alpha: 0.12),
+                        trailing: draft == entry.key
+                            ? const Icon(Icons.check_rounded)
+                            : null,
+                        onTap: busy
+                            ? null
+                            : () async {
+                                if (prepare == null) {
+                                  setDialogState(() => draft = entry.key);
+                                  return;
+                                }
+                                setDialogState(() {
+                                  busy = true;
+                                  error = null;
+                                });
+                                try {
+                                  await prepare(entry.key);
+                                  draft = entry.key;
+                                } on Object {
+                                  error = unavailable;
+                                } finally {
+                                  if (context.mounted) {
+                                    setDialogState(() => busy = false);
+                                  }
+                                }
+                              },
                       ),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                    ),
+                    if (importOption != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.file_open_outlined),
+                        label: Text(
+                          l10n?.importInterfaceFont ?? '导入字体（TTF / OTF）',
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  busy = true;
+                                  error = null;
+                                });
+                                try {
+                                  final imported = await importOption();
+                                  if (imported != null) {
+                                    availableOptions[imported.key] =
+                                        imported.value;
+                                    draft = imported.key;
+                                  }
+                                } on Object {
+                                  error = l10n?.importInterfaceFontFailed ??
+                                      '无法导入字体。请选择小于 48 MiB 的有效 TTF 或 OTF 文件。';
+                                } finally {
+                                  if (context.mounted) {
+                                    setDialogState(() => busy = false);
+                                  }
+                                }
+                              },
+                      ),
+                    if (busy) const LinearProgressIndicator(),
+                    if (error case final message?)
+                      Text(message, style: TextStyle(color: colors.error)),
+                    if (preview != null)
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest
+                              .withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: preview(draft),
+                      ),
                   ],
                 ),
-              ),
-              if (isSelected)
-                Icon(
-                  Icons.check_circle,
-                  color: primaryColor,
-                  size: 24,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 更新字体缩放
-  Future<void> _updateFontScale(
-    AppProvider appProvider,
-    double fontScale,
-  ) async {
-    debugPrint('🔤 [PreferencesScreen] 开始更新字体缩放: $fontScale');
-
-    final updatedConfig = appProvider.appConfig.copyWith(fontScale: fontScale);
-    await appProvider.updateConfig(updatedConfig);
-
-    debugPrint(
-      '🔤 [PreferencesScreen] 字体缩放已保存到配置，将通过MediaQuery.textScaleFactor全局应用',
-    );
-
-    if (mounted) {
-      String sizeName;
-      if (fontScale == AppConfig.FONT_SCALE_SMALL) {
-        sizeName = '小';
-      } else if (fontScale == AppConfig.FONT_SCALE_LARGE) {
-        sizeName = '大';
-      } else if (fontScale == AppConfig.FONT_SCALE_XLARGE) {
-        sizeName = '特大';
-      } else {
-        sizeName = '标准';
-      }
-
-      debugPrint('🔤 [PreferencesScreen] 字体大小设置完成: $sizeName (实时生效)');
-      SnackBarUtils.showSuccess(context, '字体大小已设置为$sizeName');
-    }
-  }
-
-  // 构建字体家族选择器
-  Widget _buildFontFamilySelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final l10n = AppLocalizationsSimple.of(context);
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-
-    // 获取当前字体名称
-    String getCurrentFontName() {
-      switch (appConfig.fontFamily) {
-        case AppConfig.FONT_FAMILY_NOTO_SANS:
-          return l10n?.fontFamilyNotoSans ?? '思源黑体';
-        case AppConfig.FONT_FAMILY_NOTO_SERIF:
-          return l10n?.fontFamilyNotoSerif ?? '思源宋体';
-        case AppConfig.FONT_FAMILY_MA_SHAN_ZHENG:
-          return l10n?.fontFamilyMaShanZheng ?? '楷体风格';
-        case AppConfig.FONT_FAMILY_ZCOOL_XIAOWEI:
-          return l10n?.fontFamilyZcoolXiaowei ?? '站酷小薇';
-        case AppConfig.FONT_FAMILY_ZCOOL_QINGKE:
-          return l10n?.fontFamilyZcoolQingke ?? '站酷庆科';
-        case AppConfig.FONT_FAMILY_DEFAULT:
-        default:
-          return l10n?.fontFamilyDefault ?? 'SF Pro Display';
-      }
-    }
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showFontFamilySelector(context, appProvider, appConfig),
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          child: Container(
-            padding:
-                EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(
-                ResponsiveUtils.fontScaledBorderRadius(context, 12),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                // 左侧图标
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: primaryColorWithOpacity,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.font_download_rounded,
-                    color: iconColor,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                // 中间文字
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n?.fontSelection ?? '字体选择',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        getCurrentFontName(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: subTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 右侧箭头
-                Icon(
-                  Icons.chevron_right,
-                  color: subTextColor,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 显示iOS风格的字体家族选择器
-  void _showFontFamilySelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final primaryColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
-        behavior: HitTestBehavior.opaque,
-        child: GestureDetector(
-          onTap: () {},
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDarkMode ? 0.5 : 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 拖动指示器
-                  Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: secondaryColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-
-                  // 标题
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
                     child: Text(
-                      l10n?.selectFont ?? '选择字体',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
+                      l10n?.cancel ??
+                          MaterialLocalizations.of(context).cancelButtonLabel,
                     ),
                   ),
-
-                  // 选项列表（添加滚动支持）
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // 选项列表开始
-                          _buildFontFamilyOption(
-                            context,
-                            icon: Icons.text_fields,
-                            title: l10n?.fontFamilyDefault ?? 'SF Pro Display',
-                            subtitle:
-                                l10n?.fontFamilyDefaultDesc ?? '系统默认，清晰现代',
-                            value: AppConfig.FONT_FAMILY_DEFAULT,
-                            currentValue: appConfig.fontFamily,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontFamily(
-                                appProvider,
-                                AppConfig.FONT_FAMILY_DEFAULT,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-
-                          _buildFontFamilyOption(
-                            context,
-                            icon: Icons.format_bold,
-                            title: l10n?.fontFamilyNotoSans ?? '思源黑体',
-                            subtitle: l10n?.fontFamilyNotoSansDesc ??
-                                'Noto Sans SC，现代简洁',
-                            value: AppConfig.FONT_FAMILY_NOTO_SANS,
-                            currentValue: appConfig.fontFamily,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontFamily(
-                                appProvider,
-                                AppConfig.FONT_FAMILY_NOTO_SANS,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-
-                          _buildFontFamilyOption(
-                            context,
-                            icon: Icons.format_quote,
-                            title: l10n?.fontFamilyNotoSerif ?? '思源宋体',
-                            subtitle: l10n?.fontFamilyNotoSerifDesc ??
-                                'Noto Serif SC，优雅复古',
-                            value: AppConfig.FONT_FAMILY_NOTO_SERIF,
-                            currentValue: appConfig.fontFamily,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontFamily(
-                                appProvider,
-                                AppConfig.FONT_FAMILY_NOTO_SERIF,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-
-                          _buildFontFamilyOption(
-                            context,
-                            icon: Icons.brush,
-                            title: l10n?.fontFamilyMaShanZheng ?? '楷体风格',
-                            subtitle: l10n?.fontFamilyMaShanZhengDesc ??
-                                'Ma Shan Zheng，手写风格',
-                            value: AppConfig.FONT_FAMILY_MA_SHAN_ZHENG,
-                            currentValue: appConfig.fontFamily,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontFamily(
-                                appProvider,
-                                AppConfig.FONT_FAMILY_MA_SHAN_ZHENG,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-
-                          _buildFontFamilyOption(
-                            context,
-                            icon: Icons.font_download_outlined,
-                            title: l10n?.fontFamilyZcoolXiaowei ?? '站酷小薇',
-                            subtitle: l10n?.fontFamilyZcoolXiaoweiDesc ??
-                                'Zcool XiaoWei，圆润可爱',
-                            value: AppConfig.FONT_FAMILY_ZCOOL_XIAOWEI,
-                            currentValue: appConfig.fontFamily,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontFamily(
-                                appProvider,
-                                AppConfig.FONT_FAMILY_ZCOOL_XIAOWEI,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-
-                          Divider(
-                            height: 1,
-                            color: isDarkMode
-                                ? AppTheme.darkDividerColor
-                                : AppTheme.dividerColor,
-                          ),
-
-                          _buildFontFamilyOption(
-                            context,
-                            icon: Icons.auto_awesome,
-                            title: l10n?.fontFamilyZcoolQingke ?? '站酷庆科',
-                            subtitle: l10n?.fontFamilyZcoolQingkeDesc ??
-                                'Zcool QingKe，活泼有趣',
-                            value: AppConfig.FONT_FAMILY_ZCOOL_QINGKE,
-                            currentValue: appConfig.fontFamily,
-                            primaryColor: primaryColor,
-                            textColor: textColor,
-                            secondaryColor: secondaryColor,
-                            onTap: () {
-                              _updateFontFamily(
-                                appProvider,
-                                AppConfig.FONT_FAMILY_ZCOOL_QINGKE,
-                              );
-                              Navigator.pop(context);
-                            },
-                          ),
-
-                          const SizedBox(height: 20),
-                        ],
-                      ),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.pop(dialogContext, (value: draft)),
+                    child: Text(
+                      l10n?.confirm ??
+                          MaterialLocalizations.of(context).okButtonLabel,
                     ),
                   ),
                 ],
-              ),
-            ),
+              );
+            },
           ),
-        ),
-      ),
-    );
-  }
-
-  // 构建字体家族选项
-  Widget _buildFontFamilyOption(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required String value,
-    required String currentValue,
-    required Color primaryColor,
-    required Color textColor,
-    required Color secondaryColor,
-    required VoidCallback onTap,
-  }) {
-    final isSelected = value == currentValue;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? primaryColor.withValues(alpha: 0.15)
-                      : (Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white.withValues(alpha: 0.05)
-                          : Colors.black.withValues(alpha: 0.03)),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  icon,
-                  color: isSelected ? primaryColor : secondaryColor,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.normal,
-                        color: isSelected ? primaryColor : textColor,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: secondaryColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isSelected)
-                Icon(
-                  Icons.check_circle,
-                  color: primaryColor,
-                  size: 24,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 更新字体家族
-  Future<void> _updateFontFamily(
-    AppProvider appProvider,
-    String fontFamily,
-  ) async {
-    debugPrint('🔤 [PreferencesScreen] 开始更新字体家族: $fontFamily');
-
-    final updatedConfig =
-        appProvider.appConfig.copyWith(fontFamily: fontFamily);
-    await appProvider.updateConfig(updatedConfig);
-
-    debugPrint('🔤 [PreferencesScreen] 字体家族已保存到配置，将全局应用');
-
-    if (mounted) {
-      final l10n = AppLocalizationsSimple.of(context);
-      String fontName;
-      switch (fontFamily) {
-        case AppConfig.FONT_FAMILY_NOTO_SANS:
-          fontName = l10n?.fontFamilyNotoSans ?? '思源黑体';
-          break;
-        case AppConfig.FONT_FAMILY_NOTO_SERIF:
-          fontName = l10n?.fontFamilyNotoSerif ?? '思源宋体';
-          break;
-        case AppConfig.FONT_FAMILY_MA_SHAN_ZHENG:
-          fontName = l10n?.fontFamilyMaShanZheng ?? '楷体风格';
-          break;
-        case AppConfig.FONT_FAMILY_ZCOOL_XIAOWEI:
-          fontName = l10n?.fontFamilyZcoolXiaowei ?? '站酷小薇';
-          break;
-        case AppConfig.FONT_FAMILY_ZCOOL_QINGKE:
-          fontName = l10n?.fontFamilyZcoolQingke ?? '站酷庆科';
-          break;
-        case AppConfig.FONT_FAMILY_DEFAULT:
-        default:
-          fontName = l10n?.fontFamilyDefault ?? 'SF Pro Display';
-      }
-
-      debugPrint('🔤 [PreferencesScreen] 字体家族设置完成: $fontName (实时生效)');
-      SnackBarUtils.showSuccess(
-        context,
-        l10n?.fontChanged(fontName) ?? '字体已切换为$fontName',
-      );
-    }
-  }
-
-  // 构建语言选择器
-  Widget _buildLanguageSelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    // 获取当前语言名称
-    String getCurrentLanguageName() {
-      switch (appConfig.locale) {
-        case AppConfig.LOCALE_SYSTEM:
-          return l10n?.languageSystem ?? '跟随系统';
-        case AppConfig.LOCALE_ZH_CN:
-          return l10n?.languageChineseSimplified ?? '简体中文';
-        case AppConfig.LOCALE_ZH_TW:
-          return l10n?.languageChineseTraditionalTW ?? '繁体中文（台湾）';
-        case AppConfig.LOCALE_ZH_HK:
-          return l10n?.languageChineseTraditionalHK ?? '繁体中文（香港）';
-        case AppConfig.LOCALE_EN_US:
-        case AppConfig.LOCALE_EN_GB:
-          return l10n?.languageEnglish ?? 'English';
-        case AppConfig.LOCALE_JA_JP:
-          return l10n?.languageJapanese ?? '日本語';
-        case AppConfig.LOCALE_KO_KR:
-          return l10n?.languageKorean ?? '한국어';
-        case AppConfig.LOCALE_FR_FR:
-          return l10n?.languageFrench ?? 'Français';
-        case AppConfig.LOCALE_DE_DE:
-          return l10n?.languageGerman ?? 'Deutsch';
-        case AppConfig.LOCALE_ES_ES:
-          return l10n?.languageSpanish ?? 'Español';
-        case AppConfig.LOCALE_PT_PT:
-          return l10n?.languagePortuguesePT ?? 'Português (PT)';
-        case AppConfig.LOCALE_PT_BR:
-          return l10n?.languagePortugueseBR ?? 'Português (BR)';
-        case AppConfig.LOCALE_IT_IT:
-          return l10n?.languageItalian ?? 'Italiano';
-        case AppConfig.LOCALE_RU_RU:
-          return l10n?.languageRussian ?? 'Русский';
-        case AppConfig.LOCALE_AR_SA:
-          return l10n?.languageArabic ?? 'العربية';
-        case AppConfig.LOCALE_TH_TH:
-          return l10n?.languageThai ?? 'ไทย';
-        case AppConfig.LOCALE_VI_VN:
-          return l10n?.languageVietnamese ?? 'Tiếng Việt';
-        case AppConfig.LOCALE_ID_ID:
-          return l10n?.languageIndonesian ?? 'Bahasa Indonesia';
-        case AppConfig.LOCALE_MS_MY:
-          return l10n?.languageMalay ?? 'Bahasa Melayu';
-        case AppConfig.LOCALE_TR_TR:
-          return l10n?.languageTurkish ?? 'Türkçe';
-        case AppConfig.LOCALE_PL_PL:
-          return l10n?.languagePolish ?? 'Polski';
-        case AppConfig.LOCALE_NL_NL:
-          return l10n?.languageDutch ?? 'Nederlands';
-        case AppConfig.LOCALE_HI_IN:
-          return l10n?.languageHindi ?? 'हिन्दी';
-        default:
-          return l10n?.languageSystem ?? '跟随系统';
-      }
-    }
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showLanguageSelector(context, appProvider, appConfig),
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          child: Container(
-            padding:
-                EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(
-                ResponsiveUtils.fontScaledBorderRadius(context, 12),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                // 图标容器
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                        : primaryColorWithOpacity,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.language,
-                    color: iconColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                // 标题和当前值
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n?.language ?? '语言选择',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        getCurrentLanguageName(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: subTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 右侧箭头
-                Icon(
-                  Icons.chevron_right,
-                  color: subTextColor,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 构建侧边栏自定义选择器
-  Widget _buildSidebarCustomizationSelector(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) => const SidebarCustomizationScreen(),
-              ),
-            );
-          },
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          child: Container(
-            padding:
-                EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(
-                ResponsiveUtils.fontScaledBorderRadius(context, 12),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                // 图标容器
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                        : primaryColorWithOpacity,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.view_sidebar_rounded,
-                    color: iconColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                // 标题和当前值
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        AppLocalizationsSimple.of(context)
-                                ?.sidebarCustomization ??
-                            '侧边栏',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        AppLocalizationsSimple.of(context)?.adjustMenuDisplay ??
-                            '调整菜单显示与排序',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: subTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 右侧箭头
-                Icon(
-                  Icons.chevron_right,
-                  color: subTextColor,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 首页标签屏蔽入口。
-  ///
-  /// 右侧直接显示「已屏蔽 N 个」：这个开关的价值不在「有没有开」，而在
-  /// 「屏蔽了多少」，藏在下一级页面里用户看不见当前状态会不敢确认。
-  Widget _buildHomeTagFilterSelector(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final primaryColorWithOpacity =
-        AppTheme.primaryColor.withValues(alpha: 0.1);
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final hiddenCount =
-        Provider.of<AppProvider>(context, listen: false).hiddenHomeTags.length;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: ResponsiveUtils.fontScaledSpacing(context, 8),
-        horizontal: ResponsiveUtils.fontScaledSpacing(context, 16),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => context.push('/preferences/home-tag-filter'),
-          borderRadius: BorderRadius.circular(
-            ResponsiveUtils.fontScaledBorderRadius(context, 12),
-          ),
-          child: Container(
-            padding:
-                EdgeInsets.all(ResponsiveUtils.fontScaledSpacing(context, 16)),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(
-                ResponsiveUtils.fontScaledBorderRadius(context, 12),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                        : primaryColorWithOpacity,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.filter_alt_outlined,
-                    color: iconColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '首页标签屏蔽',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '带这些标签的笔记不在首页显示',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: subTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  hiddenCount == 0 ? '未设置' : '$hiddenCount 个',
-                  style: TextStyle(fontSize: 14, color: subTextColor),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right,
-                  color: subTextColor,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 显示iOS风格的语言选择器
-  void _showLanguageSelector(
-    BuildContext context,
-    AppProvider appProvider,
-    AppConfig appConfig,
-  ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final primaryColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final l10n = AppLocalizationsSimple.of(context);
-
-    // 当前正式开放中英文，其它语言需要完整文案和视觉回归后再开放。
-    final languages = [
-      {
-        'icon': Icons.smartphone,
-        'locale': AppConfig.LOCALE_SYSTEM,
-        'getter': () => l10n?.languageSystem ?? '跟随系统',
+        );
+        if (!context.mounted || choice == null || choice.value == selected) {
+          return;
+        }
+        await onSelected(choice.value);
       },
-      {
-        'icon': Icons.language,
-        'locale': AppConfig.LOCALE_ZH_CN,
-        'getter': () => l10n?.languageChineseSimplified ?? '简体中文',
-      },
-      {
-        'icon': Icons.language,
-        'locale': AppConfig.LOCALE_EN_US,
-        'getter': () => l10n?.languageEnglish ?? 'English',
-      },
-    ];
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
-        behavior: HitTestBehavior.opaque,
-        child: GestureDetector(
-          onTap: () {},
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDarkMode ? 0.5 : 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 拖动指示器
-                  Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: secondaryColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-
-                  // 标题
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      l10n?.selectLanguage ?? '选择语言',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
-                    ),
-                  ),
-
-                  // 选项列表
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.of(context).size.height * 0.5,
-                      ),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (int i = 0; i < languages.length; i++) ...[
-                              _buildLanguageOption(
-                                context,
-                                icon: languages[i]['icon']! as IconData,
-                                title: (languages[i]['getter']! as Function)(),
-                                subtitle:
-                                    (languages[i]['getter']! as Function)(),
-                                value: languages[i]['locale'] as String?,
-                                currentValue: appConfig.locale,
-                                primaryColor: primaryColor,
-                                textColor: textColor,
-                                secondaryColor: secondaryColor,
-                                onTap: () {
-                                  _updateLanguage(
-                                    appProvider,
-                                    languages[i]['locale'] as String?,
-                                  );
-                                  Navigator.pop(context);
-                                },
-                              ),
-                              if (i < languages.length - 1)
-                                Divider(
-                                  height: 1,
-                                  color: isDarkMode
-                                      ? AppTheme.darkDividerColor
-                                      : AppTheme.dividerColor,
-                                ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
-  // 构建语言选项
-  Widget _buildLanguageOption(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required String? value,
-    required String? currentValue,
-    required Color primaryColor,
-    required Color textColor,
-    required Color secondaryColor,
-    required VoidCallback onTap,
-  }) {
-    final isSelected = value == currentValue;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? primaryColor.withValues(alpha: 0.15)
-                      : primaryColor.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  icon,
-                  color: isSelected ? primaryColor : secondaryColor,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
-                        color: isSelected ? primaryColor : textColor,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: secondaryColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isSelected)
-                Icon(
-                  Icons.check_circle,
-                  color: primaryColor,
-                  size: 24,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 更新语言
-  Future<void> _updateLanguage(AppProvider appProvider, String? locale) async {
-    debugPrint('🌍 [PreferencesScreen] 开始更新语言: $locale');
-
-    await appProvider.setLocale(locale);
-
-    debugPrint('🌍 [PreferencesScreen] 语言已保存到配置');
-
-    if (mounted) {
-      final l10n = AppLocalizationsSimple.of(context);
-      final languageName = _getLanguageName(locale, l10n);
-
-      debugPrint('🌍 [PreferencesScreen] 语言设置完成: $languageName (实时生效)');
-
-      // 使用本地化的消息
-      if (l10n != null) {
-        SnackBarUtils.showSuccess(context, l10n.languageChanged(languageName));
-      } else {
-        SnackBarUtils.showSuccess(context, '语言已切换为$languageName');
-      }
-    }
-  }
-
-  // 获取语言名称（辅助方法）
   String _getLanguageName(String? locale, AppLocalizationsSimple? l10n) {
     switch (locale) {
       case AppConfig.LOCALE_SYSTEM:

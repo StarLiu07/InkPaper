@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
+import 'package:provider/provider.dart';
 
 /// Helper class for text styles with convenient static methods
 class AppTextStyles {
+  static TextStyle withNoteBodyFont(BuildContext context, TextStyle style) {
+    final family = context.select<AppProvider?, String?>(
+      (provider) => provider?.appConfig.noteBodyFont.family,
+    );
+    return family == null ? style : style.copyWith(fontFamily: family);
+  }
+
   // Font weights
   static const FontWeight light = FontWeight.w300;
   static const FontWeight regular = FontWeight.w400;

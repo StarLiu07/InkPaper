@@ -6,9 +6,6 @@ import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 侧边栏选中态是一块很淡的品牌色底 + 同色小投影，字色就是品牌绿本身。
-/// 1.1.118 之后中间试过「品牌色渐变胶囊 + 顶部白色高光」的玻璃观感，真机上
-/// 偏重而且和白色抽屉不搭，用户否掉，已经退回原样。别再往选中态加渐变。
 Widget _wrap(String location) => ChangeNotifierProvider(
       create: (_) => AppProvider(),
       child: MaterialApp.router(
@@ -34,7 +31,7 @@ const _mediaToggle = ValueKey('sidebarMediaFilterToggle');
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('SBG-01 只有选中项带底色，且是淡品牌色 + 同色投影', (tester) async {
+  testWidgets('SBG-01 只有选中项带浅绿平面底色', (tester) async {
     await tester.pumpWidget(_wrap('/'));
     // 级联入场动画最长 300 + index * 50ms，等它跑完
     await tester.pump(const Duration(milliseconds: 1200));
@@ -57,12 +54,10 @@ void main() {
 
     final row = tester.widget<Container>(find.byKey(_selectedRow));
     final decoration = row.decoration! as BoxDecoration;
-    // 实色淡品牌色，不是渐变
+    expect(decoration.color, const Color(0xFFE5F4EC));
+    expect(decoration.borderRadius, BorderRadius.circular(10));
     expect(decoration.gradient, isNull);
-    expect(decoration.color, isNotNull);
-    expect(decoration.color!.a, lessThan(0.2));
-    expect(decoration.borderRadius, isNotNull);
-    expect(decoration.boxShadow, isNotEmpty);
+    expect(decoration.boxShadow, isNull);
 
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));

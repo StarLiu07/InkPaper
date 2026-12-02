@@ -8,7 +8,6 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/ai_enhanced_service.dart';
-import 'package:inkpaper/services/user_behavior_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_utils.dart';
 import 'package:inkpaper/utils/logger.dart';
@@ -39,11 +38,6 @@ class NoteDetailScreen extends StatefulWidget {
 class _NoteDetailScreenState extends State<NoteDetailScreen> {
   Note? _note;
 
-  // 🧠 本地 AI 学习偏好：浏览时长埋点（覆盖所有进入详情页的入口）
-  final UserBehaviorService _behaviorService = UserBehaviorService();
-  final Stopwatch _viewStopwatch = Stopwatch()..start();
-  bool _viewRecorded = false;
-
   // AI 摘要
   final AIEnhancedService _aiEnhancedService = AIEnhancedService();
   String? _aiSummary;
@@ -64,33 +58,6 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   void initState() {
     super.initState();
     _loadNote();
-  }
-
-  @override
-  void dispose() {
-    // 🧠 离开详情页时回填本次浏览时长
-    _completeViewTracking();
-    super.dispose();
-  }
-
-  /// 把本次浏览的时长交给偏好服务；配不上对就由服务侧另落一条记录。
-  void _completeViewTracking() {
-    if (_viewRecorded) {
-      return;
-    }
-    _viewRecorded = true;
-    final note = _note;
-    if (note == null) {
-      return;
-    }
-    _viewStopwatch.stop();
-    unawaited(
-      _behaviorService.completeView(
-        noteId: note.id,
-        noteTags: note.tags,
-        viewDurationSeconds: _viewStopwatch.elapsed.inSeconds,
-      ),
-    );
   }
 
   /// 统一更新笔记，并同步图片路径缓存。只能在 setState 内调用。
@@ -273,8 +240,6 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       return;
     }
     final appProvider = Provider.of<AppProvider>(context, listen: false);
-    // 编辑的几分钟不该算进浏览时长，回来重新计时
-    _viewStopwatch.stop();
     await NoteEditorPage.open(
       context,
       noteId: note.id,
@@ -286,7 +251,6 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     if (!mounted) {
       return;
     }
-    _viewStopwatch.start();
     await _loadNote();
   }
 
@@ -411,6 +375,8 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
         : Colors.grey[200] ?? Colors.grey.shade200;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final hasMedia =
+        _renderImagePaths.isNotEmpty || _renderVideoPaths.isNotEmpty;
 
     return Scaffold(
       backgroundColor: surfaceColor,
@@ -570,6 +536,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                               // 同样吃单击）。想复制片段就点进编辑态复制
                               NotePreviewText(
                                 content: _note!.content,
+                                trimTrailingWhitespace: hasMedia,
                                 style: AppTextStyles.bodyLarge(
                                   context,
                                   height: 1.6,
@@ -610,22 +577,19 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                 },
                                 onLinkTap: _handleLinkTap,
                               ),
+                              if (hasMedia) const SizedBox(height: 10),
                               // 视频与图片互斥：有视频就只显示视频卡片，
                               // 点开走全屏播放器
-                              if (_renderVideoPaths.isNotEmpty) ...[
-                                const SizedBox(height: 24),
+                              if (_renderVideoPaths.isNotEmpty)
                                 NoteVideoCard(
                                   videoPath: _renderVideoPaths.first,
-                                ),
-                              ]
+                                )
                               // 图片统一走九宫格，长按弹保存菜单
-                              else if (_renderImagePaths.isNotEmpty) ...[
-                                const SizedBox(height: 24),
+                              else if (_renderImagePaths.isNotEmpty)
                                 NoteImageGrid(
                                   imagePaths: _renderImagePaths,
                                   onLongPress: _showGridImageSaveDialog,
                                 ),
-                              ],
                             ],
                           );
                         },

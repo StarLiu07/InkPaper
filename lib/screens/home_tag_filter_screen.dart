@@ -112,8 +112,7 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
+    final backgroundColor = Theme.of(context).colorScheme.surface;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -147,7 +146,7 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           icon: Icon(
-            Icons.arrow_back_ios_new,
+            Icons.arrow_back,
             size: 20,
             color:
                 isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
@@ -302,75 +301,59 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
   }) {
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: blockingParent == null ? () => _toggleTag(entry.tag) : null,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(12),
-              border: selected || blockingParent != null
-                  ? Border.all(color: accent.withValues(alpha: 0.5))
-                  : null,
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: blockingParent == null ? () => _toggleTag(entry.tag) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Icon(
+              blockingParent != null
+                  ? Icons.lock_outline_rounded
+                  : selected
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+              size: 22,
+              color: selected || blockingParent != null
+                  ? accent
+                  : secondaryTextColor.withValues(alpha: 0.5),
             ),
-            child: Row(
-              children: [
-                Icon(
-                  blockingParent != null
-                      ? Icons.lock_outline_rounded
-                      : selected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                  size: 22,
-                  color: selected || blockingParent != null
-                      ? accent
-                      : secondaryTextColor.withValues(alpha: 0.5),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '#${entry.tag}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w400,
-                          color: textColor,
-                        ),
-                      ),
-                      if (blockingParent != null)
-                        Text(
-                          (AppLocalizationsSimple.of(context) ??
-                                  AppLocalizationsSimple(
-                                    Localizations.localeOf(context),
-                                  ))
-                              .homeTagFilterInherited(blockingParent),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: secondaryTextColor,
-                          ),
-                        ),
-                    ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '#${entry.tag}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      color: textColor,
+                    ),
                   ),
-                ),
-                Text(
-                  '${entry.count} 条',
-                  style: TextStyle(fontSize: 13, color: secondaryTextColor),
-                ),
-              ],
+                  if (blockingParent != null)
+                    Text(
+                      (AppLocalizationsSimple.of(context) ??
+                              AppLocalizationsSimple(
+                                Localizations.localeOf(context),
+                              ))
+                          .homeTagFilterInherited(blockingParent),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: secondaryTextColor,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
+            Text(
+              '${entry.count} 条',
+              style: TextStyle(fontSize: 13, color: secondaryTextColor),
+            ),
+          ],
         ),
       ),
     );

@@ -23,6 +23,46 @@ Widget _wrap(Widget child) => ChangeNotifierProvider(
 
 void main() {
   group('NoteCard expansion', () {
+    testWidgets('image grid starts after the last visible line across fonts',
+        (tester) async {
+      final note = Note(
+        id: 'text-before-images',
+        content: '正文  \n![one](file:///one.png)  \n![two](file:///two.png)',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      for (final fontFamily in ['serif', 'sans-serif']) {
+        await tester.pumpWidget(
+          ChangeNotifierProvider(
+            create: (_) => AppProvider(),
+            child: MaterialApp(
+              theme: ThemeData(fontFamily: fontFamily),
+              home: Scaffold(
+                body: NoteCard(
+                  note: note,
+                  onEdit: () {},
+                  onDelete: () {},
+                  onPin: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final body = find.descendant(
+          of: find.byType(NotePreviewText),
+          matching: find.byType(RichText),
+        );
+        final grid = find.byWidgetPredicate(
+          (widget) => widget is Wrap && widget.runSpacing == 6,
+        );
+        expect(tester.widget<RichText>(body).text.toPlainText(), '正文');
+        expect(
+          tester.getTopLeft(grid).dy - tester.getBottomLeft(body).dy,
+          closeTo(10, 0.01),
+        );
+      }
+    });
+
     testWidgets(
       'hides full text control for short rendered text with long link source',
       (tester) async {
@@ -134,6 +174,39 @@ https://testflight.apple.com/join/e1v9O7jC
           );
       expect(underlineSpans, isNotEmpty);
     });
+    testWidgets('expanded card shows content after the preview parse limit',
+        (tester) async {
+      final date = DateTime(2026);
+      final note = Note(
+        id: 'beyond-preview',
+        content: '${List.filled(140, '普通正文用来填满预览解析范围，接着还有下一行。').join('\n')}'
+            '\n\n**结尾重点。**最后一段',
+        createdAt: date,
+        updatedAt: date,
+      );
+      await tester.pumpWidget(
+        _wrap(
+          SingleChildScrollView(
+            child: NoteCard(
+              note: note,
+              onEdit: () {},
+              onDelete: () {},
+              onPin: () {},
+            ),
+          ),
+        ),
+      );
+      String rendered() => tester
+          .widgetList<RichText>(find.byType(RichText))
+          .map((widget) => widget.text.toPlainText())
+          .join('\n');
+      expect(rendered(), isNot(contains('最后一段')));
+      await tester.tap(find.text('展开'));
+      await tester.pumpAndSettle();
+      expect(rendered(), contains('结尾重点。最后一段'));
+      expect(rendered(), isNot(contains('**结尾重点。**')));
+    });
+
     testWidgets('expands and collapses on the first frame after a tap',
         (tester) async {
       final date = DateTime(2026);
