@@ -211,6 +211,46 @@ Future<void> _scrollSheetToBottom(WidgetTester tester, {int times = 6}) async {
   }
 }
 
+/// 一个主题、成员由 [ids] 决定的地图，用来验证「成员变了要重新排」。
+CognitiveMapData _triData(Set<String> ids) => CognitiveMapData(
+  points: [
+    for (final (index, id) in const ['a', 'b', 'c'].indexed)
+      if (ids.contains(id))
+        CognitiveMapPoint(
+          noteId: id,
+          x: 0.20 + index * 0.24,
+          y: 0.30,
+          themeId: 't1',
+          monthKey: '2026-01',
+        ),
+  ],
+  themes: const [
+    CognitiveMapTheme(
+      id: 't1',
+      title: '写作习惯',
+      x: 0.30,
+      y: 0.30,
+      keywords: ['写作'],
+      representativeNoteIds: ['a'],
+    ),
+  ],
+);
+
+/// 面板列表里此刻的笔记正文顺序。
+List<String> _sheetOrder(WidgetTester tester) {
+  const contents = {
+    '写作是一件需要耐心的事',
+    '每天写一点，习惯就长出来了',
+    '读完之后把想法写下来',
+  };
+  return [
+    for (final text in tester.widgetList<Text>(
+      find.descendant(of: find.byType(ListView), matching: find.byType(Text)),
+    ))
+      if (text.data case final data? when contents.contains(data)) data,
+  ];
+}
+
 /// 打开主题列表里标题为 [title] 的那一项。
 Future<void> _openThemeSheet(WidgetTester tester, String title) async {
   await tester.tap(find.byTooltip('主题列表'));
@@ -524,6 +564,117 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('每天写一点，习惯就长出来了'), findsOneWidget);
+  });
+
+  testWidgets('an all-missing first page keeps reading until something shows', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    final requested = <String>[];
+    // 库里只剩 7 条，首屏那一页（代表笔记 + 前 23 条）恰好一条都读不出来。
+    final library = <String, Note>{
+      for (var i = 23; i < 30; i++) _bulkId(i): _bulkNotes[_bulkId(i)]!,
+    };
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _bulkData()),
+    );
+    await _pump(tester, source, notes: library, requested: requested);
+
+    await _openThemeSheet(tester, '批量主题');
+    // 一页全空不能就停在空白上：接着补一页，把还能读的读出来。
+    expect(requested.length, greaterThan(24));
+    expect(find.text('第23条笔记'), findsOneWidget);
+
+    await _scrollSheetToBottom(tester);
+    expect(find.textContaining('已不可用'), findsOneWidget);
+  });
+
+  testWidgets('a missing note is read again when the map changes', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    var flaky = true;
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _data()),
+    );
+    await _pump(
+      tester,
+      source,
+      loadNotes: (ids) async => [
+        for (final id in ids)
+          if (!(flaky && id == 'b'))
+            if (_notes[id] case final note?) note,
+      ],
+    );
+
+    await _openThemeSheet(tester, '写作习惯');
+    expect(find.text('每天写一点，习惯就长出来了'), findsNothing);
+    expect(find.textContaining('已不可用'), findsOneWidget);
+
+    // 撤销删除：快照里的成员集合没变（删到撤销之间没有新快照），
+    // 但笔记确实回来了，不能因为「看起来没变」就一直当成已不可用。
+    flaky = false;
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _data()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('每天写一点，习惯就长出来了'), findsOneWidget);
+    expect(find.textContaining('已不可用'), findsNothing);
+  });
+
+  testWidgets('members changing re-sorts and a late result does not win', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    final calls = <List<String>>[];
+    final first = Completer<List<String>>();
+    final second = Completer<List<String>>();
+    source.emit(
+      CognitiveMapState(
+        status: CognitiveMapStatus.ready,
+        data: _triData({'a', 'b'}),
+      ),
+    );
+    await _pump(
+      tester,
+      source,
+      orderNoteIds: (ids) {
+        calls.add([...ids]);
+        return calls.length == 1 ? first.future : second.future;
+      },
+    );
+
+    await tester.tap(find.byTooltip('主题列表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('写作习惯').last);
+    // 排序还没回来，面板正转圈，不能 pumpAndSettle（转圈动画不会停）。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(calls, hasLength(1));
+
+    // 成员变了：多了一条 c，得重新排一次。
+    source.emit(
+      CognitiveMapState(
+        status: CognitiveMapStatus.ready,
+        data: _triData({'a', 'b', 'c'}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(2));
+    second.complete(['c', 'b', 'a']);
+    await tester.pumpAndSettle();
+    // 代表笔记 a 恒在最前，其余按新的时间序 c → b。
+    const newest = ['写作是一件需要耐心的事', '读完之后把想法写下来', '每天写一点，习惯就长出来了'];
+    expect(_sheetOrder(tester), newest);
+
+    // 第一次排序这时才回来，成员还是旧的 [a, b]：直接丢掉，不许盖掉新的。
+    first.complete(['a', 'b']);
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(2));
+    expect(_sheetOrder(tester), newest);
   });
 
   testWidgets('opening a note and coming back keeps the sheet position', (

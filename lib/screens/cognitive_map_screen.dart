@@ -49,9 +49,6 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
   final _notes = <String, Note>{};
   final _hidden = <String>{};
 
-  /// 上一张快照里有哪些笔记，用来认出「删掉之后又撤销回来」的那些。
-  final _present = <String>{};
-
   /// 快照每次更新就 +1。主题面板靠它知道「图里的笔记变了」，从而重新判断
   /// 哪些笔记已不可用、哪些又回来了。
   final _revision = ValueNotifier<int>(0);
@@ -115,13 +112,9 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
           if (_themeId != null && !data.themes.any((t) => t.id == _themeId)) {
             _themeId = null;
           }
-          // 撤销删除后笔记重新出现在图里，之前记下的「不可用」要放掉；
-          // 掉出图的笔记只是这一版没有，不代表已经删了，先不动。
-          final present = {for (final point in data.points) point.noteId};
-          _hidden.removeWhere((id) => present.contains(id) && !_present.contains(id));
-          _present
-            ..clear()
-            ..addAll(present);
+          // 快照变了，之前记下的「不可用」一律作废：撤销删除后笔记回到图里，
+          // 得让它重新被读一次；真删掉的笔记由下一次读取失败重新认出来。
+          _hidden.clear();
           _revision.value++;
         });
       },
@@ -1195,10 +1188,23 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
   final _scroll = ScrollController();
 
   List<String> _timeOrder = const <String>[];
+
+  /// 上次排好序的那批成员。成员没变就不必再排一次。
+  Set<String> _orderedMembers = const <String>{};
+
+  /// 正在排的那批成员，避免同一批重复发请求。
+  Set<String>? _orderingMembers;
+
+  /// 排序请求的序号：迟到的旧结果拿不到最新的号，就不会覆盖新结果。
+  var _orderToken = 0;
+
   var _byTime = false;
   var _booting = true;
   var _loadingMore = false;
   var _failed = false;
+
+  /// 正在一页页补（整段补页只允许一条在跑）。
+  var _draining = false;
 
   @override
   void initState() {
@@ -1236,18 +1242,20 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
     }
   }
 
-  /// 快照换了：回到图里的笔记重新可取，掉出图的笔记不再显示但已读内容留着。
+  /// 快照换了：已读内容留着，但「不可用」的判断一律作废。
+  ///
+  /// 撤销删除未必会让成员集合变回去——删掉到撤销之间可能压根没有新快照，
+  /// 所以不能只认「这张有、上张没有」；每次快照都重新给一次读的机会，
+  /// 真没了的笔记由下一次读取失败重新认出来。
   void _onRevision() {
     if (!mounted) {
       return;
     }
-    final present = {for (final point in widget.pointsOf()) point.noteId};
     setState(() {
-      // 已经掉出这个范围的笔记不再列出来，也就不该再算「不可用」；
-      // 重新回到范围的（删了又撤销）从这里放掉，交给 _loadMore 再读一次。
-      _missing.retainAll(present);
+      _missing.clear();
       _failed = false;
     });
+    unawaited(_ensureOrdered());
     if (_hasPending) {
       unawaited(_loadMore());
     }
@@ -1264,28 +1272,60 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
 
   /// 先取一次全局时间序，再读首屏。排序失败不影响首屏，退回近似排序。
   Future<void> _bootstrap() async {
+    await _ensureOrdered();
+    await _loadMore();
+  }
+
+  /// 成员变了就重取一次全局时间序；成员没变就什么都不做。
+  ///
+  /// 每次请求领一个新号，回来时号已经不是最新的就直接丢掉——
+  /// 旧请求再晚也不算数，不会盖掉新成员排出来的顺序。
+  Future<void> _ensureOrdered() async {
     final order = widget.orderNoteIds;
-    if (order != null) {
-      final ids = [for (final point in widget.pointsOf()) point.noteId];
-      if (ids.isNotEmpty) {
-        try {
-          final sorted = await order(ids);
-          if (!mounted) {
-            return;
-          }
-          final known = ids.toSet();
-          setState(() {
-            _timeOrder = [
-              for (final id in sorted)
-                if (known.contains(id)) id,
-            ];
-          });
-        } on Object catch (error) {
-          debugPrint('CognitiveMap: $error');
-        }
+    if (order == null) {
+      return;
+    }
+    final ids = [for (final point in widget.pointsOf()) point.noteId];
+    if (ids.isEmpty) {
+      return;
+    }
+    final members = ids.toSet();
+    if (_sameMembers(members, _orderedMembers)) {
+      return;
+    }
+    if (_sameMembers(members, _orderingMembers)) {
+      return;
+    }
+    final token = ++_orderToken;
+    _orderingMembers = members;
+    try {
+      final sorted = await order(ids);
+      if (!mounted || token != _orderToken) {
+        return;
+      }
+      setState(() {
+        _timeOrder = [
+          for (final id in sorted)
+            if (members.contains(id)) id,
+        ];
+        _orderedMembers = members;
+      });
+    } on Object catch (error) {
+      // 排序失败不影响列表，退回「已读到的时间 + 点序」的近似排序。
+      debugPrint('CognitiveMap: $error');
+    } finally {
+      if (token == _orderToken) {
+        _orderingMembers = null;
       }
     }
-    await _loadMore();
+  }
+
+  /// 两批成员是不是同一批（[other] 为 null 时算不同）。
+  static bool _sameMembers(Set<String> members, Set<String>? other) {
+    if (other == null || other.length != members.length) {
+      return false;
+    }
+    return other.containsAll(members);
   }
 
   /// 当前排序下的完整 ID 顺序。展示顺序与取页顺序都来自它。
@@ -1354,60 +1394,89 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
   }
 
   /// 取下一批：从当前顺序里挑最前面的、还没读过的 ID，最多一页。
+  ///
+  /// 一页读完之后，如果列表还没撑满、根本滚不动，就接着补下一页——
+  /// 否则「前一批恰好全都没了」会让面板卡在一条也看不见的状态。
+  /// 每次请求仍然只发一页；读失败就停下，已读的一条不丢，交给重试。
   Future<void> _loadMore() async {
-    if (_loadingMore) {
+    if (_draining) {
       return;
     }
-    final batch = <String>[];
-    for (final id in _ids) {
-      if (batch.length >= pageSize) {
-        break;
-      }
-      if (!_notes.containsKey(id) && !_missing.contains(id)) {
-        batch.add(id);
-      }
-    }
-    if (batch.isEmpty) {
-      if (mounted && _booting) {
-        setState(() => _booting = false);
-      }
-      return;
-    }
-    setState(() {
-      _loadingMore = true;
-      _failed = false;
-    });
+    _draining = true;
     try {
-      final loaded = await widget.loadNotes(batch);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        for (final note in loaded.values) {
-          _notes[note.id] = note;
-        }
-        // 只有这一批确实读成功了，缺失的 ID 才算「笔记已不可用」。
-        for (final id in batch) {
-          if (!_notes.containsKey(id)) {
-            _missing.add(id);
-          }
-        }
-        _loadingMore = false;
-        _booting = false;
-      });
-    } on Object catch (error) {
-      // 已加载的一条都不丢，也不把这一批当成消失；重试还是这一批。
-      debugPrint('CognitiveMap: $error');
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _loadingMore = false;
-        _booting = false;
-        _failed = true;
-      });
+      await _drain();
+    } finally {
+      _draining = false;
     }
   }
+
+  /// 一页一页往下补，直到列表能滚、没有可读的、或者这一页读失败。
+  Future<void> _drain() async {
+    while (true) {
+      final batch = <String>[];
+      for (final id in _ids) {
+        if (batch.length >= pageSize) {
+          break;
+        }
+        if (!_notes.containsKey(id) && !_missing.contains(id)) {
+          batch.add(id);
+        }
+      }
+      if (batch.isEmpty) {
+        if (mounted && _booting) {
+          setState(() => _booting = false);
+        }
+        return;
+      }
+      setState(() {
+        _loadingMore = true;
+        _failed = false;
+      });
+      try {
+        final loaded = await widget.loadNotes(batch);
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          for (final note in loaded.values) {
+            _notes[note.id] = note;
+          }
+          // 只有这一批确实读成功了，缺失的 ID 才算「笔记已不可用」。
+          for (final id in batch) {
+            if (!_notes.containsKey(id)) {
+              _missing.add(id);
+            }
+          }
+          _loadingMore = false;
+          _booting = false;
+        });
+      } on Object catch (error) {
+        // 已加载的一条都不丢，也不把这一批当成消失；重试还是这一批。
+        debugPrint('CognitiveMap: $error');
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _loadingMore = false;
+          _booting = false;
+          _failed = true;
+        });
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+      // 列表已经能滚了就先停，剩下的等滚到底再续。
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _canScroll || !_hasPending) {
+        return;
+      }
+    }
+  }
+
+  /// 列表是否已经撑出可滚动的高度。撑不满就说明还得多读一页。
+  bool get _canScroll =>
+      _scroll.hasClients && _scroll.position.maxScrollExtent > 0;
 
   Future<void> _retry() async {
     setState(() => _failed = false);
