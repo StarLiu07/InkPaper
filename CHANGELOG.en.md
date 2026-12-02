@@ -17,6 +17,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.153] - 2026-12-02
+
+### Added
+
+- **Note body fonts**: choose a separate font for note text.
+- **Interface fonts**: import your own font.
+- **App updates**: download the installer from Quark Drive.
+
+### Improved
+
+- **Settings**: use more compact menus and switches.
+- **Note details**: switch directly to editing, with consistent spacing before images.
+- **Split into cards**: find the feature in Labs and identify saved cards by their tag.
+- **Note formatting**: bold and strikethrough display more consistently when reading and editing.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
+### Removed
+
+- **Local AI learning preferences**: removed activity tracking and its analysis screen.
+
+---
+
 ## [1.1.152] - 2026-12-02
 
 ### Added

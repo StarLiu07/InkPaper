@@ -6,7 +6,7 @@
 
 ## 当前版本
 
-`1.1.152`
+`1.1.153`
 
 当前源码已通过 Android 真机安装验收。公开安装包以发行页为准。
 
@@ -34,7 +34,7 @@
 
 发布包在 [Gitee 发行版](https://gitee.com/liudengxing233/ink-paper/releases)（国内推荐）与 [GitHub Releases](https://github.com/liudengxing/InkPaper/releases) 同步提供，两边内容一致。
 
-国内网络直连 GitHub 较慢，代码、标签与发行版说明会由 CI 自动同步到 Gitee 镜像仓（AAB 只留在 GitHub）；安装包因为 CI 机房到 Gitee 的上传带宽只有约 10 KB/s，改由发版机器补传。应用内「检查更新」只读 Gitee。想在本地 clone 也用镜像的话：
+国内网络直连 GitHub 较慢，代码、标签与发行版说明会由 CI 自动同步到 Gitee，APK 由发版机器补传，AAB 在 GitHub 提供。应用优先从 Gitee 检查更新，失败时查询 GitHub。更新弹窗提供夸克网盘、Gitee 和 GitHub 下载入口。可用以下地址克隆镜像仓库。
 
 ```bash
 git clone https://gitee.com/liudengxing233/ink-paper.git
@@ -81,7 +81,7 @@ sdkmanager --licenses
 版本号统一维护在 `pubspec.yaml`，`x.y.z` 是语义版本，`+N` 是构建号：
 
 ```yaml
-version: 1.1.152+10252
+version: 1.1.153+10253
 ```
 
 构建新版本时同步增加 `x.y.z` 的 patch 和 `+N`，并更新中英文 README 的当前版本。`dart tool/inkpaper.dart store-check` 会核对版本一致性。

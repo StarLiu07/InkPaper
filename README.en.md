@@ -6,7 +6,7 @@ InkPaper is an Android note-taking app for personal knowledge capture. Notes liv
 
 ## Current Version
 
-`1.1.152`
+`1.1.153`
 
 The current source has passed Android device installation checks. See the release page for public downloads.
 
@@ -34,7 +34,7 @@ Pull down at the top of the home feed to open **AI Insights, Random Walk, or Ran
 
 Release assets are published on [Gitee Releases](https://gitee.com/liudengxing233/ink-paper/releases) (recommended from mainland China) and mirrored to [GitHub Releases](https://github.com/liudengxing/InkPaper/releases); both carry the same files.
 
-GitHub is slow to reach from mainland China, so CI mirrors the repository, tags and release notes to Gitee (the AAB stays on GitHub). CI runners can only push about 10 KB/s to Gitee, so the APK itself is uploaded from the release machine afterwards. The in-app update check reads Gitee only. To clone from the mirror:
+CI mirrors the repository, tags, and release notes to Gitee. The release machine uploads the APK afterwards, and GitHub carries the AAB. The app checks Gitee first and falls back to GitHub. The update dialog offers Quark Drive, Gitee, and GitHub for downloads. Use the command below to clone from the Gitee mirror.
 
 ```bash
 git clone https://gitee.com/liudengxing233/ink-paper.git
@@ -82,7 +82,7 @@ sdkmanager --licenses
 The app version is managed in `pubspec.yaml`, where `x.y.z` is the semantic version and `+N` is the build number:
 
 ```yaml
-version: 1.1.152+10252
+version: 1.1.153+10253
 ```
 
 When preparing a new build version, bump both the `x.y.z` patch and `+N` and update the current version in both READMEs. `dart tool/inkpaper.dart store-check` verifies that they match.
