@@ -243,6 +243,73 @@ final List<CognitiveMapNote> _bakingNotes = <CognitiveMapNote>[
   ),
 ];
 
+/// 主题 ID 冲突回归用：珊瑚四篇（a 是首成员，决定第一张地图的主题 ID）。
+final List<CognitiveMapNote> _coralNotes = <CognitiveMapNote>[
+  _note(
+    'a',
+    '珊瑚礁是热带浅海的生态系统。造礁石珊瑚靠共生藻提供能量，珊瑚礁的白化来自海水升温。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'b',
+    '潜水看珊瑚礁：鹿角珊瑚分枝细密，脑珊瑚表面有沟槽。珊瑚礁的坡度决定鱼群分布。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c',
+    '珊瑚礁生长很慢，每年只长几毫米。珊瑚礁被破坏后恢复要几十年，白化后藻类覆盖挡住珊瑚附着。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'd',
+    '样方法测珊瑚礁覆盖度，礁盘上活珊瑚占比不到三成，其余是藻类占据的死珊瑚。',
+    tags: const <String>['海洋'],
+  ),
+];
+
+/// 摄影三篇：重建时成员不变，主题 ID 与点坐标都该原样保留。
+final List<CognitiveMapNote> _photoTrio = <CognitiveMapNote>[
+  _note(
+    'p',
+    '摄影的构图决定画面重心。摄影构图三分法只是起点，摄影里前景和中景要分层。',
+    tags: const <String>['摄影'],
+  ),
+  _note(
+    'q',
+    '摄影的曝光三角是光圈快门感光度。摄影曝光靠光圈控制景深，摄影快门控制动感。',
+    tags: const <String>['摄影'],
+  ),
+  _note(
+    'r',
+    '摄影的后期顺序影响画质。摄影后期先调白平衡再拉曲线，摄影锐化放到最后一步。',
+    tags: const <String>['摄影'],
+  ),
+];
+
+/// 烘焙四篇：首成员是 `a`，与第一张地图珊瑚主题的首成员同名。
+final List<CognitiveMapNote> _bakingQuad = <CognitiveMapNote>[
+  _note(
+    'a',
+    '烘焙面包的关键是面筋。揉面到扩展阶段，蒸汽让表皮脆，烤箱前十分钟不要开门。',
+    tags: const <String>['厨房'],
+  ),
+  _note(
+    'x',
+    '烘焙蛋糕先打发蛋白到硬性发泡。温度低了会塌，烤箱要提前预热，模具不要抹太多油。',
+    tags: const <String>['厨房'],
+  ),
+  _note(
+    'y',
+    '烘焙饼干黄油要软化到手指压出坑。时间差两分钟颜色就不一样，出炉后还要在烤盘上放凉。',
+    tags: const <String>['厨房'],
+  ),
+  _note(
+    'z',
+    '烘焙的温度和时间要记下来。面团发酵看体积不看钟，烤箱温差大就先测温再定配方。',
+    tags: const <String>['厨房'],
+  ),
+];
+
 void main() {
   group('认知地图引擎', () {
     test('MAP-01 跨标签的同一主题会被聚到一起', () {
@@ -467,6 +534,70 @@ void main() {
       expect(bakingTheme, isNot(reefBefore));
       expect(bakingTheme, isNot(photoBefore));
       expect(second.themes.length, 3);
+    });
+
+    test('MAP-01 新主题的 ID 不与沿用下来的旧主题撞车', () {
+      // 第一张地图：珊瑚 a/b/c/d（首成员 a）+ 摄影 p/q/r。
+      final first = buildCognitiveMap(<CognitiveMapNote>[
+        ..._coralNotes,
+        ..._photoTrio,
+      ]);
+      final coralBefore = _themeOf(first, 'a');
+      final photoBefore = _themeOf(first, 'p');
+      expect(coralBefore, isNotNull);
+      expect(photoBefore, isNotNull);
+      expect(photoBefore, isNot(coralBefore));
+
+      // 重建：a 改成烘焙内容（首成员仍是 a），再加 x/y/z 组成烘焙主题；
+      // 珊瑚只剩 b/c/d，摄影成员不变。
+      final rebuilt = <CognitiveMapNote>[
+        ..._coralNotes.skip(1),
+        ..._photoTrio,
+        ..._bakingQuad,
+      ];
+      final second = buildCognitiveMap(rebuilt, previous: first);
+
+      // 珊瑚沿用原 ID，留下的笔记位置不动。
+      expect(_themeOf(second, 'b'), coralBefore, reason: '珊瑚主题应沿用旧 ID');
+      expect(_themeOf(second, 'c'), coralBefore);
+      expect(_themeOf(second, 'd'), coralBefore);
+      for (final noteId in <String>['b', 'c', 'd']) {
+        final before = first.pointFor(noteId);
+        final after = second.pointFor(noteId);
+        expect(before, isNotNull);
+        expect(after, isNotNull);
+        expect(after!.x, closeTo(before!.x, 1e-9), reason: '$noteId 的 x 应保持');
+        expect(after.y, closeTo(before.y, 1e-9), reason: '$noteId 的 y 应保持');
+      }
+
+      // 烘焙拿到独立 ID：既不是珊瑚的，也不是摄影的。
+      final bakeAfter = _themeOf(second, 'a');
+      expect(bakeAfter, isNotNull);
+      expect(bakeAfter, isNot(coralBefore), reason: '新主题不能复用旧主题 ID');
+      expect(bakeAfter, isNot(photoBefore));
+      expect(_themeOf(second, 'x'), bakeAfter);
+      expect(_themeOf(second, 'y'), bakeAfter);
+      expect(_themeOf(second, 'z'), bakeAfter);
+
+      // 两组笔记不混进彼此的主题。
+      expect(_themeOf(second, 'b'), isNot(bakeAfter));
+      expect(_themeOf(second, 'x'), isNot(coralBefore));
+      expect(_themeOf(second, 'p'), photoBefore, reason: '摄影主题应沿用旧 ID');
+
+      // 主题 ID 全局唯一，且与第一张地图的主题 ID 不重号。
+      final ids = second.themes.map((theme) => theme.id).toList();
+      expect(ids.toSet().length, ids.length, reason: '主题 ID 不能重复');
+      final firstIds = first.themes.map((theme) => theme.id).toSet();
+      for (final theme in second.themes) {
+        if (theme.id == coralBefore || theme.id == photoBefore) {
+          continue;
+        }
+        expect(firstIds.contains(theme.id), isFalse, reason: '新 ID 要避开旧地图');
+      }
+
+      // 同一份输入配同一张旧地图，重复重建结果完全一致。
+      final again = buildCognitiveMap(rebuilt, previous: first);
+      expect(_signature(again), _signature(second));
     });
 
     test('MAP-01 多级标签整体剥离，不把标签路径当正文', () {

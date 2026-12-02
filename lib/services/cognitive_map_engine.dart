@@ -950,15 +950,46 @@ CognitiveMapData _layout({
 
   final themePoints = <String, ({double x, double y})>{};
   final themeIds = <int, String>{};
-  var fresh = 0;
   final themeCount = ordered.length;
+
+  // ID 分两轮发：先让匹配上旧主题的格子占住旧 ID，再给新主题发新 ID。
+  //
+  // 新 ID 用「首成员 id + 序号」拼，和上一张地图是同一套规则。珊瑚主题当年
+  // 就叫 `theme_a_0`；重建时 a 被改成烘焙内容、烘焙又恰好以 a 为首成员，照旧
+  // 写法会再拼出一个 `theme_a_0`，与沿用下来的珊瑚 ID 撞上——两个主题共用一个
+  // ID，中心互相覆盖，两组笔记也被并进同一组。所以新 ID 必须避开上一张地图的
+  // 全部主题 ID 和本轮已经发出去的 ID。
+  final takenIds = <String>{
+    for (final theme in previousThemes) theme.id,
+    ...previousMembers.keys,
+  };
   for (var i = 0; i < themeCount; i++) {
     final reuse = matched[i];
-    final id = reuse?.id ?? 'theme_${docs[ordered[i].members.first].id}_$fresh';
     if (reuse == null) {
-      fresh++;
+      continue;
     }
-    themeIds[i] = id;
+    themeIds[i] = reuse.id;
+    takenIds.add(reuse.id);
+  }
+  var fresh = 0;
+  for (var i = 0; i < themeCount; i++) {
+    if (themeIds.containsKey(i)) {
+      continue;
+    }
+    final seed = 'theme_${docs[ordered[i].members.first].id}_';
+    var candidate = '$seed$fresh';
+    while (takenIds.contains(candidate)) {
+      fresh++;
+      candidate = '$seed$fresh';
+    }
+    fresh++;
+    themeIds[i] = candidate;
+    takenIds.add(candidate);
+  }
+
+  for (var i = 0; i < themeCount; i++) {
+    final id = themeIds[i]!;
+    final reuse = matched[i];
     if (reuse != null) {
       themePoints[id] = (x: reuse.x, y: reuse.y);
     } else {
