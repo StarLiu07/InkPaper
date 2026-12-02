@@ -92,6 +92,42 @@ class AppLocalizationsSimple {
       : _t('randomWalkRecapDays').replaceAll('{days}', '$days');
   String randomWalkRecapStep(int step) =>
       _t('randomWalkRecapStep').replaceAll('{step}', '$step');
+  String get cognitiveMap => _t('cognitiveMap');
+  String get cognitiveMapRefresh => _t('cognitiveMapRefresh');
+  String get cognitiveMapThemes => _t('cognitiveMapThemes');
+  String get cognitiveMapRefreshFailed => _t('cognitiveMapRefreshFailed');
+  String get cognitiveMapRetry => _t('cognitiveMapRetry');
+  String get cognitiveMapZoomIn => _t('cognitiveMapZoomIn');
+  String get cognitiveMapZoomOut => _t('cognitiveMapZoomOut');
+  String get cognitiveMapOverview => _t('cognitiveMapOverview');
+  String get cognitiveMapAllTime => _t('cognitiveMapAllTime');
+  String get cognitiveMapTagFilter => _t('cognitiveMapTagFilter');
+  String get cognitiveMapAllTags => _t('cognitiveMapAllTags');
+  String get cognitiveMapEmptyMonth => _t('cognitiveMapEmptyMonth');
+  String get cognitiveMapClearFilter => _t('cognitiveMapClearFilter');
+  String get cognitiveMapBuilding => _t('cognitiveMapBuilding');
+  String get cognitiveMapStageCollecting => _t('cognitiveMapStageCollecting');
+  String get cognitiveMapStageComparing => _t('cognitiveMapStageComparing');
+  String get cognitiveMapStageGrouping => _t('cognitiveMapStageGrouping');
+  String get cognitiveMapStageLayout => _t('cognitiveMapStageLayout');
+  String get cognitiveMapEmptyLibrary => _t('cognitiveMapEmptyLibrary');
+  String get cognitiveMapEmptyLibraryHint =>
+      _t('cognitiveMapEmptyLibraryHint');
+  String get cognitiveMapFailed => _t('cognitiveMapFailed');
+  String get cognitiveMapNoteMissing => _t('cognitiveMapNoteMissing');
+  String get cognitiveMapUngrouped => _t('cognitiveMapUngrouped');
+  String get cognitiveMapUngroupedHint => _t('cognitiveMapUngroupedHint');
+  String get cognitiveMapNoNotesInRange => _t('cognitiveMapNoNotesInRange');
+  String get cognitiveMapRepresentative => _t('cognitiveMapRepresentative');
+  String get cognitiveMapBrowseByTime => _t('cognitiveMapBrowseByTime');
+  String get cognitiveMapEmptyNote => _t('cognitiveMapEmptyNote');
+  String cognitiveMapSemantics(int themes, int notes) => _t(
+    'cognitiveMapSemantics',
+  ).replaceAll('{themes}', '$themes').replaceAll('{notes}', '$notes');
+  String cognitiveMapNoteCount(int count) =>
+      _t('cognitiveMapNoteCount').replaceAll('{count}', '$count');
+  String cognitiveMapThemeRange(int count) =>
+      _t('cognitiveMapThemeRange').replaceAll('{count}', '$count');
   String get imageGallery => _t('imageGallery', fallback: '有图片');
   String get videoGallery => _t('videoGallery', fallback: '有视频');
   String get mediaFilter => _t('mediaFilter', fallback: '筛选');
