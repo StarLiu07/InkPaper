@@ -6,7 +6,7 @@ InkPaper is an Android note-taking app for personal knowledge capture. Notes liv
 
 ## Current Version
 
-`1.1.151`
+`1.1.152`
 
 The current source has passed Android device installation checks. See the release page for public downloads.
 
@@ -82,7 +82,7 @@ sdkmanager --licenses
 The app version is managed in `pubspec.yaml`, where `x.y.z` is the semantic version and `+N` is the build number:
 
 ```yaml
-version: 1.1.151+10251
+version: 1.1.152+10252
 ```
 
 When preparing a new build version, bump both the `x.y.z` patch and `+N` and update the current version in both READMEs. `dart tool/inkpaper.dart store-check` verifies that they match.

@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.152] - 2026-12-02
+
+### Added
+
+- **Split into cards**: break a long note into a few short cards, edit them before saving.
+- **Card back-links**: saved cards link back to the original note, visible from both sides.
+
+### Improved
+
+- **Failed back-links**: cards that did not link back are marked, so you can retry just those.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
+---
+
 ## [1.1.151] - 2026-11-30
 
 ### Improved
