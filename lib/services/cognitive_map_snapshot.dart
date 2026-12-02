@@ -320,7 +320,8 @@ class CognitiveMapSnapshotStore {
         await _deleteQuietly(staging);
         return false;
       }
-      await staging.rename(file.path);
+      // 暂存已经异步写完。正式替换紧跟同步检查，避免两者之间发生失效。
+      staging.renameSync(file.path);
       return true;
     } on Object {
       // 临时文件留在原地没有意义，能删就删掉；删不掉也不影响正式文件。

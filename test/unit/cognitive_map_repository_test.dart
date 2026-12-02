@@ -832,6 +832,48 @@ void main() {
     });
   });
 
+  test('CM-22 追平用尽后旧图也会隐藏本轮已被删除的笔记', () async {
+    await seed(<Note>[
+      _note('a', tags: <String>['技术']),
+      _note('b', tags: <String>['技术']),
+    ]);
+    final service = DatabaseService();
+    final fake = _FakeBuild();
+    final store =
+        CognitiveMapSnapshotStore(directoryProvider: () async => tempDir);
+    final repo = CognitiveMapRepository(
+      databaseService: service,
+      snapshotStore: store,
+      build: (notes, previous) async {
+        final result = await fake.call(notes, previous);
+        if (fake.calls >= 2 && fake.calls <= 4) {
+          final b = (await service.getNoteById('b'))!;
+          await service.updateNote(b.copyWith(content: '第 ${fake.calls} 次编辑'));
+        } else if (fake.calls == 5) {
+          await service.softDeleteNote('a');
+        }
+        return result;
+      },
+    );
+    addTearDown(repo.dispose);
+    final sub = repo.watch().listen((_) {});
+    addTearDown(sub.cancel);
+    await _waitUntil(
+      () => repo.state.status == CognitiveMapStatus.ready && !repo.isBuilding,
+    );
+    expect(repo.state.data!.pointFor('a'), isNotNull);
+
+    await repo.refresh();
+
+    expect(fake.calls, 5);
+    expect(repo.state.status, CognitiveMapStatus.ready);
+    expect(repo.state.data!.pointFor('a'), isNull);
+    expect(repo.state.data!.pointFor('b'), isNotNull);
+    expect(repo.state.data!.themes.single.title, endsWith('-v1'));
+    final previousSnapshot = await store.load(algorithmVersion: 'map-1');
+    expect(previousSnapshot!.data.themes.single.title, endsWith('-v1'));
+  });
+
   group('待重建状态', () {
     test('CM-21 关掉地图期间新增笔记，重新订阅自己建图', () async {
       await seed(<Note>[

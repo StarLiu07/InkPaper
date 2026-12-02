@@ -501,6 +501,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
 
     final List<CognitiveMapNote> notes;
     final List<String> entries;
+    final Set<String> visibleIds;
     try {
       final total = await _safeCount();
       final pending = _pendingDeleteIds();
@@ -552,7 +553,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
 
       notes = collected;
       entries = digests;
-      _visibleIds = ids;
+      visibleIds = ids;
     } on Object catch (e) {
       _publishFailure('读取笔记失败：$e');
       return;
@@ -563,6 +564,14 @@ class CognitiveMapRepository implements CognitiveMapSource {
     }
 
     if (notes.isEmpty) {
+      if (_revision() != revisionBefore) {
+        await _keepPreviousOnStale(
+          generation: generation,
+          exhausted: chaseExhausted,
+        );
+        return;
+      }
+      _visibleIds = visibleIds;
       _baseData = null;
       _emit(const CognitiveMapState.emptyLibrary());
       await _clearSnapshotQuietly();
@@ -593,7 +602,10 @@ class CognitiveMapRepository implements CognitiveMapSource {
 
     if (_revision() != revisionBefore) {
       // 建图期间库又变了：这份结果已经过期。追平次数用尽也不能拿它当有效结果。
-      _keepPreviousOnStale(exhausted: chaseExhausted);
+      await _keepPreviousOnStale(
+        generation: generation,
+        exhausted: chaseExhausted,
+      );
       return;
     }
 
@@ -626,14 +638,16 @@ class CognitiveMapRepository implements CognitiveMapSource {
     }
 
     if (_disposed || generation != _generation) {
-      // 写入期间被作废：磁盘上没留下这份数据，内存里也不认它。重跑由
-      // [_runLoop] 的世代比对负责，这里只负责「什么都别发」。
+      // 允许磁盘保留在变更前已经完成替换的快照。内存丢弃本轮结果，
+      // 由 [_runLoop] 检测世代变化后重跑。
       return;
     }
     if (_revision() != revisionBefore) {
-      // 落盘期间库又变了（改名那一刻之后写进来的也算）：磁盘上没留下这份
-      // 数据（提交闸拦住了），内存里也不认它，等下一轮按新语料重来。
-      _keepPreviousOnStale(exhausted: chaseExhausted);
+      // 库可能刚在文件替换完成后变化。按最新语料重跑，跳过本轮发布。
+      await _keepPreviousOnStale(
+        generation: generation,
+        exhausted: chaseExhausted,
+      );
       return;
     }
     if (!committed && !writeFailed) {
@@ -642,6 +656,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
       debugPrint('CognitiveMapRepository: 快照提交被拦下，本轮结果仅用于展示');
     }
 
+    _visibleIds = visibleIds;
     _baseData = data;
     _emit(_compose(status: CognitiveMapStatus.ready));
   }
@@ -651,7 +666,10 @@ class CognitiveMapRepository implements CognitiveMapSource {
   /// [exhausted] 为 true 表示连续写入已经追了 [_maxChaseRounds] 轮。这时不再排
   /// 下一轮（否则永远追不完），但**也不因此放行过期结果** —— 手上留着的仍是
   /// 上一份完整的、和磁盘一致的图，下一次 [watch] 或 [refresh] 再来。
-  void _keepPreviousOnStale({required bool exhausted}) {
+  Future<void> _keepPreviousOnStale({
+    required int generation,
+    required bool exhausted,
+  }) async {
     if (_disposed) {
       return;
     }
@@ -664,7 +682,14 @@ class CognitiveMapRepository implements CognitiveMapSource {
     }
     _rerunRequested = false;
     if (_baseData != null) {
-      // 手上这份仍是完整的、和磁盘一致的上一版图，可以继续展示。
+      // 沿用上一次有效的布局，用库里当前的可见集合隐藏已删或归档的点。
+      final visible = await _visibleNoteIds();
+      if (_disposed || generation != _generation) {
+        return;
+      }
+      if (visible != null) {
+        _visibleIds = visible;
+      }
       _emit(_compose(status: CognitiveMapStatus.ready));
     } else {
       _publishFailure('笔记变动太频繁，稍后再试');
