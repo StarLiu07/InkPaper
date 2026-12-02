@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Note body fonts**: choose a separate font for note text.
 - **Interface fonts**: import your own font.
-- **App updates**: download the installer from Quark Drive.
+- **App updates**: select a download source from a dropdown that defaults to Quark Drive.
 
 ### Improved
 

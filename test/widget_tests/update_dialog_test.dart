@@ -65,8 +65,17 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
-FontWeight? _weightOf(WidgetTester tester, String text) =>
-    tester.widget<Text>(find.text(text)).style?.fontWeight;
+Future<void> _openSourceMenu(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('选择下载源'));
+  await tester.pumpAndSettle();
+}
+
+Finder _sourceOption(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CheckedPopupMenuItem<dynamic>,
+      ),
+    );
 
 void main() {
   group('更新弹窗 — 提示态', () {
@@ -86,8 +95,8 @@ void main() {
       expect(find.textContaining('安装包 50.0 MB'), findsOneWidget);
       expect(find.text('下载源'), findsOneWidget);
       expect(find.text('夸克网盘'), findsOneWidget);
-      expect(find.text('Gitee'), findsOneWidget);
-      expect(find.text('GitHub'), findsOneWidget);
+      expect(find.text('Gitee'), findsNothing);
+      expect(find.text('GitHub'), findsNothing);
     });
 
     testWidgets('UD-03 展示更新内容', (tester) async {
@@ -107,7 +116,8 @@ void main() {
       await _open(tester, _result(withApk: false, source: 'github'));
 
       expect(find.text('打开网盘下载'), findsOneWidget);
-      await tester.tap(find.text('GitHub'));
+      await _openSourceMenu(tester);
+      await tester.tap(_sourceOption('GitHub'));
       await tester.pumpAndSettle();
       expect(find.text('前往发布页'), findsOneWidget);
       expect(find.text('立即更新'), findsNothing);
@@ -167,13 +177,9 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await _open(tester, _result());
 
-      expect(_weightOf(tester, '夸克网盘'), FontWeight.w600);
-      expect(_weightOf(tester, 'Gitee'), FontWeight.w400);
-      expect(_weightOf(tester, 'GitHub'), FontWeight.w400);
-      expect(
-        tester.getTopLeft(find.text('夸克网盘')).dx,
-        lessThan(tester.getTopLeft(find.text('Gitee')).dx),
-      );
+      expect(find.text('夸克网盘'), findsOneWidget);
+      expect(find.text('Gitee'), findsNothing);
+      expect(find.text('GitHub'), findsNothing);
       await tester.tap(find.text('打开网盘下载'));
       await tester.pumpAndSettle();
       expect(calls.single.method, 'launch');
@@ -182,26 +188,42 @@ void main() {
       expect(arguments['useWebView'], isFalse);
     });
 
-    testWidgets('UD-10 点 GitHub 把选中态切过去', (tester) async {
+    testWidgets('UD-10 下拉按顺序展示三项并可切换到备用源', (tester) async {
       await _open(tester, _result());
+      await _openSourceMenu(tester);
+      final options = tester.widgetList<CheckedPopupMenuItem<dynamic>>(
+        find.byWidgetPredicate(
+          (widget) => widget is CheckedPopupMenuItem<dynamic>,
+        ),
+      );
+      expect(options.map((item) => (item.child! as Text).data), [
+        '夸克网盘',
+        'Gitee',
+        'GitHub',
+      ]);
+      expect(options.map((item) => item.checked), [true, false, false]);
 
-      await tester.tap(find.text('GitHub'));
+      await tester.tap(_sourceOption('GitHub'));
       await tester.pumpAndSettle();
+      expect(find.text('GitHub'), findsOneWidget);
+      expect(find.text('Gitee'), findsNothing);
+      expect(find.text('夸克网盘'), findsNothing);
+      expect(find.text('立即更新'), findsOneWidget);
 
-      expect(_weightOf(tester, 'GitHub'), FontWeight.w600);
-      expect(_weightOf(tester, 'Gitee'), FontWeight.w400);
-      expect(_weightOf(tester, '夸克网盘'), FontWeight.w400);
+      await _openSourceMenu(tester);
+      await tester.tap(_sourceOption('Gitee'));
+      await tester.pumpAndSettle();
+      expect(find.text('Gitee'), findsOneWidget);
       expect(find.text('立即更新'), findsOneWidget);
     });
 
     testWidgets('UD-11 只有 GitHub 直链时仍可切换到它立即更新', (tester) async {
       await _open(tester, _result(source: 'github'));
-
+      await _openSourceMenu(tester);
       expect(find.text('Gitee'), findsOneWidget);
-      await tester.tap(find.text('GitHub'));
+      await tester.tap(_sourceOption('GitHub'));
       await tester.pumpAndSettle();
       expect(find.text('GitHub'), findsOneWidget);
-      expect(_weightOf(tester, 'GitHub'), FontWeight.w600);
       expect(find.text('立即更新'), findsOneWidget);
     });
   });

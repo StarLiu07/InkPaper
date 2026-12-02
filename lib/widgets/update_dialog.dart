@@ -518,68 +518,54 @@ class _UpdateDialogState extends State<_UpdateDialog>
           '下载源',
           style: TextStyle(fontSize: 12, height: 1.2, color: subtle),
         ),
-        for (final option in _DownloadSource.values)
-          _buildSourceChip(option, subtle),
+        PopupMenuButton<_DownloadSource>(
+          tooltip: '选择下载源',
+          position: PopupMenuPosition.under,
+          onSelected: (source) => setState(() {
+            _source = source;
+            _error = null;
+          }),
+          itemBuilder: (context) => [
+            for (final option in _DownloadSource.values)
+              CheckedPopupMenuItem(
+                value: option,
+                checked: option == _source,
+                child: Text(_sourceLabel(option)),
+              ),
+          ],
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _sourceLabel(_source),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _accentColor,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.expand_more_rounded,
+                  size: 18,
+                  color: _accentColor,
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildSourceChip(
-    _DownloadSource source,
-    Color subtle,
-  ) {
-    final label = switch (source) {
-      _DownloadSource.quark => '夸克网盘',
-      _DownloadSource.gitee => 'Gitee',
-      _DownloadSource.github => 'GitHub',
-    };
-    final selected = _source == source;
-    final accent = _accentColor;
-    return InkWell(
-      onTap: () => setState(() {
-        _source = source;
-        _error = null;
-      }),
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected
-                ? accent.withValues(alpha: 0.55)
-                : subtle.withValues(alpha: 0.28),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (source == _DownloadSource.quark) ...[
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.2,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? accent : subtle,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  String _sourceLabel(_DownloadSource source) => switch (source) {
+        _DownloadSource.quark => '夸克网盘',
+        _DownloadSource.gitee => 'Gitee',
+        _DownloadSource.github => 'GitHub',
+      };
 
   /// 弹窗里的 Markdown 走紧凑样式：标题不放大，读起来像一段正文。
   MarkdownStyleSheet _notesStyle(Color subtle) {
