@@ -78,8 +78,8 @@ class CognitiveMapPoint {
     this.themeId,
     this.monthKey,
     this.tags = const <String>[],
-  }) : assert(x >= 0 && x <= 1, 'x 必须归一化到 0–1'),
-       assert(y >= 0 && y <= 1, 'y 必须归一化到 0–1');
+  })  : assert(x >= 0 && x <= 1, 'x 必须归一化到 0–1'),
+        assert(y >= 0 && y <= 1, 'y 必须归一化到 0–1');
 
   final String noteId;
 
@@ -147,8 +147,8 @@ class CognitiveMapTheme {
     required this.y,
     this.keywords = const <String>[],
     this.representativeNoteIds = const <String>[],
-  }) : assert(x >= 0 && x <= 1, 'x 必须归一化到 0–1'),
-       assert(y >= 0 && y <= 1, 'y 必须归一化到 0–1');
+  })  : assert(x >= 0 && x <= 1, 'x 必须归一化到 0–1'),
+        assert(y >= 0 && y <= 1, 'y 必须归一化到 0–1');
 
   final String id;
 
@@ -201,13 +201,13 @@ class CognitiveMapTheme {
 
   @override
   int get hashCode => Object.hash(
-    id,
-    title,
-    x,
-    y,
-    Object.hashAll(keywords),
-    Object.hashAll(representativeNoteIds),
-  );
+        id,
+        title,
+        x,
+        y,
+        Object.hashAll(keywords),
+        Object.hashAll(representativeNoteIds),
+      );
 
   @override
   String toString() => 'CognitiveMapTheme($id, $title)';
@@ -221,8 +221,8 @@ class CognitiveMapData {
   CognitiveMapData({
     required List<CognitiveMapPoint> points,
     required List<CognitiveMapTheme> themes,
-  }) : points = List<CognitiveMapPoint>.unmodifiable(points),
-       themes = List<CognitiveMapTheme>.unmodifiable(themes);
+  })  : points = List<CognitiveMapPoint>.unmodifiable(points),
+        themes = List<CognitiveMapTheme>.unmodifiable(themes);
 
   final List<CognitiveMapPoint> points;
   final List<CognitiveMapTheme> themes;
@@ -243,7 +243,8 @@ class CognitiveMapData {
     final keys = <String>{
       for (final point in points)
         if (point.monthKey case final key?) key,
-    }.toList()..sort();
+    }.toList()
+      ..sort();
     return keys;
   }
 
@@ -287,10 +288,11 @@ class CognitiveMapData {
     final visible = themes
         .where((theme) => (counts[theme.id] ?? 0) > 0)
         .toList(growable: false);
-    return visible..sort((left, right) {
-      final byCount = (counts[right.id] ?? 0).compareTo(counts[left.id] ?? 0);
-      return byCount != 0 ? byCount : left.title.compareTo(right.title);
-    });
+    return visible
+      ..sort((left, right) {
+        final byCount = (counts[right.id] ?? 0).compareTo(counts[left.id] ?? 0);
+        return byCount != 0 ? byCount : left.title.compareTo(right.title);
+      });
   }
 
   /// 当前范围内的未归组笔记。
@@ -360,11 +362,11 @@ class CognitiveMapState {
 
   /// 空库。
   const CognitiveMapState.emptyLibrary()
-    : status = CognitiveMapStatus.emptyLibrary,
-      data = null,
-      stage = null,
-      progress = null,
-      message = null;
+      : status = CognitiveMapStatus.emptyLibrary,
+        data = null,
+        stage = null,
+        progress = null,
+        message = null;
 
   final CognitiveMapStatus status;
 
