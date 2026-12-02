@@ -1,6 +1,7 @@
 import 'dart:convert'; // Added for jsonEncode and jsonDecode
 import 'package:flutter/foundation.dart';
 import 'package:inkpaper/config/app_config.dart';
+import 'package:inkpaper/models/cognitive_map_models.dart';
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/sort_order.dart';
@@ -1303,6 +1304,97 @@ class DatabaseService {
       orderBy: 'createdAt DESC, id DESC',
       limit: limit,
     );
+  }
+
+  // ── 认知地图（MAP-02）───────────────────────────────────────────────
+  //
+  // 建图只用到「正文 + 创建时间 + 标签」三列。`SELECT *` 会把 resourceList /
+  // relations 这些用不上的 JSON 一起读出来再解析，整库上万条时纯属白花时间。
+  // 这里单独开一条窄列 + `(createdAt, id)` 游标的读取路径：
+  //
+  // - 可见口径与首页一致：只取 `rowStatus = 'NORMAL'`。归档（ARCHIVED）与回收站
+  //   （DELETED）都不进地图；「刚点了删除、还在撤销窗口里」是内存状态，由调用方
+  //   按 id 过滤。
+  // - 游标与 [noteRowsAfter] 同一套：中途删笔记不会像 OFFSET 那样跳行。
+  Future<List<CognitiveMapNote>> cognitiveMapNotesAfter({
+    required int limit,
+    String? afterCreatedAt,
+    String? afterId,
+  }) async {
+    if (limit <= 0) {
+      return const <CognitiveMapNote>[];
+    }
+
+    final db = await database;
+    final hasCursor = afterCreatedAt != null && afterId != null;
+    final where = "IFNULL(rowStatus, 'NORMAL') = 'NORMAL'"
+        "${hasCursor ? ' AND (createdAt < ? OR (createdAt = ? AND id < ?))' : ''}";
+    final whereArgs =
+        hasCursor ? <Object?>[afterCreatedAt, afterCreatedAt, afterId] : null;
+
+    final rows = await db.query(
+      viewActiveNotes,
+      columns: const <String>['id', 'content', 'createdAt', 'tags'],
+      where: where,
+      whereArgs: whereArgs,
+      orderBy: 'createdAt DESC, id DESC',
+      limit: limit,
+    );
+
+    return <CognitiveMapNote>[
+      for (final row in rows)
+        CognitiveMapNote(
+          id: row['id']?.toString() ?? '',
+          content: row['content']?.toString() ?? '',
+          createdAtIso: row['createdAt']?.toString() ?? '',
+          tags: _splitNoteTags(row['tags']?.toString()),
+        ),
+    ];
+  }
+
+  /// 认知地图可读的笔记条数。与 [cognitiveMapNotesAfter] 同一套过滤，用来算进度。
+  Future<int> getCognitiveMapNoteCount() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS count FROM $viewActiveNotes '
+      "WHERE IFNULL(rowStatus, 'NORMAL') = 'NORMAL'",
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
+  /// 当前可见（可进地图）的笔记 id 集合。
+  ///
+  /// 跨重启复用快照时先拿它核对：快照里那些已被删除或归档的笔记要先从地图上
+  /// 摘掉，不能等重建完成才消失。
+  Future<Set<String>> getCognitiveMapVisibleNoteIds() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT id FROM $viewActiveNotes '
+      "WHERE IFNULL(rowStatus, 'NORMAL') = 'NORMAL'",
+    );
+    final ids = <String>{};
+    for (final row in rows) {
+      final id = row['id']?.toString();
+      if (id != null && id.isNotEmpty) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  /// 库里的标签是逗号拼起来的字符串；空段与首尾空白都丢掉。
+  static List<String> _splitNoteTags(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return const <String>[];
+    }
+    final tags = <String>[];
+    for (final part in raw.split(',')) {
+      final trimmed = part.trim();
+      if (trimmed.isNotEmpty) {
+        tags.add(trimmed);
+      }
+    }
+    return tags;
   }
 
   // 获取数据库大小（估算值，单位：字节）
