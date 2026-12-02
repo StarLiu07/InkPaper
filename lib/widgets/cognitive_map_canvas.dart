@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:inkpaper/models/cognitive_map_models.dart';
+import 'package:inkpaper/widgets/cognitive_map_terrain.dart';
 
 /// 认知地图画布的视图控制。
 ///
@@ -26,7 +27,7 @@ class CognitiveMapController {
 /// 认知地图画布。
 ///
 /// 只负责「把快照画出来 + 接手势」，不读库、不算主题：
-/// - 主题区域用墨绿色块表达，色块越深表示局部笔记越密；
+/// - 主题区域用灰阶地形表示，笔记密集处颜色更深；
 /// - 缩到全览时优先显示主题名与计数，放大后单条笔记点才可点；
 /// - 切月份、切标签只改高亮与计数，坐标来自快照，不随筛选变化；
 /// - 绘制前先按视口裁剪，再按屏幕密度合并，避免大库逐点铺满。
@@ -66,8 +67,8 @@ class CognitiveMapCanvas extends StatefulWidget {
   /// 浅色纸面与深色纸面，和随机漫步保持同一套纸色。
   static Color paperColor(ThemeData theme) =>
       theme.brightness == Brightness.dark
-      ? const Color(0xFF191D1C)
-      : const Color(0xFFF7F6F1);
+          ? const Color(0xFF191D1C)
+          : const Color(0xFFF7F6F1);
 
   @override
   State<CognitiveMapCanvas> createState() => _CognitiveMapCanvasState();
@@ -104,9 +105,7 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
 
   /// 当前月份 + 标签范围内、可以点选的笔记。
   final _inRange = <String>{};
-
-  final _themeCenters = <String, Offset>{};
-  final _themeRadii = <String, double>{};
+  var _hiddenAtLayout = const <String>{};
 
   List<_Blob> _blobs = const <_Blob>[];
 
@@ -131,7 +130,7 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
     if (!identical(oldWidget.data, widget.data) ||
         oldWidget.monthKey != widget.monthKey ||
         oldWidget.tag != widget.tag ||
-        !_sameIds(oldWidget.hiddenNoteIds, widget.hiddenNoteIds)) {
+        !_sameIds(_hiddenAtLayout, widget.hiddenNoteIds)) {
       _dirty = true;
     }
   }
@@ -203,61 +202,57 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
   }
 
   Offset _project(double x, double y, Size size) => Offset(
-    _padding + x * math.max(1, size.width - 2 * _padding),
-    _padding + y * math.max(1, size.height - 2 * _padding),
-  );
+        _padding + x * math.max(1, size.width - 2 * _padding),
+        _padding + y * math.max(1, size.height - 2 * _padding),
+      );
 
   void _computeLayout(Size size) {
     _dirty = false;
     _positions.clear();
     _inRange.clear();
-    _themeCenters.clear();
-    _themeRadii.clear();
 
     final data = widget.data;
     final hidden = widget.hiddenNoteIds;
+    _hiddenAtLayout = Set.of(hidden);
+    final groupedPositions = <String, List<Offset>>{};
     for (final point in data.points) {
       if (hidden.contains(point.noteId)) {
         continue;
       }
-      _positions[point.noteId] = _project(point.x, point.y, size);
+      final position = _project(point.x, point.y, size);
+      _positions[point.noteId] = position;
       if (_matches(point)) {
         _inRange.add(point.noteId);
+        if (point.themeId case final themeId?) {
+          (groupedPositions[themeId] ??= []).add(position);
+        }
       }
     }
 
     final minSide = math.min(size.width, size.height);
-    final rangeCounts = <String, int>{};
-    for (final id in _inRange) {
-      final themeId = data.pointFor(id)?.themeId;
-      if (themeId == null) {
-        continue;
-      }
-      rangeCounts[themeId] = (rangeCounts[themeId] ?? 0) + 1;
-    }
     var maxCount = 1;
-    for (final count in rangeCounts.values) {
-      if (count > maxCount) {
-        maxCount = count;
-      }
+    for (final positions in groupedPositions.values) {
+      maxCount = math.max(maxCount, positions.length);
     }
 
     final blobs = <_Blob>[];
     for (final theme in data.themes) {
       final center = _project(theme.x, theme.y, size);
-      final count = rangeCounts[theme.id] ?? 0;
-      // 面积有上限：条数翻倍只让半径涨到 1.4 倍左右。
+      final positions = groupedPositions[theme.id] ?? const <Offset>[];
+      final count = positions.length;
       final ratio = count / maxCount;
       final radius = minSide * (0.052 + 0.088 * math.sqrt(ratio));
-      _themeCenters[theme.id] = center;
-      _themeRadii[theme.id] = radius;
       blobs.add(
         _Blob(
           theme: theme,
           center: center,
-          radius: radius,
+          hitRadius: radius,
           count: count,
           ratio: ratio,
+          terrain: CognitiveMapTerrain.build(
+            positions,
+            (minSide * 0.12).clamp(24.0, 58.0),
+          ),
         ),
       );
     }
@@ -316,18 +311,20 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
   String? _nearestTheme(Offset scene, double slop) {
     String? best;
     var bestScore = 1.0;
-    for (final entry in _themeCenters.entries) {
-      final radius = _themeRadii[entry.key] ?? 0;
-      final distance = (entry.value - scene).distance;
-      final reachable = math.max(radius, slop);
-      if (distance > reachable) {
+    for (final blob in _blobs) {
+      final distance = (blob.center - scene).distance;
+      final reachable = math.max(blob.hitRadius, slop);
+      final terrain = blob.terrain;
+      final inTerrain = terrain != null &&
+          terrain.bounds.contains(scene) &&
+          terrain.bands.first.contains(scene);
+      if (distance > reachable && !inTerrain) {
         continue;
       }
-      // 按「离中心的比例」比，小的色块不会被大的盖住。
-      final score = distance / reachable;
+      final score = math.min(1.0, distance / reachable);
       if (score <= bestScore) {
         bestScore = score;
-        best = entry.key;
+        best = blob.theme.id;
       }
     }
     return best;
@@ -335,17 +332,19 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final paper = CognitiveMapCanvas.paperColor(Theme.of(context));
-    final ink = colors.onSurface;
+    final theme = Theme.of(context);
+    final paper = CognitiveMapCanvas.paperColor(theme);
+    final ink = theme.colorScheme.onSurface;
+    final terrainInk = theme.brightness == Brightness.dark
+        ? const Color(0xFFE6E6E6)
+        : const Color(0xFF222222);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = constraints.biggest.isFinite
-            ? constraints.biggest
-            : Size.zero;
+        final size =
+            constraints.biggest.isFinite ? constraints.biggest : Size.zero;
         if (size != _viewport) {
           _viewport = size;
           _dirty = true;
@@ -399,7 +398,7 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
                             hidden: widget.hiddenNoteIds,
                             scale: scale,
                             selectedThemeId: widget.selectedThemeId,
-                            blobColor: colors.primary,
+                            terrainInk: terrainInk,
                             inkColor: ink,
                             visible: visible,
                             labelFade: _labelFade(scale),
@@ -469,14 +468,16 @@ class _Blob {
   const _Blob({
     required this.theme,
     required this.center,
-    required this.radius,
+    required this.hitRadius,
     required this.count,
     required this.ratio,
+    required this.terrain,
   });
 
   final CognitiveMapTheme theme;
   final Offset center;
-  final double radius;
+  final double hitRadius;
+  final CognitiveMapTerrain? terrain;
 
   /// 当前范围内的条数，画在主题名下面。
   final int count;
@@ -495,7 +496,7 @@ class _MapPainter extends CustomPainter {
     required this.hidden,
     required this.scale,
     required this.selectedThemeId,
-    required this.blobColor,
+    required this.terrainInk,
     required this.inkColor,
     required this.visible,
     required this.labelFade,
@@ -509,46 +510,44 @@ class _MapPainter extends CustomPainter {
   final Set<String> hidden;
   final double scale;
   final String? selectedThemeId;
-  final Color blobColor;
+  final Color terrainInk;
   final Color inkColor;
   final Rect visible;
   final double labelFade;
 
   @override
   void paint(Canvas canvas, Size size) {
-    _paintBlobs(canvas);
+    _paintTerrain(canvas);
     _paintDots(canvas);
     _paintLabels(canvas);
   }
 
-  void _paintBlobs(Canvas canvas) {
+  void _paintTerrain(Canvas canvas) {
+    final fill = Paint();
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 0.8 / scale;
     for (final blob in blobs) {
-      final rect = Rect.fromCircle(center: blob.center, radius: blob.radius);
-      if (!visible.overlaps(rect)) {
+      final terrain = blob.terrain;
+      if (terrain == null || !visible.overlaps(terrain.bounds)) {
         continue;
       }
       final selected = blob.theme.id == selectedThemeId;
-      final alpha = blob.count == 0
-          ? 0.05
-          : (0.10 + 0.24 * blob.ratio) * (selected ? 1.35 : 1);
-      final shader = RadialGradient(
-        colors: [
-          blobColor.withValues(alpha: alpha.clamp(0.0, 0.46)),
-          blobColor.withValues(alpha: alpha * 0.55),
-          blobColor.withValues(alpha: 0),
-        ],
-        stops: const [0, 0.58, 1],
-      ).createShader(rect);
-      canvas.drawCircle(blob.center, blob.radius, Paint()..shader = shader);
+      final strength = (0.75 + 0.25 * blob.ratio) * (selected ? 1.3 : 1.0);
+      for (var i = 0; i < terrain.bands.length; i++) {
+        fill.color =
+            terrainInk.withValues(alpha: (0.056 + i * 0.010) * strength);
+        canvas.drawPath(terrain.bands[i], fill);
+      }
+      if (blob.count >= 3) {
+        line.color = terrainInk.withValues(alpha: 0.22 * strength);
+        canvas.drawPath(terrain.bands[1], line);
+        canvas.drawPath(terrain.bands[2], line);
+      }
       if (selected) {
-        canvas.drawCircle(
-          blob.center,
-          blob.radius * 0.9,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6 / scale
-            ..color = blobColor.withValues(alpha: 0.8),
-        );
+        line.color = terrainInk.withValues(alpha: 0.65);
+        canvas.drawPath(terrain.bands.first, line);
       }
     }
   }
@@ -557,6 +556,7 @@ class _MapPainter extends CustomPainter {
     // 屏幕密度合并：屏幕上一格 6px，放大后格子覆盖的场景变小，
     // 原本挤在一起的点会自然散成单条笔记。
     final cell = 6.0 / scale;
+    final detail = ((scale - 1.2) / 1.05).clamp(0.0, 1.0);
     final clusters = <int, _Cluster>{};
     for (final point in points) {
       if (hidden.contains(point.noteId)) {
@@ -568,15 +568,18 @@ class _MapPainter extends CustomPainter {
       }
       final key =
           (offset.dx / cell).floor() * 100003 + (offset.dy / cell).floor();
+      final ungrouped = point.themeId == null;
+      final matched = inRange.contains(point.noteId);
+      final alpha = matched
+          ? (ungrouped ? 0.08 + 0.58 * detail : 0.34 + 0.32 * detail)
+          : (ungrouped ? 0.04 + 0.07 * detail : 0.10);
       final cluster = clusters[key];
       if (cluster == null) {
-        clusters[key] = _Cluster(offset, inRange.contains(point.noteId));
+        clusters[key] = _Cluster(offset, alpha);
       } else {
-        cluster.add(inRange.contains(point.noteId));
+        cluster.add(alpha);
       }
     }
-    final strong = inkColor.withValues(alpha: 0.66);
-    final faint = inkColor.withValues(alpha: 0.12);
     final paint = Paint();
     for (final cluster in clusters.values) {
       final count = cluster.count;
@@ -584,7 +587,7 @@ class _MapPainter extends CustomPainter {
       final radius = single
           ? (scale >= 1.8 ? 3.2 : 2.0) / scale
           : math.min(2.0 + 1.5 * math.sqrt(count - 1), 7.5) / scale;
-      paint.color = Color.lerp(faint, strong, cluster.inRange / count)!;
+      paint.color = inkColor.withValues(alpha: cluster.totalAlpha / count);
       canvas.drawCircle(cluster.offset, radius, paint);
     }
   }
@@ -600,7 +603,8 @@ class _MapPainter extends CustomPainter {
       if (alpha <= 0.02) {
         continue;
       }
-      final offset = blob.center - Offset(painter.width / 2, painter.height / 2);
+      final offset =
+          blob.center - Offset(painter.width / 2, painter.height / 2);
       final rect = Rect.fromLTWH(
         offset.dx - 4,
         offset.dy - 4,
@@ -624,27 +628,23 @@ class _MapPainter extends CustomPainter {
   bool shouldRepaint(_MapPainter oldDelegate) =>
       oldDelegate.scale != scale ||
       oldDelegate.selectedThemeId != selectedThemeId ||
+      oldDelegate.terrainInk != terrainInk ||
+      oldDelegate.inkColor != inkColor ||
       !identical(oldDelegate.blobs, blobs) ||
       !identical(oldDelegate.points, points) ||
       oldDelegate.labelFade != labelFade;
 }
 
 class _Cluster {
-  _Cluster(this.offset, bool inRange)
-    : count = 1,
-      inRange = inRange ? 1 : 0;
+  _Cluster(this.offset, this.totalAlpha);
 
   final Offset offset;
-  int count;
+  int count = 1;
+  double totalAlpha;
 
-  /// 落在这一格里、且属于当前范围的条数。
-  int inRange;
-
-  void add(bool matched) {
+  void add(double alpha) {
     count++;
-    if (matched) {
-      inRange++;
-    }
+    totalAlpha += alpha;
   }
 }
 
