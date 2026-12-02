@@ -231,6 +231,13 @@ class CognitiveMapSnapshot {
 /// 快照目录的来源。测试注入临时目录，生产走应用私有目录。
 typedef CognitiveMapDirectoryProvider = Future<Directory> Function();
 
+/// 测试用：在暂存文件写完之后、正式替换之前插一段等待。
+///
+/// 只有这样才能把「写入途中被作废」这个时序稳定复现出来 —— 否则那段窗口在
+/// 真机上只有几毫秒，测试永远踩不准。默认 null，不影响生产路径。
+@visibleForTesting
+Future<void> Function()? debugSnapshotCommitGate;
+
 /// 快照的落盘读写。
 ///
 /// 两个硬要求：
@@ -282,7 +289,17 @@ class CognitiveMapSnapshotStore {
   }
 
   /// 覆盖写入快照。失败时原快照保持不变（临时文件写坏了也只是多一个垃圾文件）。
-  Future<void> save(CognitiveMapSnapshot snapshot) async {
+  ///
+  /// [isStillCurrent] 是提交前的最后一道闸：暂存文件写完之后、正式替换之前调一次，
+  /// 返回 false 就不替换、清掉暂存文件并返回 false。调用方据此判断「这份结果还算
+  /// 不算数」—— 建图可能跑很久，等它跑完再发现已经作废就晚了：正式文件早被换成
+  /// 了过期数据，下次启动会拿着它当有效缓存。
+  ///
+  /// 返回 true 表示正式快照已被这份数据替换；返回 false 表示没提交（被闸拦下）。
+  Future<bool> save(
+    CognitiveMapSnapshot snapshot, {
+    bool Function()? isStillCurrent,
+  }) async {
     final file = await _file();
     final parent = file.parent;
     if (!await parent.exists()) {
@@ -294,7 +311,17 @@ class CognitiveMapSnapshotStore {
         jsonEncode(snapshot.toJson()),
         flush: true,
       );
+      final pause = debugSnapshotCommitGate;
+      if (pause != null) {
+        await pause();
+      }
+      final guard = isStillCurrent;
+      if (guard != null && !guard()) {
+        await _deleteQuietly(staging);
+        return false;
+      }
       await staging.rename(file.path);
+      return true;
     } on Object {
       // 临时文件留在原地没有意义，能删就删掉；删不掉也不影响正式文件。
       try {

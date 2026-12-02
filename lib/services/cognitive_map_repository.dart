@@ -90,6 +90,13 @@ class CognitiveMapRepository implements CognitiveMapSource {
   /// 是否正在跑构建（含排队中的重来）。
   bool get isBuilding => _runner != null;
 
+  /// 测试用：原文读完之后、按待删除集合过滤之前插一段等待。
+  ///
+  /// 「查询还挂着的时候笔记进了待删除集合」在真机上只有几毫秒，靠调度踩不准；
+  /// 给一个明确的挂起点，这个时序才能稳定复现。默认 null，不影响生产路径。
+  @visibleForTesting
+  Future<void> Function()? debugOriginalNotesGate;
+
   @override
   Stream<CognitiveMapState> watch() {
     late final StreamController<CognitiveMapState> controller;
@@ -201,9 +208,22 @@ class CognitiveMapRepository implements CognitiveMapSource {
       }
     }
 
+    final pause = debugOriginalNotesGate;
+    if (pause != null) {
+      await pause();
+    }
+
+    // 删除是两段式的：`pendingDeleteIds` 先记上（撤销窗口内点已经隐掉），
+    // 软删落库要稍后一步。查询可能就落在这一段的中间 —— 库里还是 NORMAL，
+    // 图上却已经没有这个点了。这里按**读完之后**的最新集合再挡一次，避免把
+    // 一条已经从图上摘掉的笔记交给详情页。集合是同步读的，撤销后该 id 会被
+    // 移出，下次调用自然又能读到。
+    final pending = _pendingDeleteIds();
+
     return <Note>[
       for (final id in ordered)
-        if (byId[id] case final note?) note,
+        if (byId[id] case final note?)
+          if (!pending.contains(note.id)) note,
     ];
   }
 
@@ -564,12 +584,32 @@ class CognitiveMapRepository implements CognitiveMapSource {
       entries: entries,
       data: data,
     );
+    // 落盘也要过失效检查：写暂存文件、替换正式快照都可能在磁盘上等一会儿，
+    // 这期间用户完全可能删掉几条笔记。已经作废的结果既不能覆盖可用快照
+    // （下次启动会拿它当有效缓存），也不能作为 ready 发出去。
+    var committed = false;
+    var writeFailed = false;
     try {
-      await _store.save(snapshot);
+      committed = await _store.save(
+        snapshot,
+        isStillCurrent: () => !_disposed && generation == _generation,
+      );
     } on Object catch (e) {
       // 写不进去不影响这次展示：旧快照仍在（写入是「临时文件 + 改名」），
       // 下次启动发现指纹不符会再重建。
+      writeFailed = true;
       debugPrint('CognitiveMapRepository: 保存快照失败，沿用旧快照: $e');
+    }
+
+    if (_disposed || generation != _generation) {
+      // 写入期间被作废：磁盘上没留下这份数据，内存里也不认它。重跑由
+      // [_runLoop] 的世代比对负责，这里只负责「什么都别发」。
+      return;
+    }
+    if (!committed && !writeFailed) {
+      // 闸门拦下了提交，但本轮结果本身仍然有效（例如追平轮的 forcePublish）：
+      // 图照常展示，磁盘上留着上一份快照，下次启动重新核对后会自己修正。
+      debugPrint('CognitiveMapRepository: 快照提交被拦下，本轮结果仅用于展示');
     }
 
     _baseData = data;

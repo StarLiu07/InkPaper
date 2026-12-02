@@ -135,7 +135,10 @@ class _FailingStore extends CognitiveMapSnapshotStore {
   const _FailingStore({super.directoryProvider});
 
   @override
-  Future<void> save(CognitiveMapSnapshot snapshot) async {
+  Future<bool> save(
+    CognitiveMapSnapshot snapshot, {
+    bool Function()? isStillCurrent,
+  }) async {
     throw const FileSystemException('模拟写入失败');
   }
 }
@@ -570,6 +573,91 @@ void main() {
       expect(onDisk, isNotNull);
       expect(onDisk!.data.themes.single.title, contains('old'));
     });
+
+    test('CM-17 快照写入期间被作废：旧结果既不落盘也不发布', () async {
+      await seed(<Note>[
+        _note('a', tags: <String>['技术']),
+        _note('b', tags: <String>['技术']),
+      ]);
+      final fake = _FakeBuild();
+      final repo = buildRepo(fake);
+      addTearDown(repo.dispose);
+
+      // 让第一轮停在「暂存文件写完、还没替换正式快照」的那一刻 ——
+      // 真机上这个窗口只有几毫秒，不插闸门踩不准。
+      final paused = Completer<void>();
+      final release = Completer<void>();
+      debugSnapshotCommitGate = () async {
+        if (!paused.isCompleted) {
+          paused.complete();
+        }
+        await release.future;
+      };
+      addTearDown(() {
+        debugSnapshotCommitGate = null;
+      });
+
+      final states = <CognitiveMapState>[];
+      final sub = repo.watch().listen(states.add);
+      addTearDown(sub.cancel);
+
+      await _waitUntil(() => paused.isCompleted);
+      expect(fake.calls, 1);
+
+      // 第二轮也挂住，好在「旧任务已放行、新任务还没落盘」之间检查磁盘。
+      final secondGate = Completer<void>();
+      fake.gate = secondGate;
+
+      // 暂停期间用户删了一条笔记：这一轮结果立刻作废。
+      await DatabaseService().softDeleteNote('a');
+      repo.invalidate(rebuild: true);
+      final invalidatedAt = states.length;
+
+      debugSnapshotCommitGate = null;
+      release.complete();
+
+      await _waitUntil(() => fake.calls == 2);
+
+      // 此刻旧任务已经走完它的保存流程，新任务还没开始写：磁盘上不该出现
+      // 那份含已删笔记的数据，否则下次启动会拿它当有效缓存。
+      final midFlight = await CognitiveMapSnapshotStore(
+        directoryProvider: () async => tempDir,
+      ).load(algorithmVersion: 'map-1');
+      expect(
+        midFlight?.data.pointFor('a'),
+        isNull,
+        reason: '作废的旧结果不能覆盖可用快照',
+      );
+
+      // 作废之后也不能出现「含已删笔记的 ready」。
+      final afterInvalidate = states
+          .skip(invalidatedAt)
+          .where((state) => state.status == CognitiveMapStatus.ready);
+      for (final state in afterInvalidate) {
+        expect(
+          state.data!.pointFor('a'),
+          isNull,
+          reason: '作废的旧结果不能作为有效结果发布',
+        );
+      }
+
+      fake.gate = null;
+      secondGate.complete();
+      await _waitUntil(
+        () =>
+            repo.state.status == CognitiveMapStatus.ready &&
+            repo.state.data!.themes.isNotEmpty &&
+            repo.state.data!.themes.first.title.endsWith('-v2'),
+      );
+      expect(repo.state.data!.noteCount, 1);
+
+      final onDisk = await CognitiveMapSnapshotStore(
+        directoryProvider: () async => tempDir,
+      ).load(algorithmVersion: 'map-1');
+      expect(onDisk, isNotNull);
+      expect(onDisk!.data.themes.first.title, contains('-v2'));
+      expect(onDisk.data.pointFor('a'), isNull);
+    });
   });
 
   group('订阅与原文读取', () {
@@ -614,6 +702,47 @@ void main() {
       expect(
         notes.map((note) => note.id).toList(),
         <String>['c', 'a', 'b'],
+      );
+    });
+
+    test('CM-18 原文查询过滤待删除的笔记，其余顺序不变', () async {
+      await seed(<Note>[_note('a'), _note('b'), _note('c'), _note('d')]);
+      final pending = <String>{'b'};
+      final repo = buildRepo(_FakeBuild(), pendingDeleteIds: () => pending);
+      addTearDown(repo.dispose);
+
+      final notes = await repo.loadOriginalNotes(<String>['d', 'b', 'a', 'c']);
+
+      expect(
+        notes.map((note) => note.id).toList(),
+        <String>['d', 'a', 'c'],
+      );
+    });
+
+    test('CM-19 查询挂起期间进入待删除集合，返回前也要挡掉；撤销后恢复', () async {
+      await seed(<Note>[_note('a'), _note('b'), _note('c')]);
+      final pending = <String>{};
+      final repo = buildRepo(_FakeBuild(), pendingDeleteIds: () => pending);
+      addTearDown(repo.dispose);
+
+      // 库里三条都还是 NORMAL，查询返回之后、过滤之前才把 b 标成待删除。
+      repo.debugOriginalNotesGate = () async {
+        pending.add('b');
+      };
+      addTearDown(() {
+        repo.debugOriginalNotesGate = null;
+      });
+
+      final notes = await repo.loadOriginalNotes(<String>['a', 'b', 'c']);
+      expect(notes.map((note) => note.id).toList(), <String>['a', 'c']);
+
+      // 撤销：id 从待删除集合里移出，下一次读取就该拿得到。
+      repo.debugOriginalNotesGate = null;
+      pending.remove('b');
+      final restored = await repo.loadOriginalNotes(<String>['a', 'b', 'c']);
+      expect(
+        restored.map((note) => note.id).toList(),
+        <String>['a', 'b', 'c'],
       );
     });
   });
