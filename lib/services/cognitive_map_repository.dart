@@ -84,6 +84,13 @@ class CognitiveMapRepository implements CognitiveMapSource {
   bool _rerunRequested = false;
   Future<void>? _runner;
 
+  /// 「库变了，下次打开地图要重建」。
+  ///
+  /// 默认 [invalidate] 不排构建 —— 删除、撤销这类变化靠可见集合就能立刻反映，
+  /// 没必要把整张图重算一遍。但这个标记必须留下来：用户关掉地图、改了几条笔记
+  /// 再打开，看到的不该还是旧图。由下一次 [watch] 或 [refresh] 消费。
+  bool _rebuildPending = false;
+
   /// 当前状态。测试与诊断用。
   CognitiveMapState get state => _state;
 
@@ -116,6 +123,14 @@ class CognitiveMapRepository implements CognitiveMapSource {
           await _ensureLoaded();
         } else if (!controller.isClosed) {
           controller.add(_state);
+        }
+        // 上次关掉地图之后库变过（默认 invalidate 只记标记）：重新订阅时就该
+        // 按最新语料建图，而不是等用户手动刷新。
+        //
+        // 已经有构建在跑就不再排 —— 它读的就是当前库，`_requestRebuild` 会白白
+        // 让这一轮作废、多跑一次。
+        if (_rebuildPending && !_disposed && _runner == null) {
+          unawaited(_requestRebuild());
         }
       },
       onCancel: () {
@@ -150,6 +165,9 @@ class CognitiveMapRepository implements CognitiveMapSource {
   /// [rebuild] 为 true 时立刻排一次重建（导入、恢复这类真正改变了语料的场景）。
   void invalidate({bool rebuild = false}) {
     _generation++;
+    // 无论是否立刻重建，都记下「这份图已经不是最新的」：下一次 watch/refresh
+    // 必须重建，否则关掉地图期间的编辑永远补不上。
+    _rebuildPending = true;
     if (_baseData != null) {
       // 先用内存里的删除标记把点隐掉（撤销窗口内立刻生效），再回库核对一次
       // 可见集合：软删落库后 pendingDeleteIds 会被清空，那时只有库知道真相。
@@ -452,7 +470,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
       await _buildOnce(
         generation: generation,
         revisionBefore: revisionBefore,
-        forcePublish: rounds >= _maxChaseRounds,
+        chaseExhausted: rounds >= _maxChaseRounds,
       );
       rounds++;
       if (generation != _generation) {
@@ -466,8 +484,10 @@ class CognitiveMapRepository implements CognitiveMapSource {
   Future<void> _buildOnce({
     required int generation,
     required int revisionBefore,
-    required bool forcePublish,
+    required bool chaseExhausted,
   }) async {
+    // 这一轮读的就是当前库，待重建标记到此为止。
+    _rebuildPending = false;
     final hasPrevious = _baseData != null;
     _emit(
       _compose(
@@ -571,9 +591,9 @@ class CognitiveMapRepository implements CognitiveMapSource {
       return;
     }
 
-    if (!forcePublish && _revision() != revisionBefore) {
-      // 建图期间库又变了，这份结果已经过期。让下一轮重来。
-      _rerunRequested = true;
+    if (_revision() != revisionBefore) {
+      // 建图期间库又变了：这份结果已经过期。追平次数用尽也不能拿它当有效结果。
+      _keepPreviousOnStale(exhausted: chaseExhausted);
       return;
     }
 
@@ -592,7 +612,11 @@ class CognitiveMapRepository implements CognitiveMapSource {
     try {
       committed = await _store.save(
         snapshot,
-        isStillCurrent: () => !_disposed && generation == _generation,
+        // 同步检查，紧贴着 rename：中间没有 await，检查通过就一定按这份写。
+        isStillCurrent: () =>
+            !_disposed &&
+            generation == _generation &&
+            _revision() == revisionBefore,
       );
     } on Object catch (e) {
       // 写不进去不影响这次展示：旧快照仍在（写入是「临时文件 + 改名」），
@@ -606,14 +630,45 @@ class CognitiveMapRepository implements CognitiveMapSource {
       // [_runLoop] 的世代比对负责，这里只负责「什么都别发」。
       return;
     }
+    if (_revision() != revisionBefore) {
+      // 落盘期间库又变了（改名那一刻之后写进来的也算）：磁盘上没留下这份
+      // 数据（提交闸拦住了），内存里也不认它，等下一轮按新语料重来。
+      _keepPreviousOnStale(exhausted: chaseExhausted);
+      return;
+    }
     if (!committed && !writeFailed) {
-      // 闸门拦下了提交，但本轮结果本身仍然有效（例如追平轮的 forcePublish）：
+      // 闸门拦下了提交（只可能来自注入的存储实现），但本轮结果本身有效：
       // 图照常展示，磁盘上留着上一份快照，下次启动重新核对后会自己修正。
       debugPrint('CognitiveMapRepository: 快照提交被拦下，本轮结果仅用于展示');
     }
 
     _baseData = data;
     _emit(_compose(status: CognitiveMapStatus.ready));
+  }
+
+  /// 结果过期时的收尾：保住上一份有效快照，绝不放行过期数据。
+  ///
+  /// [exhausted] 为 true 表示连续写入已经追了 [_maxChaseRounds] 轮。这时不再排
+  /// 下一轮（否则永远追不完），但**也不因此放行过期结果** —— 手上留着的仍是
+  /// 上一份完整的、和磁盘一致的图，下一次 [watch] 或 [refresh] 再来。
+  void _keepPreviousOnStale({required bool exhausted}) {
+    if (_disposed) {
+      return;
+    }
+    // 无论是否继续追，都要留下「还欠一次重建」的标记：下次打开地图补上。
+    _rebuildPending = true;
+    if (!exhausted) {
+      _rerunRequested = true;
+      unawaited(_ensureRunner());
+      return;
+    }
+    _rerunRequested = false;
+    if (_baseData != null) {
+      // 手上这份仍是完整的、和磁盘一致的上一版图，可以继续展示。
+      _emit(_compose(status: CognitiveMapStatus.ready));
+    } else {
+      _publishFailure('笔记变动太频繁，稍后再试');
+    }
   }
 
   Future<int> _safeCount() async {
@@ -637,6 +692,8 @@ class CognitiveMapRepository implements CognitiveMapSource {
     if (_disposed) {
       return;
     }
+    // 这次没建成：留着待重建标记，下次打开地图再试一次，别停在失败态上不动。
+    _rebuildPending = true;
     _emit(
       _compose(status: CognitiveMapStatus.failed, message: message),
     );

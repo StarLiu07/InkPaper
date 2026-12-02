@@ -299,14 +299,11 @@ void main() {
       await _waitUntil(() => states.isNotEmpty);
       expect(states.first.status, CognitiveMapStatus.ready);
 
+      // 旧图里本来就是 `-v1` 的标题，光看标题分不出是新是旧 —— 直接等重建跑完。
       await _waitUntil(
-        () => states.any(
-          (s) =>
-              s.status == CognitiveMapStatus.ready &&
-              s.data!.themes.any((t) => t.title.endsWith('-v1')),
-        ),
+        () =>
+            fake.calls == 1 && second.state.status == CognitiveMapStatus.ready,
       );
-      expect(fake.calls, 1);
     });
 
     test('CM-04 快照损坏：按无快照处理并重建', () async {
@@ -660,6 +657,94 @@ void main() {
     });
   });
 
+  group('落盘期间的失效检查', () {
+    test('CM-20 落盘期间库被改（没走 invalidate）：旧数据不覆盖快照、不发布', () async {
+      await seed(<Note>[
+        _note('a', tags: <String>['技术']),
+        _note('b', tags: <String>['技术']),
+      ]);
+      final fake = _FakeBuild();
+      final repo = buildRepo(fake);
+      addTearDown(repo.dispose);
+
+      final states = <CognitiveMapState>[];
+      final sub = repo.watch().listen(states.add);
+      addTearDown(sub.cancel);
+      await _waitUntil(
+        () =>
+            repo.state.status == CognitiveMapStatus.ready &&
+            repo.state.data!.noteCount == 2,
+      );
+      expect(fake.calls, 1);
+
+      // 两段闸门：第一次停住被作废的那一轮，第二次停住接手的那一轮 ——
+      // 中间这段就是「旧任务已放弃、新任务还没写」的窗口，正好读磁盘。
+      var gateCalls = 0;
+      final firstPause = Completer<void>();
+      final firstRelease = Completer<void>();
+      final secondPause = Completer<void>();
+      final secondRelease = Completer<void>();
+      debugSnapshotCommitGate = () async {
+        gateCalls++;
+        if (gateCalls == 1) {
+          firstPause.complete();
+          await firstRelease.future;
+        } else if (gateCalls == 2) {
+          secondPause.complete();
+          await secondRelease.future;
+        }
+      };
+      addTearDown(() {
+        debugSnapshotCommitGate = null;
+      });
+
+      unawaited(repo.refresh());
+      await _waitUntil(() => firstPause.isCompleted);
+
+      // 注意：只删笔记，**不调用 invalidate()** —— 靠修订号自己发现。
+      await DatabaseService().softDeleteNote('a');
+      firstRelease.complete();
+
+      await _waitUntil(() => secondPause.isCompleted);
+      // 上一轮已经放弃提交，磁盘上留着的仍是那份完整旧快照。
+      final midFlight = await CognitiveMapSnapshotStore(
+        directoryProvider: () async => tempDir,
+      ).load(algorithmVersion: 'map-1');
+      expect(midFlight, isNotNull);
+      expect(
+        midFlight!.data.themes.first.title,
+        contains('-v1'),
+        reason: '过期结果不能覆盖磁盘快照',
+      );
+      expect(midFlight.data.pointFor('a'), isNotNull);
+      // 除了最初那一帧，没再发过 ready。
+      expect(
+        states
+            .where((state) => state.status == CognitiveMapStatus.ready)
+            .length,
+        1,
+        reason: '过期结果不能作为 ready 发出',
+      );
+
+      secondRelease.complete();
+      await _waitUntil(
+        () =>
+            repo.state.status == CognitiveMapStatus.ready &&
+            repo.state.data!.themes.isNotEmpty &&
+            repo.state.data!.themes.first.title.endsWith('-v3'),
+      );
+      expect(repo.state.data!.noteCount, 1);
+      expect(repo.state.data!.pointFor('a'), isNull);
+      expect(fake.calls, 3);
+
+      final onDisk = await CognitiveMapSnapshotStore(
+        directoryProvider: () async => tempDir,
+      ).load(algorithmVersion: 'map-1');
+      expect(onDisk!.data.pointFor('a'), isNull);
+      expect(onDisk.data.themes.first.title, contains('-v3'));
+    });
+  });
+
   group('订阅与原文读取', () {
     test('CM-15 每次订阅都先收到当前状态', () async {
       await seed(<Note>[_note('a')]);
@@ -744,6 +829,50 @@ void main() {
         restored.map((note) => note.id).toList(),
         <String>['a', 'b', 'c'],
       );
+    });
+  });
+
+  group('待重建状态', () {
+    test('CM-21 关掉地图期间新增笔记，重新订阅自己建图', () async {
+      await seed(<Note>[
+        _note('a', tags: <String>['技术']),
+      ]);
+      final fake = _FakeBuild();
+      final repo = buildRepo(fake);
+      addTearDown(repo.dispose);
+
+      final first = <CognitiveMapState>[];
+      final sub = repo.watch().listen(first.add);
+      await _waitUntil(
+        () =>
+            repo.state.status == CognitiveMapStatus.ready &&
+            repo.state.data!.noteCount == 1,
+      );
+      expect(fake.calls, 1);
+
+      // 关掉地图。
+      await sub.cancel();
+
+      // 期间库变了，只调用默认的 invalidate()（不带 rebuild）。
+      await DatabaseService.upsertNote(
+        db,
+        _note('b', tags: <String>['技术']),
+      );
+      repo.invalidate();
+      expect(fake.calls, 1, reason: '默认 invalidate 不立刻重建');
+
+      // 重新打开：不需要手动 refresh，就该按最新语料建图。
+      final second = <CognitiveMapState>[];
+      final sub2 = repo.watch().listen(second.add);
+      addTearDown(sub2.cancel);
+
+      await _waitUntil(
+        () =>
+            repo.state.status == CognitiveMapStatus.ready &&
+            repo.state.data!.noteCount == 2,
+      );
+      expect(fake.calls, 2);
+      expect(repo.state.data!.pointFor('b'), isNotNull);
     });
   });
 }
