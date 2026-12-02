@@ -917,4 +917,30 @@ void main() {
       expect(repo.state.data!.pointFor('b'), isNotNull);
     });
   });
+
+  test('原文时间排序跨查询批次，且忽略已不可见的笔记', () async {
+    final date = DateTime(2026, 11);
+    await seed([
+      _note('old', createdAt: date),
+      _note('same-a', createdAt: date),
+      _note('same-b', createdAt: date),
+      _note('new', createdAt: date.add(const Duration(days: 1))),
+      _note('archived', createdAt: date, rowStatus: 'ARCHIVED'),
+      _note('gone', createdAt: date, rowStatus: 'DELETED'),
+    ]);
+    final ids = [
+      'old',
+      'same-a',
+      'archived',
+      'gone',
+      for (var i = 0; i < 900; i++) 'missing-$i',
+      'new',
+      'same-b',
+      'old',
+    ];
+    expect(
+      await DatabaseService().orderCognitiveMapNoteIds(ids),
+      ['new', 'same-b', 'same-a', 'old'],
+    );
+  });
 }

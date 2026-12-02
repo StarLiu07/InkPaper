@@ -1382,6 +1382,42 @@ class DatabaseService {
     return ids;
   }
 
+  /// 列表只读 ID 和创建时间，分批后统一排序，保持跨页顺序一致。
+  Future<List<String>> orderCognitiveMapNoteIds(List<String> ids) async {
+    if (ids.isEmpty) {
+      return const [];
+    }
+    final db = await database;
+    final unique = ids.toSet().toList();
+    final timestamps = <String, String>{};
+    const batchSize = 900;
+    for (var start = 0; start < unique.length; start += batchSize) {
+      final remaining = unique.length - start;
+      final batch = unique.sublist(
+        start,
+        start + (remaining < batchSize ? remaining : batchSize),
+      );
+      final placeholders = List.filled(batch.length, '?').join(', ');
+      final rows = await db.query(
+        viewActiveNotes,
+        columns: const ['id', 'createdAt'],
+        where:
+            "IFNULL(rowStatus, 'NORMAL') = 'NORMAL' AND id IN ($placeholders)",
+        whereArgs: batch,
+      );
+      for (final row in rows) {
+        if (row['id'] case final String id) {
+          timestamps[id] = row['createdAt'] as String? ?? '';
+        }
+      }
+    }
+    return timestamps.keys.toList()
+      ..sort((a, b) {
+        final byTime = timestamps[b]!.compareTo(timestamps[a]!);
+        return byTime == 0 ? b.compareTo(a) : byTime;
+      });
+  }
+
   /// 库里的标签是逗号拼起来的字符串；空段与首尾空白都丢掉。
   static List<String> _splitNoteTags(String? raw) {
     if (raw == null || raw.isEmpty) {

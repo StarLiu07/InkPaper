@@ -252,11 +252,10 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
   /// 面板每次读点都取当前快照，月份、标签或聚类结果变了，列表跟着变。
   List<CognitiveMapPoint> Function() _themePoints(String themeId) {
     return () => [
-      for (final point
-          in _data?.pointsIn(monthKey: _month, tag: _tag) ??
+          for (final point in _data?.pointsIn(monthKey: _month, tag: _tag) ??
               const <CognitiveMapPoint>[])
-        if (point.themeId == themeId) point,
-    ];
+            if (point.themeId == themeId) point,
+        ];
   }
 
   Future<void> _openThemeList() async {
@@ -305,7 +304,8 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
       builder: (sheetContext) => _ThemeDetailSheet(
         title: _l10n.cognitiveMapUngrouped,
         subtitle: _l10n.cognitiveMapUngroupedHint,
-        pointsOf: () => _data?.ungroupedIn(monthKey: _month, tag: _tag).toList() ??
+        pointsOf: () =>
+            _data?.ungroupedIn(monthKey: _month, tag: _tag).toList() ??
             const <CognitiveMapPoint>[],
         representativeIdsOf: () => const <String>[],
         revision: _revision,
@@ -454,9 +454,8 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
             monthLabel: _month == null ? null : _monthLabel(_month!),
             tag: _tag,
             count: data.countIn(monthKey: _month, tag: _tag),
-            onClearMonth: _month == null
-                ? null
-                : () => setState(() => _month = null),
+            onClearMonth:
+                _month == null ? null : () => setState(() => _month = null),
             onClearTag: _tag == null ? null : () => setState(() => _tag = null),
             onPickTag: () => _pickTag(data),
           ),
@@ -928,9 +927,8 @@ class _MonthChip extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected
-            ? colors.primary
-            : colors.surface.withValues(alpha: 0.86),
+        color:
+            selected ? colors.primary : colors.surface.withValues(alpha: 0.86),
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -1084,7 +1082,8 @@ class _ThemeListSheet extends StatelessWidget {
             ListTile(
               title: Text(
                 theme.title,
-                style: AppTextStyles.bodyMedium(context, color: colors.onSurface),
+                style:
+                    AppTextStyles.bodyMedium(context, color: colors.onSurface),
               ),
               subtitle: theme.keywords.isEmpty
                   ? null
@@ -1362,8 +1361,11 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
         }
       }
       fresh.sort((left, right) {
-        final byTime = _notes[right]!.createdAt.compareTo(_notes[left]!.createdAt);
-        return byTime != 0 ? byTime : ids.indexOf(left).compareTo(ids.indexOf(right));
+        final byTime =
+            _notes[right]!.createdAt.compareTo(_notes[left]!.createdAt);
+        return byTime != 0
+            ? byTime
+            : ids.indexOf(left).compareTo(ids.indexOf(right));
       });
       return [...fresh, ...stale];
     }
@@ -1498,8 +1500,7 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n =
-        AppLocalizationsSimple.of(context) ??
+    final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final colors = Theme.of(context).colorScheme;
     final notes = _orderedNotes;

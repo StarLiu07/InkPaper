@@ -93,6 +93,7 @@ class AppLocalizationsSimple {
   String randomWalkRecapStep(int step) =>
       _t('randomWalkRecapStep').replaceAll('{step}', '$step');
   String get cognitiveMap => _t('cognitiveMap');
+  String get cognitiveMapDescription => _t('cognitiveMapDescription');
   String get cognitiveMapRefresh => _t('cognitiveMapRefresh');
   String get cognitiveMapThemes => _t('cognitiveMapThemes');
   String get cognitiveMapRefreshFailed => _t('cognitiveMapRefreshFailed');
@@ -111,8 +112,7 @@ class AppLocalizationsSimple {
   String get cognitiveMapStageGrouping => _t('cognitiveMapStageGrouping');
   String get cognitiveMapStageLayout => _t('cognitiveMapStageLayout');
   String get cognitiveMapEmptyLibrary => _t('cognitiveMapEmptyLibrary');
-  String get cognitiveMapEmptyLibraryHint =>
-      _t('cognitiveMapEmptyLibraryHint');
+  String get cognitiveMapEmptyLibraryHint => _t('cognitiveMapEmptyLibraryHint');
   String get cognitiveMapFailed => _t('cognitiveMapFailed');
   String get cognitiveMapNoteMissing => _t('cognitiveMapNoteMissing');
   String get cognitiveMapUngrouped => _t('cognitiveMapUngrouped');
@@ -122,12 +122,12 @@ class AppLocalizationsSimple {
   String get cognitiveMapBrowseByTime => _t('cognitiveMapBrowseByTime');
   String get cognitiveMapLoadFailed => _t('cognitiveMapLoadFailed');
   String cognitiveMapNotesUnavailable(int count) => _t(
-    'cognitiveMapNotesUnavailable',
-  ).replaceAll('{count}', '$count');
+        'cognitiveMapNotesUnavailable',
+      ).replaceAll('{count}', '$count');
   String get cognitiveMapEmptyNote => _t('cognitiveMapEmptyNote');
   String cognitiveMapSemantics(int themes, int notes) => _t(
-    'cognitiveMapSemantics',
-  ).replaceAll('{themes}', '$themes').replaceAll('{notes}', '$notes');
+        'cognitiveMapSemantics',
+      ).replaceAll('{themes}', '$themes').replaceAll('{notes}', '$notes');
   String cognitiveMapNoteCount(int count) =>
       _t('cognitiveMapNoteCount').replaceAll('{count}', '$count');
   String cognitiveMapThemeRange(int count) =>

@@ -61,6 +61,10 @@ class Translations {
     'randomWalkContinue': {'zh': '继续漫步', 'en': 'Keep walking'},
     'randomWalkExit': {'zh': '退出漫步', 'en': 'End walk'},
     'cognitiveMap': {'zh': '认知地图', 'en': 'Cognitive map'},
+    'cognitiveMapDescription': {
+      'zh': '在本机按主题整理笔记，查看笔记之间的联系',
+      'en': 'Explore connections between your notes by topic, offline',
+    },
     'cognitiveMapRefresh': {'zh': '重新整理', 'en': 'Rebuild map'},
     'cognitiveMapThemes': {'zh': '主题列表', 'en': 'Themes'},
     'cognitiveMapSemantics': {

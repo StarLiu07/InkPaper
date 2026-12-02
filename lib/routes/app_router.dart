@@ -7,6 +7,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/about_screen.dart';
 import 'package:inkpaper/screens/ai_insight_screen.dart';
 import 'package:inkpaper/screens/ai_settings_screen.dart';
+import 'package:inkpaper/screens/cognitive_map_view.dart';
 import 'package:inkpaper/screens/data_cleanup_screen.dart';
 import 'package:inkpaper/screens/draft_box_screen.dart';
 import 'package:inkpaper/screens/feedback_screen.dart';
@@ -765,6 +766,17 @@ class AppRouter {
           state: state,
           begin: const Offset(1, 0),
           child: const LaboratoryScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: '/cognitive-map',
+        name: 'cognitiveMap',
+        pageBuilder: (context, state) => buildSlideTransition(
+          context: context,
+          state: state,
+          begin: const Offset(1, 0),
+          child: const CognitiveMapView(),
         ),
       ),
 

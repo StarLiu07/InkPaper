@@ -46,60 +46,60 @@ class _FakeSource implements CognitiveMapSource {
 }
 
 Note _note(String id, String content, DateTime createdAt) => Note(
-  id: id,
-  content: content,
-  createdAt: createdAt,
-  updatedAt: createdAt,
-);
+      id: id,
+      content: content,
+      createdAt: createdAt,
+      updatedAt: createdAt,
+    );
 
 CognitiveMapData _data({bool withTheme = true}) => CognitiveMapData(
-  points: [
-    CognitiveMapPoint(
-      noteId: 'a',
-      x: 0.24,
-      y: 0.30,
-      themeId: withTheme ? 't1' : null,
-      monthKey: '2026-01',
-      tags: const ['writing'],
-    ),
-    CognitiveMapPoint(
-      noteId: 'b',
-      x: 0.32,
-      y: 0.38,
-      themeId: withTheme ? 't1' : null,
-      monthKey: '2026-01',
-      tags: const ['writing', 'reading'],
-    ),
-    CognitiveMapPoint(
-      noteId: 'c',
-      x: 0.72,
-      y: 0.66,
-      themeId: withTheme ? 't2' : null,
-      monthKey: '2026-02',
-      tags: const ['reading'],
-    ),
-  ],
-  themes: withTheme
-      ? const [
-          CognitiveMapTheme(
-            id: 't1',
-            title: '写作习惯',
-            x: 0.28,
-            y: 0.34,
-            keywords: ['写作', '习惯'],
-            representativeNoteIds: ['a'],
-          ),
-          CognitiveMapTheme(
-            id: 't2',
-            title: '阅读笔记',
-            x: 0.72,
-            y: 0.66,
-            keywords: ['阅读'],
-            representativeNoteIds: ['c'],
-          ),
-        ]
-      : const [],
-);
+      points: [
+        CognitiveMapPoint(
+          noteId: 'a',
+          x: 0.24,
+          y: 0.30,
+          themeId: withTheme ? 't1' : null,
+          monthKey: '2026-01',
+          tags: const ['writing'],
+        ),
+        CognitiveMapPoint(
+          noteId: 'b',
+          x: 0.32,
+          y: 0.38,
+          themeId: withTheme ? 't1' : null,
+          monthKey: '2026-01',
+          tags: const ['writing', 'reading'],
+        ),
+        CognitiveMapPoint(
+          noteId: 'c',
+          x: 0.72,
+          y: 0.66,
+          themeId: withTheme ? 't2' : null,
+          monthKey: '2026-02',
+          tags: const ['reading'],
+        ),
+      ],
+      themes: withTheme
+          ? const [
+              CognitiveMapTheme(
+                id: 't1',
+                title: '写作习惯',
+                x: 0.28,
+                y: 0.34,
+                keywords: ['写作', '习惯'],
+                representativeNoteIds: ['a'],
+              ),
+              CognitiveMapTheme(
+                id: 't2',
+                title: '阅读笔记',
+                x: 0.72,
+                y: 0.66,
+                keywords: ['阅读'],
+                representativeNoteIds: ['c'],
+              ),
+            ]
+          : const [],
+    );
 
 final _notes = {
   'a': _note('a', '写作是一件需要耐心的事', DateTime(2026, 1, 5)),
@@ -138,8 +138,7 @@ Future<void> _pump(
       home: CognitiveMapScreen(
         source: source,
         orderNoteIds: orderNoteIds,
-        loadNotes:
-            loadNotes ??
+        loadNotes: loadNotes ??
             (ids) async {
               requested?.addAll(ids);
               return [
@@ -213,28 +212,28 @@ Future<void> _scrollSheetToBottom(WidgetTester tester, {int times = 6}) async {
 
 /// 一个主题、成员由 [ids] 决定的地图，用来验证「成员变了要重新排」。
 CognitiveMapData _triData(Set<String> ids) => CognitiveMapData(
-  points: [
-    for (final (index, id) in const ['a', 'b', 'c'].indexed)
-      if (ids.contains(id))
-        CognitiveMapPoint(
-          noteId: id,
-          x: 0.20 + index * 0.24,
+      points: [
+        for (final (index, id) in const ['a', 'b', 'c'].indexed)
+          if (ids.contains(id))
+            CognitiveMapPoint(
+              noteId: id,
+              x: 0.20 + index * 0.24,
+              y: 0.30,
+              themeId: 't1',
+              monthKey: '2026-01',
+            ),
+      ],
+      themes: const [
+        CognitiveMapTheme(
+          id: 't1',
+          title: '写作习惯',
+          x: 0.30,
           y: 0.30,
-          themeId: 't1',
-          monthKey: '2026-01',
+          keywords: ['写作'],
+          representativeNoteIds: ['a'],
         ),
-  ],
-  themes: const [
-    CognitiveMapTheme(
-      id: 't1',
-      title: '写作习惯',
-      x: 0.30,
-      y: 0.30,
-      keywords: ['写作'],
-      representativeNoteIds: ['a'],
-    ),
-  ],
-);
+      ],
+    );
 
 /// 面板列表里此刻的笔记正文顺序。
 List<String> _sheetOrder(WidgetTester tester) {
@@ -363,7 +362,8 @@ void main() {
       ],
       themes: const [],
     );
-    source.emit(CognitiveMapState(status: CognitiveMapStatus.ready, data: data));
+    source
+        .emit(CognitiveMapState(status: CognitiveMapStatus.ready, data: data));
     await _pump(tester, source, opened: opened);
 
     // 单点没有主题，只能靠「未归组」入口打开。
@@ -446,11 +446,10 @@ void main() {
       notes: _bulkNotes,
       requested: requested,
       orderNoteIds: (ids) async {
-        final sorted = [...ids]
-          ..sort(
+        final sorted = [...ids]..sort(
             (left, right) => _bulkNotes[right]!.createdAt.compareTo(
-              _bulkNotes[left]!.createdAt,
-            ),
+                  _bulkNotes[left]!.createdAt,
+                ),
           );
         return sorted;
       },

@@ -49,6 +49,13 @@ class LaboratoryScreen extends StatelessWidget {
           ),
 
           MenuRow(
+            icon: Icons.bubble_chart_outlined,
+            title: l10n?.cognitiveMap ?? '认知地图',
+            subtitle: l10n?.cognitiveMapDescription ?? '在本机按主题整理笔记，查看笔记之间的联系',
+            onTap: () => context.pushNamed('cognitiveMap'),
+          ),
+
+          MenuRow(
             icon: Icons.dashboard_customize_outlined,
             title: l10n?.noteCardSplit ?? '拆成卡片',
             subtitle:
