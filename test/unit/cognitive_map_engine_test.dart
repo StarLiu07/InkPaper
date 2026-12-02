@@ -151,6 +151,98 @@ CognitiveMapNote _longNote() {
   return _note('w_long', buffer.toString(), tags: const <String>['写作']);
 }
 
+/// 珊瑚礁十篇：同一主题、同一标签，用于验证重建时主题身份与坐标的稳定性。
+final List<CognitiveMapNote> _reefNotes = <CognitiveMapNote>[
+  _note(
+    'c01',
+    '珊瑚礁是热带浅海的生态系统。造礁石珊瑚靠共生藻提供能量，珊瑚礁的白化来自海水升温。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c02',
+    '潜水看珊瑚礁：鹿角珊瑚分枝细密，脑珊瑚表面有沟槽。珊瑚礁的坡度决定鱼群分布。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c03',
+    '珊瑚礁生长很慢，每年只长几毫米。珊瑚礁被破坏后恢复要几十年，白化后藻类覆盖挡住珊瑚附着。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c04',
+    '样方法测珊瑚礁覆盖度，礁盘上活珊瑚占比不到三成，其余是藻类占据的死珊瑚。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c05',
+    '珊瑚礁的鱼类多样性极高，雀鲷在珊瑚礁枝杈间躲避捕食者，结构越复杂鱼越多。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c06',
+    '珊瑚礁最大的威胁是海水升温和酸化，珊瑚礁的钙化速率随酸度上升而下降，骨骼变疏松。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c07',
+    '珊瑚礁修复把珊瑚断枝固定到礁盘上，等它重新长成珊瑚礁，成败取决于水质和藻类竞争。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c08',
+    '夜潜看珊瑚礁：珊瑚礁在夜里伸出触手捕食浮游生物，白天收缩像石头。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c09',
+    '珊瑚礁的潟湖一侧水流平缓，适合幼鱼生长；珊瑚礁外缘浪大，造礁珊瑚长得更结实。',
+    tags: const <String>['海洋'],
+  ),
+  _note(
+    'c10',
+    '珊瑚礁是海洋里的雨林，珊瑚礁面积不大却养着四分之一的海洋物种。',
+    tags: const <String>['海洋'],
+  ),
+];
+
+/// 摄影三篇：与珊瑚礁完全无关，用于验证重建后旧主题不被新主题顶掉。
+final List<CognitiveMapNote> _photographyNotes = <CognitiveMapNote>[
+  _note(
+    'p01',
+    '摄影的构图决定画面重心。摄影构图三分法只是起点，摄影里前景和中景要分层。',
+    tags: const <String>['摄影'],
+  ),
+  _note(
+    'p02',
+    '摄影的曝光三角是光圈快门感光度。摄影曝光靠光圈控制景深，摄影快门控制动感。',
+    tags: const <String>['摄影'],
+  ),
+  _note(
+    'p03',
+    '摄影的后期顺序影响画质。摄影后期先调白平衡再拉曲线，摄影锐化放到最后一步。',
+    tags: const <String>['摄影'],
+  ),
+];
+
+/// 烘焙三篇：重建时新加进来的主题。
+final List<CognitiveMapNote> _bakingNotes = <CognitiveMapNote>[
+  _note(
+    'b01',
+    '烘焙面包的关键是面筋。揉面到扩展阶段，蒸汽让表皮脆，烤箱前十分钟不要开门。',
+    tags: const <String>['厨房'],
+  ),
+  _note(
+    'b02',
+    '烘焙蛋糕先打发蛋白到硬性发泡。温度低了会塌，烤箱要提前预热，模具不要抹太多油。',
+    tags: const <String>['厨房'],
+  ),
+  _note(
+    'b03',
+    '烘焙饼干黄油要软化到手指压出坑。时间差两分钟颜色就不一样，出炉后还要在烤盘上放凉。',
+    tags: const <String>['厨房'],
+  ),
+];
+
 void main() {
   group('认知地图引擎', () {
     test('MAP-01 跨标签的同一主题会被聚到一起', () {
@@ -316,6 +408,113 @@ void main() {
         expect(theme.x, inInclusiveRange(0, 1));
         expect(theme.y, inInclusiveRange(0, 1));
       }
+    });
+
+    test('MAP-01 重建时按完整成员匹配旧主题，成员没变就不动中心', () {
+      final first = buildCognitiveMap(
+        <CognitiveMapNote>[..._reefNotes, ..._photographyNotes],
+      );
+      final reefBefore = _themeOf(first, 'c01');
+      final photoBefore = _themeOf(first, 'p01');
+      expect(reefBefore, isNotNull);
+      expect(photoBefore, isNotNull);
+      expect(photoBefore, isNot(reefBefore), reason: '两批笔记应该各成主题');
+
+      final reefThemeBefore = first.themes.firstWhere(
+        (theme) => theme.id == reefBefore,
+      );
+      final photoThemeBefore = first.themes.firstWhere(
+        (theme) => theme.id == photoBefore,
+      );
+
+      final second = buildCognitiveMap(
+        <CognitiveMapNote>[
+          ..._reefNotes,
+          ..._photographyNotes,
+          ..._bakingNotes,
+        ],
+        previous: first,
+      );
+
+      // 珊瑚礁与摄影的成员一个没变：主题 ID、中心、每个点的坐标都该原样保留。
+      expect(_themeOf(second, 'c01'), reefBefore);
+      expect(_themeOf(second, 'p01'), photoBefore);
+      final reefThemeAfter = second.themes.firstWhere(
+        (theme) => theme.id == reefBefore,
+      );
+      final photoThemeAfter = second.themes.firstWhere(
+        (theme) => theme.id == photoBefore,
+      );
+      expect(reefThemeAfter.x, closeTo(reefThemeBefore.x, 1e-9));
+      expect(reefThemeAfter.y, closeTo(reefThemeBefore.y, 1e-9));
+      expect(photoThemeAfter.x, closeTo(photoThemeBefore.x, 1e-9));
+      expect(photoThemeAfter.y, closeTo(photoThemeBefore.y, 1e-9));
+
+      for (final note in <CognitiveMapNote>[
+        ..._reefNotes,
+        ..._photographyNotes,
+      ]) {
+        final before = first.pointFor(note.id)!;
+        final after = second.pointFor(note.id)!;
+        expect(after.themeId, before.themeId, reason: note.id);
+        expect(after.x, closeTo(before.x, 1e-9), reason: note.id);
+        expect(after.y, closeTo(before.y, 1e-9), reason: note.id);
+      }
+
+      // 新主题拿到独立 ID，不复用旧主题的位置。
+      final bakingTheme = _themeOf(second, 'b01');
+      expect(bakingTheme, isNotNull);
+      expect(bakingTheme, isNot(reefBefore));
+      expect(bakingTheme, isNot(photoBefore));
+      expect(second.themes.length, 3);
+    });
+
+    test('MAP-01 多级标签整体剥离，不把标签路径当正文', () {
+      final data = buildCognitiveMap(<CognitiveMapNote>[
+        // 只有标签，或标签 + 图片：剥完是空的，不该占点。
+        _note('t1', '#工作/项目方案', tags: const <String>['工作/项目方案']),
+        _note(
+          't2',
+          '#工作/项目方案\n![](file:///tmp/plan.png)',
+          tags: const <String>['工作/项目方案'],
+        ),
+        _note(
+          't3',
+          '#工作/项目方案 #生活/旅行',
+          tags: const <String>['工作/项目方案', '生活/旅行'],
+        ),
+        // 标签后面还有正文：照常参与建图，标签留在元数据里供筛选。
+        _note(
+          't4',
+          '#工作/项目方案 今天把方案改完了，客户确认了范围。',
+          tags: const <String>['工作/项目方案'],
+        ),
+        _note(
+          't5',
+          '#工作/项目方案 客户确认范围后进入排期，方案改完再报价。',
+          tags: const <String>['工作/项目方案'],
+        ),
+        _note('t6', '今天把方案改完了，客户确认了范围。'),
+      ]);
+
+      expect(data.pointFor('t1'), isNull, reason: '只有多级标签的笔记不占点');
+      expect(data.pointFor('t2'), isNull, reason: '多级标签 + 图片同样不占点');
+      expect(data.pointFor('t3'), isNull, reason: '多个多级标签也没有正文');
+
+      final tagged = data.pointFor('t4');
+      expect(tagged, isNotNull);
+      expect(tagged!.tags, <String>['工作/项目方案'], reason: '标签仍留在元数据里');
+      expect(data.pointFor('t5'), isNotNull);
+      expect(data.pointFor('t6'), isNotNull);
+      expect(data.noteCount, 3);
+
+      // 标签不参与建图：带标签和不带标签的同一段正文，结果必须逐字节一致。
+      final bare = buildCognitiveMap(<CognitiveMapNote>[
+        _note('t4', '今天把方案改完了，客户确认了范围。'),
+        _note('t5', '客户确认范围后进入排期，方案改完再报价。'),
+        _note('t6', '今天把方案改完了，客户确认了范围。'),
+      ]);
+      expect(_signature(data), _signature(bare));
     });
   });
 }

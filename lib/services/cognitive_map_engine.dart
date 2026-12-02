@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:inkpaper/models/cognitive_map_models.dart';
+import 'package:inkpaper/utils/tag_utils.dart';
 import 'package:inkpaper/utils/text_analysis_utils.dart';
 
 /// 正文相似度的算法。默认 TF-IDF 余弦；[bm25] 只保留给对照测量用。
@@ -252,10 +253,36 @@ String _cleanContent(String content) {
   text = text.replaceAll(_internalLink, ' ');
   text = text.replaceAll(_bareUrl, ' ');
   text = text.replaceAll(_htmlTag, ' ');
+  // 标签要在标题标记之前剥：`#工作/项目方案` 独占一行时，标题正则只吃掉了
+  // 开头的 `#`，剩下的 `工作/项目方案` 会被当成正文。
+  text = _stripTags(text);
   text = text.replaceAll(_headingMarker, ' ');
-  text = text.replaceAll(_tagToken, ' ');
   text = text.replaceAll(_whitespace, ' ').trim();
   return text;
+}
+
+/// 按项目统一的标签语法整段剥掉标签，包括 `#工作/项目方案` 这种多级路径。
+///
+/// 正则与编辑器、标签筛选共用 [tagMatchesOutsideUrls]，不在这里另立一份规则；
+/// 否则 `#工作/项目方案` 只会被去掉前半段，剩下的路径会被当成正文参与建图。
+String _stripTags(String text) {
+  if (!text.contains('#')) {
+    return text;
+  }
+  final matches = tagMatchesOutsideUrls(text).toList(growable: false);
+  if (matches.isEmpty) {
+    return text;
+  }
+  final buffer = StringBuffer();
+  var cursor = 0;
+  for (final match in matches) {
+    buffer
+      ..write(text.substring(cursor, match.start))
+      ..write(' ');
+    cursor = match.end;
+  }
+  buffer.write(text.substring(cursor));
+  return buffer.toString();
 }
 
 List<String> _splitClauses(String text) {
@@ -880,6 +907,18 @@ CognitiveMapData _layout({
     });
 
   // 重建时按成员重叠匹配旧主题，复用旧中心；新主题再重新选位置。
+  //
+  // 旧主题的完整成员只能从点坐标还原：`CognitiveMapTheme.representativeNoteIds`
+  // 只存两三篇代表笔记，拿它和完整成员算 Jaccard，成员一个没变的主题也会被
+  // 判成新主题，中心跟着重算、所有点重排。
+  final previousMembers = <String, Set<String>>{};
+  for (final point in previous?.points ?? const <CognitiveMapPoint>[]) {
+    final themeId = point.themeId;
+    if (themeId == null) {
+      continue;
+    }
+    previousMembers.putIfAbsent(themeId, () => <String>{}).add(point.noteId);
+  }
   final previousThemes = previous?.themes ?? const <CognitiveMapTheme>[];
   final matched = <int, CognitiveMapTheme>{};
   final used = <String>{};
@@ -891,7 +930,8 @@ CognitiveMapData _layout({
       if (used.contains(theme.id)) {
         continue;
       }
-      final old = theme.representativeNoteIds.toSet();
+      final old =
+          previousMembers[theme.id] ?? theme.representativeNoteIds.toSet();
       final union = current.union(old).length;
       if (union == 0) {
         continue;
@@ -1139,6 +1179,5 @@ final RegExp _internalLink = RegExp(r'\[\[[^\]]*\]\]');
 final RegExp _bareUrl = RegExp(r'https?://[^\s]+', caseSensitive: false);
 final RegExp _htmlTag = RegExp('<[^>]+>');
 final RegExp _headingMarker = RegExp(r'^\s*#{1,6}\s*', multiLine: true);
-final RegExp _tagToken = RegExp(r'(?<!\w)#[\w\u4e00-\u9fa5]+');
 final RegExp _whitespace = RegExp(r'\s+');
 final RegExp _clauseBoundary = RegExp(r'[，。！？；、,.!?;\r\n]+');
