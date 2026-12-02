@@ -257,7 +257,9 @@ String _cleanContent(String content) {
   // 开头的 `#`，剩下的 `工作/项目方案` 会被当成正文。
   text = _stripTags(text);
   text = text.replaceAll(_headingMarker, ' ');
-  text = text.replaceAll(_whitespace, ' ').trim();
+  // Newlines are phrase boundaries for names. The tokenizer already treats
+  // them as whitespace, so they do not change the similarity calculation.
+  text = text.replaceAll(_inlineWhitespace, ' ').trim();
   return text;
 }
 
@@ -288,8 +290,8 @@ String _stripTags(String text) {
 List<String> _splitClauses(String text) {
   final clauses = <String>[];
   for (final raw in text.split(_clauseBoundary)) {
-    final clause = raw.trim();
-    if (clause.length >= 2 && clause.length <= _maxClauseLength) {
+    final clause = raw.replaceAll(_displayMarkdown, '').trim();
+    if (clause.length >= 2 && clause.length <= _maxTitleLength) {
       clauses.add(clause);
     }
   }
@@ -747,19 +749,10 @@ _Theme _buildTheme({
       return left.key.compareTo(right.key);
     });
 
-  final keywordList = <String>[];
-  for (final entry in keywords) {
-    if (keywordList.length >= _keywordLimit) {
-      break;
-    }
-    keywordList.add(entry.key);
-  }
-
-  final title = _themeTitle(
-    docs: docs,
-    members: members,
-    keywords: keywordList,
-    documentFrequency: documentFrequency,
+  final memberDocs = [for (final index in members) docs[index]];
+  final displayPhrases = _themeDisplayPhrases(
+    memberDocs,
+    [for (final entry in keywords.take(_titleAnchorLimit)) entry.key],
   );
 
   final representatives = _representatives(
@@ -772,8 +765,8 @@ _Theme _buildTheme({
 
   return _Theme(
     members: members,
-    title: title,
-    keywords: List<String>.unmodifiable(keywordList),
+    title: displayPhrases.firstOrNull ?? _unnamedTheme,
+    keywords: List<String>.unmodifiable(displayPhrases),
     representatives: representatives,
   );
 }
@@ -790,55 +783,132 @@ double _keywordScore(
       (1 + entry.key.length * 0.15);
 }
 
-/// 主题名取原文里的完整片段，不用截断的二三字词项。
-String _themeTitle({
-  required List<_Doc> docs,
-  required List<int> members,
-  required List<String> keywords,
-  required Map<String, int> documentFrequency,
-}) {
-  final anchors = keywords.take(_titleAnchorLimit).toList(growable: false);
-  String? best;
-  var bestCoverage = 0;
+/// Similarity terms are anchors. Display names come from source text with
+/// evidence across distinct notes, never directly from Chinese n-grams.
+List<String> _themeDisplayPhrases(List<_Doc> docs, List<String> anchors) {
+  final exact = <String, int>{};
+  for (final doc in docs) {
+    final matching = {
+      for (final clause in doc.clauses)
+        if (anchors.any(clause.toLowerCase().contains)) clause,
+    };
+    for (final clause in matching) {
+      exact.update(clause, (count) => count + 1, ifAbsent: () => 1);
+    }
+  }
+  final complete = exact.entries.where((entry) => entry.value >= 2).toList()
+    ..sort((a, b) {
+      final byCover = b.value.compareTo(a.value);
+      return byCover == 0 ? a.key.length.compareTo(b.key.length) : byCover;
+    });
 
+  final results = <String>[];
+  void add(String candidate) {
+    final key = candidate.toLowerCase();
+    if (!results.any((text) {
+      final other = text.toLowerCase();
+      return other.contains(key) || key.contains(other);
+    })) {
+      results.add(candidate);
+    }
+  }
+
+  for (final entry in complete.take(_keywordLimit)) {
+    add(entry.key);
+  }
   for (final anchor in anchors) {
-    final coverage = <String, int>{};
-    for (final index in members) {
-      for (final clause in docs[index].clauses) {
-        if (clause.length < _minClauseLength ||
-            clause.length > _maxTitleLength) {
-          continue;
+    if (results.length >= _keywordLimit) {
+      break;
+    }
+    if (results.any((phrase) => phrase.toLowerCase().contains(anchor))) {
+      continue;
+    }
+    if (_hanOnly.hasMatch(anchor)) {
+      final shared = _expandChineseAnchor(docs, anchor);
+      if (shared != null) {
+        add(shared);
+      }
+    } else {
+      final token = RegExp(
+        '(?<![A-Za-z0-9._+#-])${RegExp.escape(anchor)}(?![A-Za-z0-9_+#-]|\\.[A-Za-z0-9])',
+        caseSensitive: false,
+      );
+      var count = 0;
+      String? spelling;
+      for (final doc in docs) {
+        if (token.firstMatch(doc.text)?.group(0) case final String match) {
+          spelling ??= match;
+          if (++count >= 2 && spelling.length <= _maxTitleLength) {
+            add(spelling);
+            break;
+          }
         }
-        if (!clause.toLowerCase().contains(anchor)) {
-          continue;
-        }
-        coverage.update(clause, (count) => count + 1, ifAbsent: () => 1);
       }
     }
-    for (final entry in coverage.entries) {
-      // 全库也常出现的片段不是这个主题的特征，跳过。
-      final global = documentFrequency[anchor] ?? 0;
-      if (global > 0 && entry.value * 3 < global) {
-        continue;
-      }
-      final better = entry.value > bestCoverage ||
-          (entry.value == bestCoverage &&
-              best != null &&
-              entry.key.length < best.length);
-      if (better) {
-        best = entry.key;
-        bestCoverage = entry.value;
-      }
+  }
+  return results;
+}
+
+String? _expandChineseAnchor(List<_Doc> docs, String anchor) {
+  final occurrences = <({int doc, int start, int end})>[];
+  final covered = <int>{};
+  for (var i = 0; i < docs.length; i++) {
+    final source = docs[i].text;
+    for (var start = source.indexOf(anchor);
+        start >= 0;
+        start = source.indexOf(anchor, start + 1)) {
+      occurrences.add((doc: i, start: start, end: start + anchor.length));
+      covered.add(i);
     }
+  }
+  if (covered.length < 2) {
+    return null;
   }
 
-  if (best != null && bestCoverage >= 2) {
-    return best;
+  String? hanAt(int doc, int index) {
+    final text = docs[doc].text;
+    if (index < 0 || index >= text.length) {
+      return null;
+    }
+    final unit = text.codeUnitAt(index);
+    return unit >= 0x4e00 && unit <= 0x9fff ? text[index] : null;
   }
-  if (keywords.isNotEmpty) {
-    return keywords.take(2).join(' · ');
+
+  var matches = occurrences;
+  var phrase = anchor;
+  for (final prepend in [true, false]) {
+    while (true) {
+      final extensions = <String, Set<int>>{};
+      for (final match in matches) {
+        final index = prepend ? match.start - 1 : match.end;
+        final next = hanAt(match.doc, index);
+        if (next != null) {
+          (extensions[next] ??= {}).add(match.doc);
+        }
+      }
+      final char = extensions.entries
+          .where((entry) => entry.value.length == covered.length)
+          .map((entry) => entry.key)
+          .firstOrNull;
+      if (char == null) {
+        break;
+      }
+      if (phrase.length == _maxTitleLength) {
+        return null;
+      }
+      phrase = prepend ? '$char$phrase' : '$phrase$char';
+      matches = [
+        for (final match in matches)
+          if (hanAt(match.doc, prepend ? match.start - 1 : match.end) == char)
+            (
+              doc: match.doc,
+              start: prepend ? match.start - 1 : match.start,
+              end: prepend ? match.end : match.end + 1,
+            ),
+      ];
+    }
   }
-  return _unnamedTheme;
+  return phrase == anchor ? null : phrase;
 }
 
 /// 代表笔记：组内联系强，并且尽量覆盖不同内容。
@@ -1194,8 +1264,6 @@ const int _minCorpusForHapaxFilter = 6;
 const int _hapaxDocumentFrequency = 2;
 const int _maxMovingRounds = 24;
 const double _modularityEpsilon = 1e-9;
-const int _maxClauseLength = 40;
-const int _minClauseLength = 2;
 const int _maxTitleLength = 16;
 const int _keywordLimit = 8;
 const int _titleAnchorLimit = 4;
@@ -1209,6 +1277,8 @@ final RegExp _markdownLink = RegExp(r'\[([^\]]*)\]\([^)]*\)');
 final RegExp _internalLink = RegExp(r'\[\[[^\]]*\]\]');
 final RegExp _bareUrl = RegExp(r'https?://[^\s]+', caseSensitive: false);
 final RegExp _htmlTag = RegExp('<[^>]+>');
-final RegExp _headingMarker = RegExp(r'^\s*#{1,6}\s*', multiLine: true);
-final RegExp _whitespace = RegExp(r'\s+');
-final RegExp _clauseBoundary = RegExp(r'[，。！？；、,.!?;\r\n]+');
+final RegExp _headingMarker = RegExp(r'^[ \t]*#{1,6}[ \t]*', multiLine: true);
+final RegExp _inlineWhitespace = RegExp(r'[^\S\r\n]+');
+final RegExp _clauseBoundary = RegExp(r'[，。！？；、：,!?;\r\n]+|[.:](?=\s|$)');
+final RegExp _displayMarkdown = RegExp(r'\*\*|~~|`');
+final RegExp _hanOnly = RegExp(r'^[\u4e00-\u9fff]+$');

@@ -235,7 +235,7 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
       backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) => _ThemeDetailSheet(
         title: theme.title,
-        keywords: theme.keywords,
+        keywords: theme.keywords.where((word) => word != theme.title).toList(),
         pointsOf: _themePoints(themeId),
         representativeIdsOf: () => [
           for (final theme in _data?.themes ?? const <CognitiveMapTheme>[])
@@ -1085,17 +1085,21 @@ class _ThemeListSheet extends StatelessWidget {
                 style:
                     AppTextStyles.bodyMedium(context, color: colors.onSurface),
               ),
-              subtitle: theme.keywords.isEmpty
-                  ? null
-                  : Text(
-                      theme.keywords.take(4).join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(
-                        context,
-                        color: colors.onSurfaceVariant,
-                      ),
+              subtitle: switch (theme.keywords
+                  .where((word) => word != theme.title)
+                  .take(4)
+                  .join(' · ')) {
+                '' => null,
+                final summary => Text(
+                    summary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption(
+                      context,
+                      color: colors.onSurfaceVariant,
                     ),
+                  ),
+              },
               trailing: Text(
                 '${counts[theme.id] ?? 0}',
                 style: AppTextStyles.caption(

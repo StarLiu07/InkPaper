@@ -312,6 +312,40 @@ final List<CognitiveMapNote> _bakingQuad = <CognitiveMapNote>[
 
 void main() {
   group('认知地图引擎', () {
+    test('主题名保留原文换行和技术名称，关键词不显示截断字串', () {
+      final map = buildCognitiveMap([
+        _note('p1', '项目复盘\n我们每周整理项目复盘记录，把决策和行动项写下来'),
+        _note('p2', '项目复盘\n项目复盘可以检查延期原因，核对当时的依据'),
+        _note('p3', '项目复盘\n这次用项目复盘梳理关键决策与后续行动'),
+        _note('d1', 'Node.js 依赖管理\n锁文件固定 Node.js 依赖版本'),
+        _note('d2', 'Node.js 依赖管理\n检查 Node.js 依赖的安装顺序'),
+        _note('d3', 'Node.js 依赖管理\n升级 Node.js 依赖前先验证兼容性'),
+      ]);
+      final project =
+          map.themes.singleWhere((t) => t.id == _themeOf(map, 'p1'));
+      final dependency = map.themes.singleWhere(
+        (t) => t.id == _themeOf(map, 'd1'),
+      );
+      expect(project.title, '项目复盘');
+      expect(project.keywords, isNot(contains('目复盘')));
+      expect(project.keywords, isNot(contains('项目复')));
+      expect(dependency.title, 'Node.js 依赖管理');
+      expect(dependency.keywords, isNot(contains('js')));
+    });
+
+    test('没有短标题时从不同笔记找完整的共有短语', () {
+      final map = buildCognitiveMap([
+        _note('p1', '我们每周整理项目复盘记录，把决策和行动项写下来'),
+        _note('p2', '这次用项目复盘检查延期原因，核对当时的依据'),
+        _note('p3', '月底项目复盘梳理关键决策与后续行动'),
+        ..._cookingNotes,
+      ]);
+      final project =
+          map.themes.singleWhere((t) => t.id == _themeOf(map, 'p1'));
+      expect(project.title, '项目复盘');
+      expect(project.keywords, isNot(contains('目复盘')));
+    });
+
     test('MAP-01 跨标签的同一主题会被聚到一起', () {
       final data = buildCognitiveMap(<CognitiveMapNote>[
         ..._writingNotes,
