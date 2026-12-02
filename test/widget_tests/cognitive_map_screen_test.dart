@@ -113,13 +113,20 @@ Future<void> _pump(
   List<Note>? opened,
   List<String>? requested,
   Locale locale = const Locale('zh', 'CN'),
+  Map<String, Note>? notes,
+  Future<List<Note>> Function(List<String> ids)? loadNotes,
+  Future<List<String>> Function(List<String> ids)? orderNoteIds,
+  void Function(Note note)? onOpenNote,
+  GlobalKey<NavigatorState>? navigatorKey,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(400, 800);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
+  final library = notes ?? _notes;
   await tester.pumpWidget(
     MaterialApp(
+      navigatorKey: navigatorKey,
       locale: locale,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: const [
@@ -130,19 +137,86 @@ Future<void> _pump(
       ],
       home: CognitiveMapScreen(
         source: source,
-        loadNotes: (ids) async {
-          requested?.addAll(ids);
-          return [
-            for (final id in ids)
-              if (_notes[id] case final note?) note,
-          ];
-        },
-        onOpenNote: (note) => opened?.add(note),
+        orderNoteIds: orderNoteIds,
+        loadNotes:
+            loadNotes ??
+            (ids) async {
+              requested?.addAll(ids);
+              return [
+                for (final id in ids)
+                  if (library[id] case final note?) note,
+              ];
+            },
+        onOpenNote: onOpenNote ?? (note) => opened?.add(note),
       ),
     ),
   );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// 30 条笔记、一个主题，用来验证分页与「滚到后面再回来」。
+/// 日期随序号递增，所以「按创建时间从新到旧」就是 n29 → n00。
+final _bulkNotes = <String, Note>{
+  for (var i = 0; i < 30; i++)
+    _bulkId(i): _note(
+      _bulkId(i),
+      '第$i条笔记',
+      DateTime(2026).add(Duration(days: i)),
+    ),
+};
+
+String _bulkId(int index) => 'n${index.toString().padLeft(2, '0')}';
+
+CognitiveMapData _bulkData({Set<String> without = const <String>{}}) =>
+    CognitiveMapData(
+      points: [
+        for (var i = 0; i < 30; i++)
+          if (!without.contains(_bulkId(i)))
+            CognitiveMapPoint(
+              noteId: _bulkId(i),
+              x: 0.10 + (i % 6) * 0.14,
+              y: 0.12 + (i ~/ 6) * 0.15,
+              themeId: 't1',
+              monthKey: '2026-01',
+            ),
+      ],
+      themes: const [
+        CognitiveMapTheme(
+          id: 't1',
+          title: '批量主题',
+          x: 0.5,
+          y: 0.5,
+          keywords: ['批量'],
+          representativeNoteIds: ['n20'],
+        ),
+      ],
+    );
+
+/// 主题面板里那个列表的滚动位置。
+ScrollPosition _sheetPosition(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    )
+    .position;
+
+/// 把主题面板滚到底：滚到底会触发一次续页。
+Future<void> _scrollSheetToBottom(WidgetTester tester, {int times = 6}) async {
+  for (var i = 0; i < times; i++) {
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// 打开主题列表里标题为 [title] 的那一项。
+Future<void> _openThemeSheet(WidgetTester tester, String title) async {
+  await tester.tap(find.byTooltip('主题列表'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(title).last);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -315,6 +389,195 @@ void main() {
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(source.refreshCalls, 1);
+  });
+
+  testWidgets('theme detail reads notes one page at a time, reps first', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    final requested = <String>[];
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _bulkData()),
+    );
+    await _pump(
+      tester,
+      source,
+      notes: _bulkNotes,
+      requested: requested,
+      orderNoteIds: (ids) async {
+        final sorted = [...ids]
+          ..sort(
+            (left, right) => _bulkNotes[right]!.createdAt.compareTo(
+              _bulkNotes[left]!.createdAt,
+            ),
+          );
+        return sorted;
+      },
+    );
+
+    await _openThemeSheet(tester, '批量主题');
+    // 首屏只读一页，代表笔记排在最前。
+    expect(requested, hasLength(24));
+    expect(requested.first, 'n20');
+    expect(find.text('第20条笔记'), findsOneWidget);
+
+    // 「按时间浏览」是全局时间序：最新的一条在最前。
+    await tester.tap(find.text('按时间浏览'));
+    await tester.pumpAndSettle();
+    expect(find.text('第29条笔记'), findsOneWidget);
+
+    await _scrollSheetToBottom(tester);
+    expect(requested, hasLength(30));
+    expect(requested.toSet(), hasLength(30));
+    expect(find.text('第0条笔记'), findsOneWidget);
+  });
+
+  testWidgets('a failed page keeps loaded notes and retry continues', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    final requested = <String>[];
+    var failNext = true;
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _bulkData()),
+    );
+    await _pump(
+      tester,
+      source,
+      loadNotes: (ids) async {
+        if (requested.isNotEmpty && failNext) {
+          failNext = false;
+          throw Exception('offline');
+        }
+        requested.addAll(ids);
+        return [
+          for (final id in ids)
+            if (_bulkNotes[id] case final note?) note,
+        ];
+      },
+    );
+
+    await _openThemeSheet(tester, '批量主题');
+    expect(find.text('第20条笔记'), findsOneWidget);
+
+    await _scrollSheetToBottom(tester);
+    // 这一批没读出来：已读的还在，缺失的不算「已不可用」。
+    expect(find.text('这一批没读出来'), findsOneWidget);
+    expect(find.textContaining('已不可用'), findsNothing);
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('这一批没读出来'), findsNothing);
+    expect(requested, hasLength(30));
+    expect(requested.toSet(), hasLength(30));
+  });
+
+  testWidgets('a deleted note leaves the sheet and comes back on undo', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _data()),
+    );
+    await _pump(tester, source);
+
+    await _openThemeSheet(tester, '写作习惯');
+    expect(find.text('每天写一点，习惯就长出来了'), findsOneWidget);
+
+    // b 被删掉：快照里没有它了，列表跟着少一条。
+    source.emit(
+      CognitiveMapState(
+        status: CognitiveMapStatus.ready,
+        data: CognitiveMapData(
+          points: [
+            const CognitiveMapPoint(
+              noteId: 'a',
+              x: 0.24,
+              y: 0.30,
+              themeId: 't1',
+              monthKey: '2026-01',
+            ),
+          ],
+          themes: const [
+            CognitiveMapTheme(
+              id: 't1',
+              title: '写作习惯',
+              x: 0.28,
+              y: 0.34,
+              keywords: ['写作', '习惯'],
+              representativeNoteIds: ['a'],
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('每天写一点，习惯就长出来了'), findsNothing);
+    expect(find.text('写作是一件需要耐心的事'), findsOneWidget);
+
+    // 撤销删除：笔记回到图里，已读内容直接从缓存回来。
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _data()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('每天写一点，习惯就长出来了'), findsOneWidget);
+  });
+
+  testWidgets('opening a note and coming back keeps the sheet position', (
+    tester,
+  ) async {
+    final source = _FakeSource();
+    addTearDown(source.close);
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final opened = <Note>[];
+    source.emit(
+      CognitiveMapState(status: CognitiveMapStatus.ready, data: _bulkData()),
+    );
+    await _pump(
+      tester,
+      source,
+      notes: _bulkNotes,
+      opened: opened,
+      navigatorKey: navigatorKey,
+      onOpenNote: (note) {
+        opened.add(note);
+        unawaited(
+          navigatorKey.currentState!.push(
+            MaterialPageRoute<void>(
+              builder: (context) => Scaffold(
+                appBar: AppBar(title: Text('原文 ${note.id}')),
+                body: const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    await _openThemeSheet(tester, '批量主题');
+    await _scrollSheetToBottom(tester);
+    final before = _sheetPosition(tester).pixels;
+    expect(before, greaterThan(0));
+
+    // 滚到后面之后，点当前屏幕上真实可点的那一条。
+    final visible = [
+      for (var i = 0; i < 30; i++) '第$i条笔记',
+    ].firstWhere((text) => find.text(text).hitTestable().evaluate().isNotEmpty);
+
+    await tester.tap(find.text(visible));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('原文 n'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(opened, hasLength(1));
+    // 同一个主题、同一份已读范围，滚动位置没变。
+    expect(find.text('批量主题'), findsWidgets);
+    expect(find.text(visible), findsWidgets);
+    expect(_sheetPosition(tester).pixels, before);
   });
 
   testWidgets('english locale uses english copy', (tester) async {

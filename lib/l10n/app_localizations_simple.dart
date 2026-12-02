@@ -120,6 +120,10 @@ class AppLocalizationsSimple {
   String get cognitiveMapNoNotesInRange => _t('cognitiveMapNoNotesInRange');
   String get cognitiveMapRepresentative => _t('cognitiveMapRepresentative');
   String get cognitiveMapBrowseByTime => _t('cognitiveMapBrowseByTime');
+  String get cognitiveMapLoadFailed => _t('cognitiveMapLoadFailed');
+  String cognitiveMapNotesUnavailable(int count) => _t(
+    'cognitiveMapNotesUnavailable',
+  ).replaceAll('{count}', '$count');
   String get cognitiveMapEmptyNote => _t('cognitiveMapEmptyNote');
   String cognitiveMapSemantics(int themes, int notes) => _t(
     'cognitiveMapSemantics',

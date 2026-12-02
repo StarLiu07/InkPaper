@@ -117,6 +117,14 @@ class Translations {
     'cognitiveMapThemeRange': {'zh': '{count} 条笔记', 'en': '{count} notes'},
     'cognitiveMapRepresentative': {'zh': '代表笔记', 'en': 'Representative'},
     'cognitiveMapBrowseByTime': {'zh': '按时间浏览', 'en': 'By time'},
+    'cognitiveMapLoadFailed': {
+      'zh': '这一批没读出来',
+      'en': "Couldn't load these notes",
+    },
+    'cognitiveMapNotesUnavailable': {
+      'zh': '{count} 条笔记已不可用',
+      'en': '{count} notes are no longer available',
+    },
     'cognitiveMapEmptyNote': {'zh': '（没有正文）', 'en': '(No text)'},
     'imageGallery': {'zh': '有图片', 'en': 'With Images'},
     'videoGallery': {'zh': '有视频', 'en': 'With Videos'},

@@ -17,6 +17,7 @@ class CognitiveMapScreen extends StatefulWidget {
     required this.source,
     required this.loadNotes,
     required this.onOpenNote,
+    this.orderNoteIds,
     this.onClose,
     super.key,
   });
@@ -30,6 +31,12 @@ class CognitiveMapScreen extends StatefulWidget {
   /// 打开原文。集成方在这里跳到笔记详情页。
   final ValueChanged<Note> onOpenNote;
 
+  /// 只按 ID 排序的轻量回调：给定一批 ID，按创建时间从新到旧返回同一批 ID。
+  ///
+  /// 主题面板分页取原文，「按时间浏览」需要全局时间序才能跨页正确排序。
+  /// 不传时按已读到的创建时间近似排序，首屏不必等额外一次读取。
+  final Future<List<String>> Function(List<String> ids)? orderNoteIds;
+
   /// 关闭页面。为 null 时走 `Navigator.maybePop`。
   final VoidCallback? onClose;
 
@@ -41,6 +48,13 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
   final _canvas = CognitiveMapController();
   final _notes = <String, Note>{};
   final _hidden = <String>{};
+
+  /// 上一张快照里有哪些笔记，用来认出「删掉之后又撤销回来」的那些。
+  final _present = <String>{};
+
+  /// 快照每次更新就 +1。主题面板靠它知道「图里的笔记变了」，从而重新判断
+  /// 哪些笔记已不可用、哪些又回来了。
+  final _revision = ValueNotifier<int>(0);
 
   StreamSubscription<CognitiveMapState>? _subscription;
   CognitiveMapState? _state;
@@ -75,6 +89,7 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
   @override
   void dispose() {
     _subscription?.cancel();
+    _revision.dispose();
     super.dispose();
   }
 
@@ -100,6 +115,14 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
           if (_themeId != null && !data.themes.any((t) => t.id == _themeId)) {
             _themeId = null;
           }
+          // 撤销删除后笔记重新出现在图里，之前记下的「不可用」要放掉；
+          // 掉出图的笔记只是这一版没有，不代表已经删了，先不动。
+          final present = {for (final point in data.points) point.noteId};
+          _hidden.removeWhere((id) => present.contains(id) && !_present.contains(id));
+          _present
+            ..clear()
+            ..addAll(present);
+          _revision.value++;
         });
       },
       onError: (Object error) {
@@ -145,19 +168,18 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
   }
 
   /// 批量取笔记，顺便记住「快照里有、库里已经没有」的 ID。
+  ///
+  /// 读取抛异常时原样抛出，交给调用方区分「读失败」和「笔记没了」：
+  /// 只有确实读成功、结果里仍然没有的 ID，才算这条笔记已不可用。
   Future<Map<String, Note>> _loadNotes(Iterable<String> ids) async {
     final wanted = <String>[
       for (final id in ids)
         if (!_notes.containsKey(id) && !_hidden.contains(id)) id,
     ];
     if (wanted.isNotEmpty) {
-      try {
-        final loaded = await widget.loadNotes(wanted);
-        for (final note in loaded) {
-          _notes[note.id] = note;
-        }
-      } on Object catch (error) {
-        debugPrint('CognitiveMap: $error');
+      final loaded = await widget.loadNotes(wanted);
+      for (final note in loaded) {
+        _notes[note.id] = note;
       }
       for (final id in wanted) {
         if (!_notes.containsKey(id)) {
@@ -177,7 +199,16 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
     }
     _opening = true;
     try {
-      final loaded = await _loadNotes([id]);
+      final Map<String, Note> loaded;
+      try {
+        loaded = await _loadNotes([id]);
+      } on Object catch (error) {
+        debugPrint('CognitiveMap: $error');
+        if (mounted) {
+          _message(_l10n.cognitiveMapLoadFailed);
+        }
+        return;
+      }
       if (!mounted) {
         return;
       }
@@ -203,10 +234,6 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
       return;
     }
     setState(() => _themeId = themeId);
-    final points = data
-        .pointsIn(monthKey: _month, tag: _tag)
-        .where((point) => point.themeId == themeId)
-        .toList(growable: false);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -216,15 +243,27 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
       builder: (sheetContext) => _ThemeDetailSheet(
         title: theme.title,
         keywords: theme.keywords,
-        points: points,
-        representativeIds: theme.representativeNoteIds,
+        pointsOf: _themePoints(themeId),
+        representativeIdsOf: () => [
+          for (final theme in _data?.themes ?? const <CognitiveMapTheme>[])
+            if (theme.id == themeId) ...theme.representativeNoteIds,
+        ],
+        revision: _revision,
         loadNotes: _loadNotes,
-        onOpenNote: (note) {
-          Navigator.of(sheetContext).pop();
-          widget.onOpenNote(note);
-        },
+        orderNoteIds: widget.orderNoteIds,
+        onOpenNote: widget.onOpenNote,
       ),
     );
+  }
+
+  /// 面板每次读点都取当前快照，月份、标签或聚类结果变了，列表跟着变。
+  List<CognitiveMapPoint> Function() _themePoints(String themeId) {
+    return () => [
+      for (final point
+          in _data?.pointsIn(monthKey: _month, tag: _tag) ??
+              const <CognitiveMapPoint>[])
+        if (point.themeId == themeId) point,
+    ];
   }
 
   Future<void> _openThemeList() async {
@@ -264,7 +303,6 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
     if (data == null) {
       return;
     }
-    final points = data.ungroupedIn(monthKey: _month, tag: _tag);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -274,14 +312,13 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
       builder: (sheetContext) => _ThemeDetailSheet(
         title: _l10n.cognitiveMapUngrouped,
         subtitle: _l10n.cognitiveMapUngroupedHint,
-        keywords: const <String>[],
-        points: points,
-        representativeIds: const <String>[],
+        pointsOf: () => _data?.ungroupedIn(monthKey: _month, tag: _tag).toList() ??
+            const <CognitiveMapPoint>[],
+        representativeIdsOf: () => const <String>[],
+        revision: _revision,
         loadNotes: _loadNotes,
-        onOpenNote: (note) {
-          Navigator.of(sheetContext).pop();
-          widget.onOpenNote(note);
-        },
+        orderNoteIds: widget.orderNoteIds,
+        onOpenNote: widget.onOpenNote,
       ),
     );
   }
@@ -1110,79 +1147,295 @@ class _ThemeListSheet extends StatelessWidget {
 class _ThemeDetailSheet extends StatefulWidget {
   const _ThemeDetailSheet({
     required this.title,
-    required this.keywords,
-    required this.points,
-    required this.representativeIds,
+    required this.pointsOf,
+    required this.representativeIdsOf,
     required this.loadNotes,
     required this.onOpenNote,
     this.subtitle,
+    this.keywords = const <String>[],
+    this.revision,
+    this.orderNoteIds,
   });
 
   final String title;
   final String? subtitle;
   final List<String> keywords;
-  final List<CognitiveMapPoint> points;
-  final List<String> representativeIds;
+
+  /// 当前范围内的点。每次读取都拿最新的，快照变了列表跟着变。
+  final List<CognitiveMapPoint> Function() pointsOf;
+
+  /// 代表笔记的 ID 顺序，同样读最新的。
+  final List<String> Function() representativeIdsOf;
+
+  /// 按 ID 取原文。一页一批；抛异常表示这一批读取失败，不代表笔记消失。
   final Future<Map<String, Note>> Function(Iterable<String> ids) loadNotes;
+
+  /// 打开原文。不关闭本面板，返回时主题、排序方式、已加载范围与滚动位置都在。
   final ValueChanged<Note> onOpenNote;
+
+  /// 地图快照的变更信号，用于笔记删除或撤销后刷新列表。
+  final Listenable? revision;
+
+  /// 只排 ID 的轻量回调：给定一批 ID，按创建时间从新到旧返回同一批 ID。
+  ///
+  /// 为 null 时用「已读到的时间 + 点序」近似排序，跨页的全局时间序不保证；
+  /// 集成方接上只读 ID 与创建时间的排序后，「按时间浏览」才是严格全局时间序。
+  final Future<List<String>> Function(List<String> ids)? orderNoteIds;
 
   @override
   State<_ThemeDetailSheet> createState() => _ThemeDetailSheetState();
 }
 
 class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
+  /// 每页条数：首屏只读这一批，滚到底再续一页。
+  static const pageSize = 24;
+
   final _notes = <String, Note>{};
-  var _loading = true;
+  final _missing = <String>{};
+  final _scroll = ScrollController();
+
+  List<String> _timeOrder = const <String>[];
   var _byTime = false;
+  var _booting = true;
+  var _loadingMore = false;
+  var _failed = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    _scroll.addListener(_onScroll);
+    widget.revision?.addListener(_onRevision);
+    unawaited(_bootstrap());
   }
 
-  Future<void> _load() async {
-    final loaded = await widget.loadNotes(
-      widget.points.map((point) => point.noteId),
-    );
+  @override
+  void didUpdateWidget(_ThemeDetailSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.revision, widget.revision)) {
+      oldWidget.revision?.removeListener(_onRevision);
+      widget.revision?.addListener(_onRevision);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.revision?.removeListener(_onRevision);
+    _scroll
+      ..removeListener(_onScroll)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients || _loadingMore || _failed) {
+      return;
+    }
+    final position = _scroll.position;
+    if (position.pixels >= position.maxScrollExtent - 240) {
+      unawaited(_loadMore());
+    }
+  }
+
+  /// 快照换了：回到图里的笔记重新可取，掉出图的笔记不再显示但已读内容留着。
+  void _onRevision() {
     if (!mounted) {
       return;
     }
+    final present = {for (final point in widget.pointsOf()) point.noteId};
     setState(() {
-      _notes
-        ..clear()
-        ..addAll(loaded);
-      _loading = false;
+      // 已经掉出这个范围的笔记不再列出来，也就不该再算「不可用」；
+      // 重新回到范围的（删了又撤销）从这里放掉，交给 _loadMore 再读一次。
+      _missing.retainAll(present);
+      _failed = false;
     });
+    if (_hasPending) {
+      unawaited(_loadMore());
+    }
   }
 
-  List<Note> get _ordered {
-    final notes = _notes.values.toList(growable: false);
-    final rank = <String, int>{
-      for (var i = 0; i < widget.representativeIds.length; i++)
-        widget.representativeIds[i]: i,
-    };
-    final sorted = notes.toList(growable: false);
-    sorted.sort((left, right) {
-      if (!_byTime) {
-        final byRank =
-            (rank[left.id] ?? 1 << 20).compareTo(rank[right.id] ?? 1 << 20);
-        if (byRank != 0) {
-          return byRank;
+  bool get _hasPending {
+    for (final id in _ids) {
+      if (!_notes.containsKey(id) && !_missing.contains(id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 先取一次全局时间序，再读首屏。排序失败不影响首屏，退回近似排序。
+  Future<void> _bootstrap() async {
+    final order = widget.orderNoteIds;
+    if (order != null) {
+      final ids = [for (final point in widget.pointsOf()) point.noteId];
+      if (ids.isNotEmpty) {
+        try {
+          final sorted = await order(ids);
+          if (!mounted) {
+            return;
+          }
+          final known = ids.toSet();
+          setState(() {
+            _timeOrder = [
+              for (final id in sorted)
+                if (known.contains(id)) id,
+            ];
+          });
+        } on Object catch (error) {
+          debugPrint('CognitiveMap: $error');
         }
       }
-      return right.createdAt.compareTo(left.createdAt);
+    }
+    await _loadMore();
+  }
+
+  /// 当前排序下的完整 ID 顺序。展示顺序与取页顺序都来自它。
+  List<String> get _ids {
+    final all = [for (final point in widget.pointsOf()) point.noteId];
+    if (_byTime) {
+      return _byTimeOrder(all);
+    }
+    final known = all.toSet();
+    final taken = <String>{};
+    final representatives = <String>[];
+    for (final id in widget.representativeIdsOf()) {
+      if (known.contains(id) && taken.add(id)) {
+        representatives.add(id);
+      }
+    }
+    final rest = [
+      for (final id in all)
+        if (!taken.contains(id)) id,
+    ];
+    return [...representatives, ..._byTimeOrder(rest)];
+  }
+
+  /// 有全局时间序就照它排；没有就把已读到创建时间的排前面，其余留在末尾。
+  List<String> _byTimeOrder(List<String> ids) {
+    if (_timeOrder.isEmpty) {
+      final fresh = <String>[];
+      final stale = <String>[];
+      for (final id in ids) {
+        if (_notes.containsKey(id)) {
+          fresh.add(id);
+        } else {
+          stale.add(id);
+        }
+      }
+      fresh.sort((left, right) {
+        final byTime = _notes[right]!.createdAt.compareTo(_notes[left]!.createdAt);
+        return byTime != 0 ? byTime : ids.indexOf(left).compareTo(ids.indexOf(right));
+      });
+      return [...fresh, ...stale];
+    }
+    final rank = <String, int>{
+      for (var i = 0; i < _timeOrder.length; i++) _timeOrder[i]: i,
+    };
+    final known = <String>[];
+    final unknown = <String>[];
+    for (final id in ids) {
+      if (rank.containsKey(id)) {
+        known.add(id);
+      } else {
+        unknown.add(id);
+      }
+    }
+    known.sort((left, right) => rank[left]!.compareTo(rank[right]!));
+    return [...known, ...unknown];
+  }
+
+  List<Note> get _orderedNotes {
+    final notes = <Note>[];
+    for (final id in _ids) {
+      if (_notes[id] case final note?) {
+        notes.add(note);
+      }
+    }
+    return notes;
+  }
+
+  /// 取下一批：从当前顺序里挑最前面的、还没读过的 ID，最多一页。
+  Future<void> _loadMore() async {
+    if (_loadingMore) {
+      return;
+    }
+    final batch = <String>[];
+    for (final id in _ids) {
+      if (batch.length >= pageSize) {
+        break;
+      }
+      if (!_notes.containsKey(id) && !_missing.contains(id)) {
+        batch.add(id);
+      }
+    }
+    if (batch.isEmpty) {
+      if (mounted && _booting) {
+        setState(() => _booting = false);
+      }
+      return;
+    }
+    setState(() {
+      _loadingMore = true;
+      _failed = false;
     });
-    return sorted;
+    try {
+      final loaded = await widget.loadNotes(batch);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        for (final note in loaded.values) {
+          _notes[note.id] = note;
+        }
+        // 只有这一批确实读成功了，缺失的 ID 才算「笔记已不可用」。
+        for (final id in batch) {
+          if (!_notes.containsKey(id)) {
+            _missing.add(id);
+          }
+        }
+        _loadingMore = false;
+        _booting = false;
+      });
+    } on Object catch (error) {
+      // 已加载的一条都不丢，也不把这一批当成消失；重试还是这一批。
+      debugPrint('CognitiveMap: $error');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loadingMore = false;
+        _booting = false;
+        _failed = true;
+      });
+    }
+  }
+
+  Future<void> _retry() async {
+    setState(() => _failed = false);
+    await _loadMore();
+  }
+
+  void _switchMode(bool byTime) {
+    if (_byTime == byTime) {
+      return;
+    }
+    setState(() {
+      _byTime = byTime;
+      _failed = false;
+    });
+    if (_hasPending) {
+      unawaited(_loadMore());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizationsSimple.of(context) ??
+    final l10n =
+        AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final colors = Theme.of(context).colorScheme;
-    final notes = _ordered;
-    final total = widget.points.length;
+    final notes = _orderedNotes;
+    final unavailable = _missing.length;
+    final showFooter = _failed || _loadingMore || unavailable > 0;
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.78,
@@ -1206,7 +1459,8 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
             child: Text(
-              widget.subtitle ?? l10n.cognitiveMapThemeRange(total),
+              widget.subtitle ??
+                  l10n.cognitiveMapThemeRange(widget.pointsOf().length),
               style: AppTextStyles.caption(
                 context,
                 color: colors.onSurfaceVariant,
@@ -1250,59 +1504,128 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
                 _SheetTab(
                   label: l10n.cognitiveMapRepresentative,
                   selected: !_byTime,
-                  onTap: () => setState(() => _byTime = false),
+                  onTap: () => _switchMode(false),
                 ),
                 const SizedBox(width: 4),
                 _SheetTab(
                   label: l10n.cognitiveMapBrowseByTime,
                   selected: _byTime,
-                  onTap: () => setState(() => _byTime = true),
+                  onTap: () => _switchMode(true),
                 ),
               ],
             ),
           ),
           Flexible(
-            child: _loading
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Center(
-                      child: SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  )
-                : notes.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-                        child: Text(
-                          l10n.cognitiveMapNoNotesInRange,
-                          style: AppTextStyles.bodyMedium(
-                            context,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.only(bottom: 24),
-                        itemCount: notes.length,
-                        separatorBuilder: (context, index) => Divider(
-                          height: 1,
-                          indent: 20,
-                          endIndent: 20,
-                          color: colors.outlineVariant,
-                        ),
-                        itemBuilder: (context, index) {
-                          final note = notes[index];
-                          return _NoteRow(
-                            note: note,
-                            onTap: () => widget.onOpenNote(note),
-                          );
-                        },
-                      ),
+            child: _list(l10n, colors, notes, showFooter, unavailable),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _list(
+    AppLocalizationsSimple l10n,
+    ColorScheme colors,
+    List<Note> notes,
+    bool showFooter,
+    int unavailable,
+  ) {
+    if (_booting) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (notes.isEmpty) {
+      return SingleChildScrollView(
+        controller: _scroll,
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Text(
+                l10n.cognitiveMapNoNotesInRange,
+                style: AppTextStyles.bodyMedium(
+                  context,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (showFooter) _footer(l10n, colors, unavailable),
+          ],
+        ),
+      );
+    }
+    return ListView.separated(
+      controller: _scroll,
+      shrinkWrap: true,
+      padding: const EdgeInsets.only(bottom: 8),
+      itemCount: notes.length + (showFooter ? 1 : 0),
+      separatorBuilder: (context, index) => Divider(
+        height: 1,
+        indent: 20,
+        endIndent: 20,
+        color: colors.outlineVariant,
+      ),
+      itemBuilder: (context, index) {
+        if (index >= notes.length) {
+          return _footer(l10n, colors, unavailable);
+        }
+        return _NoteRow(
+          note: notes[index],
+          onTap: () => widget.onOpenNote(notes[index]),
+        );
+      },
+    );
+  }
+
+  Widget _footer(
+    AppLocalizationsSimple l10n,
+    ColorScheme colors,
+    int unavailable,
+  ) {
+    if (_failed) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 20),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.cognitiveMapLoadFailed,
+                style: AppTextStyles.caption(
+                  context,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+            TextButton(onPressed: _retry, child: Text(l10n.cognitiveMapRetry)),
+          ],
+        ),
+      );
+    }
+    if (_loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 18),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+      child: Text(
+        l10n.cognitiveMapNotesUnavailable(unavailable),
+        style: AppTextStyles.caption(context, color: colors.onSurfaceVariant),
       ),
     );
   }
