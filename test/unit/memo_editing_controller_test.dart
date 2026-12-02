@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/utils/note_preview_builder.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/widgets/memo_editing_controller.dart';
 
 void main() {
@@ -19,6 +21,48 @@ void main() {
     addTearDown(controller.dispose);
     controller.value = const TextEditingValue(text: '正文\n');
     expect(controller.toMarkdown(), '正文\n');
+  });
+
+  test('旧引用沿用生成的默认标题，改名后仍打开同一篇笔记', () {
+    const source = '正文 [[memos/local-a]]';
+    final controller = MemoEditingController(
+      markdown: source,
+      referenceTitles: const {'local-a': '旧标题'},
+    );
+    addTearDown(controller.dispose);
+    expect(controller.text, '正文 旧标题');
+    expect(controller.toMarkdown(), source);
+    controller.value = const TextEditingValue(text: '正文 新标题');
+    final preview = buildNotePreview(controller.toMarkdown());
+    expect(preview.text, '正文 新标题');
+    expect(NoteReference.targetFromHref(preview.links.single.href), 'local-a');
+  });
+
+  test('默认取首句且最多二十字，自定义标题保留特殊字符', () {
+    expect(NoteReference.defaultTitle('**第一句话**。然后是第二句'), '第一句话');
+    final first = '${'字' * 19}👩‍💻';
+    expect(NoteReference.defaultTitle('$first 后面不显示。'), first);
+    final controller = MemoEditingController();
+    addTearDown(controller.dispose);
+    const title = '标题 & [替换] 100%';
+    controller.insertReference('local-a', title: title);
+    expect(controller.text, title);
+    final preview = buildNotePreview(controller.toMarkdown());
+    expect(preview.text, title);
+    expect(NoteReference.targetFromHref(preview.links.single.href), 'local-a');
+  });
+
+  test('加粗中的引用仍显示标题，代码中的引用保留原样', () {
+    final reference =
+        const NoteReference('local-a', title: '标题 ** 和 ~~').payload;
+    final source = '**[[$reference]]** `[[local-a]]`';
+    final controller = MemoEditingController(markdown: source);
+    addTearDown(controller.dispose);
+    expect(controller.text, '标题 ** 和 ~~ [[local-a]]');
+    expect(controller.toMarkdown(), source);
+    final preview = buildNotePreview(source);
+    expect(preview.text, controller.text);
+    expect(preview.links, hasLength(1));
   });
 
   test('只包含空白的双标记不触发越界并保留原文', () {

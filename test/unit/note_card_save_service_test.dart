@@ -416,7 +416,11 @@ void main() {
       reason: '反向引用这一侧确实没写进去',
     );
 
-    final contentBefore = halfCard.content;
+    final contentBefore = halfCard.content.replaceFirst(
+      '[[src-1]]',
+      '[[src-1?text=Edited%20title]]',
+    );
+    await service.updateNote(halfCard.copyWith(content: contentBefore));
     final idBefore = halfCard.id;
 
     // 磁盘「恢复」了，补建回链。

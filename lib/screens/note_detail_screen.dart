@@ -12,6 +12,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_utils.dart';
 import 'package:inkpaper/utils/logger.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/note_timestamp_format.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
@@ -37,6 +38,8 @@ class NoteDetailScreen extends StatefulWidget {
 
 class _NoteDetailScreenState extends State<NoteDetailScreen> {
   Note? _note;
+  bool _loadingNote = true;
+  bool _noteLoadFailed = false;
 
   // AI 摘要
   final AIEnhancedService _aiEnhancedService = AIEnhancedService();
@@ -86,20 +89,28 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
 
   Future<void> _loadNote() async {
     final appProvider = Provider.of<AppProvider>(context, listen: false);
-    final note = appProvider.getNoteById(widget.noteId) ??
-        await appProvider.databaseService.getNoteById(widget.noteId);
+    final noteId = widget.noteId;
+    Note? note;
+    var failed = false;
+    try {
+      note = appProvider.getNoteById(noteId) ??
+          await appProvider.databaseService.getNoteById(noteId);
+    } on Object catch (error) {
+      debugPrint('NoteDetailScreen: 加载笔记失败: $error');
+      failed = true;
+    }
     if (!mounted) {
       return;
     }
-    if (note == null && _note != null) {
-      // 原本有内容、现在查不到 = 这条被删了（详情页「⋯」删除后会回调这里）。
-      // 直接退回列表，否则 _note 被置空后页面永远停在转圈。
-      Navigator.of(context).maybePop();
-      return;
-    }
+    final removed = !failed && note == null && _note != null;
     setState(() {
+      _loadingNote = false;
+      _noteLoadFailed = failed;
       _setNote(note);
     });
+    if (removed) {
+      unawaited(Navigator.of(context).maybePop());
+    }
   }
 
   /// 九宫格长按：保存本地图片文件（旧服务器资源只剩本地缓存副本可存）。
@@ -116,33 +127,9 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     try {
       // 处理笔记内部引用：NotePreviewText 传来的 ref:<encodedId>，
       // 兼容旧的 [[noteId]] 形式
-      if (href.startsWith('ref:') || href.startsWith('[[')) {
-        final encoded = href.startsWith('ref:')
-            ? href.substring(4)
-            : href.substring(2, href.length - 2);
-        var noteId = Uri.decodeComponent(encoded);
-        // memos/ 前缀（Memos 引用约定）与查询参数一并剥掉
-        if (noteId.startsWith('memos/')) {
-          noteId = noteId.substring(6);
-        }
-        noteId = noteId.split('?').first.trim();
-        if (noteId.isNotEmpty && mounted) {
-          final appProvider = Provider.of<AppProvider>(context, listen: false);
-          final exists = appProvider.getNoteById(noteId) != null ||
-              await appProvider.databaseService.getNoteById(noteId) != null;
-          if (!mounted) {
-            return;
-          }
-          if (!exists) {
-            SnackBarUtils.showError(
-              context,
-              AppLocalizationsSimple.of(context)?.referenceNoteMissing(
-                    noteId,
-                  ) ??
-                  '引用的笔记不存在或已被删除 (ID: $noteId)',
-            );
-            return;
-          }
+      final noteId = NoteReference.targetFromHref(href);
+      if (noteId != null) {
+        if (noteId.isNotEmpty) {
           unawaited(
             Navigator.of(context).push(
               MaterialPageRoute(
@@ -348,12 +335,32 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   @override
   Widget build(BuildContext context) {
     if (_note == null) {
+      final l10n = AppLocalizationsSimple.of(context);
       return Scaffold(
         appBar: AppBar(
-          title: Text(AppLocalizationsSimple.of(context)?.noteDetail ?? '笔记详情'),
+          title: Text(l10n?.noteDetail ?? '笔记详情'),
         ),
-        body: const Center(
-          child: CircularProgressIndicator(),
+        body: Center(
+          child: _loadingNote
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _noteLoadFailed
+                          ? l10n?.loadFailed ?? '加载失败'
+                          : l10n?.noteUnavailable ?? '笔记不存在或已删除',
+                    ),
+                    if (_noteLoadFailed)
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _loadingNote = true);
+                          unawaited(_loadNote());
+                        },
+                        child: Text(l10n?.retry ?? '重试'),
+                      ),
+                  ],
+                ),
         ),
       );
     }

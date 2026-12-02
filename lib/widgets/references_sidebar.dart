@@ -3,6 +3,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:provider/provider.dart';
 
 /// 引用关系侧边栏
@@ -425,17 +426,14 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
             const SizedBox(height: 8),
 
             // 笔记内容预览
-            Text(
-              relatedNote.content.length > 100
-                  ? '${relatedNote.content.substring(0, 100)}...'
-                  : relatedNote.content,
+            NotePreviewText(
+              content: relatedNote.content,
               style: TextStyle(
                 fontSize: 14,
                 color: textColor,
                 height: 1.4,
               ),
               maxLines: 3,
-              overflow: TextOverflow.ellipsis,
             ),
 
             const SizedBox(height: 8),

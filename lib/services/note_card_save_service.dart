@@ -15,6 +15,7 @@
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/unified_reference_manager.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/note_tags_helper.dart';
 
 /// 一张待落库的卡片：ID 由页面给出并保持稳定。
@@ -273,7 +274,7 @@ class NoteCardSaveService {
     String sourceNoteId,
     String content,
   ) async {
-    if (!content.contains(backLinkFor(sourceNoteId))) {
+    if (!NoteReference.containsTarget(content, sourceNoteId)) {
       return false;
     }
     try {

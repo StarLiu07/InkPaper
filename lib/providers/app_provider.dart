@@ -38,6 +38,7 @@ import 'package:inkpaper/utils/home_tag_filter.dart';
 // 🚀 大厂标准：监控工具
 import 'package:inkpaper/utils/logger.dart';
 import 'package:inkpaper/utils/note_dedupe.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/note_sorting_helper.dart';
 import 'package:inkpaper/utils/note_tags_helper.dart' as note_tags;
 import 'package:inkpaper/utils/notes_pagination_helper.dart' as paging;
@@ -535,6 +536,37 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     } on Object {
       return null;
     }
+  }
+
+  Future<Map<String, String>> loadReferenceTitles(Set<String> noteIds) async {
+    final missing = <String>{};
+    final notes = <Note>[];
+    final pendingDeletion = pendingDeletedNoteIds;
+    for (final id in noteIds) {
+      if (id.isEmpty || pendingDeletion.contains(id)) {
+        continue;
+      }
+      final note = getNoteById(id);
+      if (note == null) {
+        missing.add(id);
+      } else {
+        notes.add(note);
+      }
+    }
+    if (missing.isNotEmpty) {
+      notes.addAll(await _databaseService.getNotesByIds(missing));
+    }
+    final titles = <String, String>{};
+    final deleted = pendingDeletedNoteIds;
+    for (final note in notes) {
+      if (!deleted.contains(note.id)) {
+        final title = NoteReference.defaultTitle(note.content);
+        if (title.isNotEmpty) {
+          titles[note.id] = title;
+        }
+      }
+    }
+    return titles;
   }
 
   List<Note> get rawNotes => _notesStore.notes;

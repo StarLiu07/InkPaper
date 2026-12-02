@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 
 /// 统一引用管理器
 ///
@@ -648,7 +649,10 @@ class UnifiedReferenceManager {
       if (refContent != null && refContent.isNotEmpty) {
         // 🔧 修复：不仅仅处理数字ID，而是处理所有引用内容
         // 这样可以支持按内容匹配笔记
-        references.add(refContent.trim());
+        final id = NoteReference.parse(refContent).noteId;
+        if (id.isNotEmpty) {
+          references.add(id);
+        }
       }
     }
 

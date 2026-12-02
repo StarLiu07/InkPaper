@@ -1028,6 +1028,8 @@ class AppLocalizationsSimple {
   // ===== NoteEditor Widget =====
   String get saveFailed => _t('saveFailed', fallback: '保存失败');
   String get loadFailed => _t('loadFailed', fallback: '加载失败');
+  String get noteUnavailable => _t('noteUnavailable');
+  String get referenceTitle => _t('referenceTitle');
   String get retry => _t('retry');
   String homeTagFilterInherited(String tag) =>
       _t('homeTagFilterInherited').replaceAll('{tag}', tag);

@@ -18,6 +18,7 @@ import 'package:inkpaper/utils/image_cache_manager.dart'; // 🔥 添加长期�
 import 'package:inkpaper/utils/image_decode_width.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/note_preview_builder.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/note_timestamp_format.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
@@ -217,6 +218,14 @@ class _NoteCardState extends State<NoteCard>
                           (!isExpanded && needsExpansion) ? _maxLines : null,
                       highlightQuery: widget.highlightQuery,
                       onCheckboxTap: _toggleTodoItem,
+                      onLinkTap: (href) {
+                        final id = NoteReference.targetFromHref(href);
+                        if (id != null && id.isNotEmpty) {
+                          context.push('/note/${Uri.encodeComponent(id)}');
+                        } else {
+                          _openNote(context);
+                        }
+                      },
                       // 正文里的 #标签 可点击：直接进该标签的笔记列表，
                       // 比先跳详情再找标签少一步（标签页复用现有路由与筛选逻辑）
                       onTagTap: (tagPath) => context.pushNamed(
@@ -813,6 +822,15 @@ class _NoteCardState extends State<NoteCard>
     );
   }
 
+  void _openNote(BuildContext context) {
+    if (widget.isExample) {
+      widget.onEdit();
+      return;
+    }
+    _precacheDetailImages(context);
+    context.push('/note/${Uri.encodeComponent(widget.id)}');
+  }
+
   /// 卡片静态内容。
   ///
   /// 从 build 抽出是为了让 `AnimatedBuilder` 通过 `child` 复用：按下缩放的
@@ -828,11 +846,7 @@ class _NoteCardState extends State<NoteCard>
       onTapDown: (_) => _controller.forward(),
       onTapUp: (_) => _controller.reverse(),
       onTapCancel: () => _controller.reverse(),
-      onTap: () {
-        // 🎯 单击：跳转到笔记详情页（查看模式）
-        _precacheDetailImages(context);
-        context.push('/note/${widget.id}');
-      },
+      onTap: () => _openNote(context),
       onLongPress: _copyNoteContent,
       behavior: HitTestBehavior.translucent,
       child: DecoratedBox(

@@ -117,6 +117,24 @@ void main() {
     );
   });
 
+  test('保存带标题的引用和重命名都保留双向关系', () async {
+    expect(await saveContent('n-1', '[[n-2?text=First%20title]]'), isTrue);
+    expect(
+      await saveContent('n-1', '[[n-2?text=Renamed%20%26%20edited]]'),
+      isTrue,
+    );
+    final source = (await service.getNoteById('n-1'))!;
+    final target = (await service.getNoteById('n-2'))!;
+    expect(_referenceTargets(source), {'n-2'});
+    expect(
+      target.relations
+          .where((relation) => relation['type'] == 'REFERENCED_BY')
+          .single['memoId'],
+      'n-1',
+    );
+    expect(DatabaseService.debugFullTableReadCount, 0);
+  });
+
   test('REF-02 三个 ID 引用：一次批量查解决，仍然不读全库', () async {
     final ok = await saveContent('n-1', '引用 [[n-2]] [[n-3]] [[n-4]]');
 

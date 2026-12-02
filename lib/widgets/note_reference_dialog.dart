@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:intl/intl.dart';
 
 /// 选择要引用的笔记（「引用笔记」对话框）。
@@ -175,188 +176,190 @@ class _NoteReferenceDialogState extends State<NoteReferenceDialog> {
               ),
 
               // 笔记列表
-              Container(
-                constraints: const BoxConstraints(maxHeight: 350),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _filteredNotes.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade100,
-                                borderRadius: BorderRadius.circular(50),
+              Flexible(
+                child: Container(
+                  constraints: const BoxConstraints(maxHeight: 350),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _filteredNotes.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(50),
+                                ),
+                                child: Icon(
+                                  widget.allNotes.isEmpty
+                                      ? Icons.note_outlined
+                                      : Icons.search_off,
+                                  size: 32,
+                                  color: Colors.grey.shade400,
+                                ),
                               ),
-                              child: Icon(
+                              const SizedBox(height: 16),
+                              Text(
                                 widget.allNotes.isEmpty
-                                    ? Icons.note_outlined
-                                    : Icons.search_off,
-                                size: 32,
-                                color: Colors.grey.shade400,
+                                    ? (AppLocalizationsSimple.of(context)
+                                            ?.noNotesToReference ??
+                                        '暂无笔记可引用')
+                                    : (AppLocalizationsSimple.of(context)
+                                            ?.noMatchingNotes ??
+                                        '没有找到相关笔记'),
+                                style: TextStyle(
+                                  color: Colors.grey.shade600,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                widget.allNotes.isEmpty
+                                    ? (AppLocalizationsSimple.of(context)
+                                            ?.createNotesFirstToReference ??
+                                        '先创建一些笔记再来建立引用关系')
+                                    : (AppLocalizationsSimple.of(context)
+                                            ?.tryOtherKeywords ??
+                                        '试试其他关键词'),
+                                style: TextStyle(
+                                  color: Colors.grey.shade500,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding:
+                                  const EdgeInsets.only(left: 8, bottom: 12),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.notes,
+                                    size: 16,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    AppLocalizationsSimple.of(context)
+                                            ?.foundNotesCount
+                                            .replaceAll(
+                                              '{count}',
+                                              '${_filteredNotes.length}',
+                                            ) ??
+                                        '找到 ${_filteredNotes.length} 个笔记',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 16),
-                            Text(
-                              widget.allNotes.isEmpty
-                                  ? (AppLocalizationsSimple.of(context)
-                                          ?.noNotesToReference ??
-                                      '暂无笔记可引用')
-                                  : (AppLocalizationsSimple.of(context)
-                                          ?.noMatchingNotes ??
-                                      '没有找到相关笔记'),
-                              style: TextStyle(
-                                color: Colors.grey.shade600,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              widget.allNotes.isEmpty
-                                  ? (AppLocalizationsSimple.of(context)
-                                          ?.createNotesFirstToReference ??
-                                      '先创建一些笔记再来建立引用关系')
-                                  : (AppLocalizationsSimple.of(context)
-                                          ?.tryOtherKeywords ??
-                                      '试试其他关键词'),
-                              style: TextStyle(
-                                color: Colors.grey.shade500,
-                                fontSize: 12,
+                            Expanded(
+                              child: ListView.builder(
+                                itemCount: _filteredNotes.length,
+                                itemBuilder: (context, index) {
+                                  final note = _filteredNotes[index];
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    child: InkWell(
+                                      onTap: () =>
+                                          widget.onReferenceSelected(note.id),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: widget.isDarkMode
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.05)
+                                              : Colors.grey.shade50,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: AppTheme.primaryColor
+                                                .withValues(alpha: 0.1),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.primaryColor
+                                                    .withValues(alpha: 0.1),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: const Icon(
+                                                Icons.note_outlined,
+                                                color: AppTheme.primaryColor,
+                                                size: 16,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  NotePreviewText(
+                                                    content: note.content,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: widget.isDarkMode
+                                                          ? AppTheme
+                                                              .darkTextPrimaryColor
+                                                          : AppTheme
+                                                              .textPrimaryColor,
+                                                    ),
+                                                    maxLines: 2,
+                                                  ),
+                                                  const SizedBox(height: 4),
+                                                  Text(
+                                                    DateFormat(
+                                                      'yyyy-MM-dd HH:mm',
+                                                    ).format(note.createdAt),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: (widget.isDarkMode
+                                                              ? AppTheme
+                                                                  .darkTextSecondaryColor
+                                                              : AppTheme
+                                                                  .textSecondaryColor)
+                                                          .withValues(
+                                                        alpha: 0.8,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Icon(
+                                              Icons.add_link,
+                                              size: 16,
+                                              color: AppTheme.primaryColor
+                                                  .withValues(alpha: 0.7),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
                           ],
                         ),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(left: 8, bottom: 12),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.notes,
-                                  size: 16,
-                                  color: AppTheme.primaryColor,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  AppLocalizationsSimple.of(context)
-                                          ?.foundNotesCount
-                                          .replaceAll(
-                                            '{count}',
-                                            '${_filteredNotes.length}',
-                                          ) ??
-                                      '找到 ${_filteredNotes.length} 个笔记',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppTheme.primaryColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: ListView.builder(
-                              itemCount: _filteredNotes.length,
-                              itemBuilder: (context, index) {
-                                final note = _filteredNotes[index];
-                                final preview = note.content.length > 40
-                                    ? '${note.content.substring(0, 40)}...'
-                                    : note.content;
-
-                                return Container(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  child: InkWell(
-                                    onTap: () =>
-                                        widget.onReferenceSelected(note.id),
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: widget.isDarkMode
-                                            ? Colors.white
-                                                .withValues(alpha: 0.05)
-                                            : Colors.grey.shade50,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: AppTheme.primaryColor
-                                              .withValues(alpha: 0.1),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.primaryColor
-                                                  .withValues(alpha: 0.1),
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
-                                            child: const Icon(
-                                              Icons.note_outlined,
-                                              color: AppTheme.primaryColor,
-                                              size: 16,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  preview,
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w500,
-                                                    color: widget.isDarkMode
-                                                        ? AppTheme
-                                                            .darkTextPrimaryColor
-                                                        : AppTheme
-                                                            .textPrimaryColor,
-                                                  ),
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  DateFormat('yyyy-MM-dd HH:mm')
-                                                      .format(note.createdAt),
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: (widget.isDarkMode
-                                                            ? AppTheme
-                                                                .darkTextSecondaryColor
-                                                            : AppTheme
-                                                                .textSecondaryColor)
-                                                        .withValues(alpha: 0.8),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          Icon(
-                                            Icons.add_link,
-                                            size: 16,
-                                            color: AppTheme.primaryColor
-                                                .withValues(alpha: 0.7),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
+                ),
               ),
 
               // 底部按钮

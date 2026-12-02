@@ -7,12 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
-import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/image_viewer_screen.dart';
 import 'package:inkpaper/services/ai_enhanced_service.dart';
 import 'package:inkpaper/services/draft_service.dart';
-import 'package:inkpaper/services/local_reference_service.dart';
 import 'package:inkpaper/services/note_edit_history_service.dart';
 import 'package:inkpaper/services/speech_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
@@ -21,6 +19,7 @@ import 'package:inkpaper/utils/legacy_remote_media.dart';
 import 'package:inkpaper/utils/live_photo_utils.dart';
 import 'package:inkpaper/utils/media_paths.dart';
 import 'package:inkpaper/utils/note_image_anchor.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_input_helper.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
@@ -45,11 +44,13 @@ class NoteEditor extends StatefulWidget {
     this.startWithSpeech = false,
     this.preserveDraftOnClose = false,
     this.fullScreen = false,
+    this.referenceTitles = const {},
   });
   final Function(String content) onSave;
   final String? initialContent;
   final String? currentNoteId;
   final bool startWithSpeech;
+  final Map<String, String> referenceTitles;
 
   /// 从草稿箱进来时置 true：没做修改就关闭也不会把草稿删掉，
   /// 避免用户只是看一眼就把草稿弄丢了。
@@ -505,7 +506,10 @@ class _NoteEditorState extends State<NoteEditor>
     super.initState();
     final initialMarkdown = widget.initialContent ?? '';
     final initialBody = _loadVisualContent(initialMarkdown);
-    _textController = MemoEditingController(markdown: initialBody);
+    _textController = MemoEditingController(
+      markdown: initialBody,
+      referenceTitles: widget.referenceTitles,
+    );
     _lastTextForImageAnchors = _textController.text;
     _initialSavedContent = _prepareFinalContent();
 
@@ -3110,7 +3114,20 @@ class _NoteEditorState extends State<NoteEditor>
 
   // 显示更多Markdown选项
   // 显示笔记引用对话框
-  void _showNoteReferenceDialog() {
+  Future<void> _showNoteReferenceDialog() async {
+    _restoreSelectionForFormatting();
+    final reference = _textController.selectedReference;
+    if (reference != null) {
+      final title = await _showReferenceTitle(
+        _textController.text.substring(reference.start, reference.end),
+      );
+      if (mounted && title != null) {
+        _textController.renameReference(reference, title);
+        _keepEditorFocused();
+      }
+      return;
+    }
+
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final appProvider = Provider.of<AppProvider>(context, listen: false);
     // 过滤掉当前正在编辑的笔记
@@ -3118,82 +3135,62 @@ class _NoteEditorState extends State<NoteEditor>
         .where((note) => note.id != widget.currentNoteId)
         .toList();
 
-    showDialog(
+    final noteId = await showDialog<String>(
       context: context,
       builder: (context) => NoteReferenceDialog(
         isDarkMode: isDarkMode,
         allNotes: allNotes,
-        onReferenceSelected: (noteId) {
-          Navigator.pop(context);
-          _addNoteReference(noteId);
-        },
+        onReferenceSelected: (id) => Navigator.pop(context, id),
       ),
     );
-  }
-
-  // 添加笔记引用关系（支持离线）
-  Future<void> _addNoteReference(String relatedMemoId) async {
-    try {
-      final appProvider = Provider.of<AppProvider>(context, listen: false);
-      final localRefService = LocalReferenceService.instance;
-
-      // 找到被引用的笔记
-      final referencedNote = appProvider.notes.firstWhere(
-        (note) => note.id == relatedMemoId,
-        orElse: () => Note(
-          id: '',
-          content: '',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-      );
-
-      if (referencedNote.id.isEmpty) {
-        SnackBarUtils.showError(
-          context,
-          AppLocalizationsSimple.of(context)?.noteNotFound ?? '找不到要引用的笔记',
-        );
-        return;
-      }
-
-      _textController.insertReference(referencedNote.id);
-
-      // 如果是新笔记（没有currentNoteId），只插入内容，保存时再建立关系
-      if (widget.currentNoteId == null) {
-        // 引用插入不显示通知，保持操作流畅
-        return;
-      }
-
-      // 创建本地引用关系
-      final success = await localRefService.createReference(
-        widget.currentNoteId!,
-        relatedMemoId,
-      );
-      if (!mounted) {
-        return;
-      }
-
-      if (success) {
-        SnackBarUtils.showSuccess(
-          context,
-          AppLocalizationsSimple.of(context)?.referenceCreated ?? '引用关系已创建',
-        );
-      } else {
-        SnackBarUtils.showError(
-          context,
-          AppLocalizationsSimple.of(context)?.referenceCreationFailed ??
-              '创建引用关系失败',
-        );
-      }
-    } on Object catch (e) {
-      if (kDebugMode) {
-        debugPrint('Error adding note reference: $e');
-      }
+    if (!mounted || noteId == null) {
+      return;
+    }
+    final note = appProvider.getNoteById(noteId);
+    if (note == null) {
       SnackBarUtils.showError(
         context,
-        '${AppLocalizationsSimple.of(context)?.referenceFailed ?? '引用失败'}：$e',
+        AppLocalizationsSimple.of(context)?.noteNotFound ?? '找不到要引用的笔记',
       );
+      return;
     }
+    final title =
+        await _showReferenceTitle(NoteReference.defaultTitle(note.content));
+    if (mounted && title != null) {
+      _restoreSelectionForFormatting();
+      _textController.insertReference(note.id, title: title);
+      _keepEditorFocused();
+    }
+  }
+
+  Future<String?> _showReferenceTitle(String initialTitle) {
+    var title = initialTitle;
+    return showDialog<String>(
+      context: context,
+      builder: (context) {
+        final l10n = AppLocalizationsSimple.of(context);
+        return AlertDialog(
+          title: Text(l10n?.referenceTitle ?? '引用标题'),
+          content: TextFormField(
+            initialValue: initialTitle,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onChanged: (value) => title = value,
+            onFieldSubmitted: (value) => Navigator.pop(context, value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l10n?.cancel ?? '取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, title),
+              child: Text(l10n?.confirm ?? '确定'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _showMoreOptions() {

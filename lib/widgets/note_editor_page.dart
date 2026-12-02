@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
+import 'package:provider/provider.dart';
 
 /// 编辑已有笔记的统一入口：全屏编辑器。
 ///
@@ -18,7 +21,22 @@ class NoteEditorPage {
     required String noteId,
     required String initialContent,
     required Future<void> Function(String content) onSave,
-  }) {
+  }) async {
+    var referenceTitles = const <String, String>{};
+    if (initialContent.contains('[[')) {
+      final ids = NoteReference.targetsWithoutTitles(initialContent);
+      final provider = context.read<AppProvider?>();
+      if (provider != null && ids.isNotEmpty) {
+        try {
+          referenceTitles = await provider.loadReferenceTitles(ids);
+        } on Exception {
+          // A missing title must not prevent editing the note.
+        }
+      }
+      if (!context.mounted) {
+        return;
+      }
+    }
     return Navigator.of(context).push<void>(
       PageRouteBuilder<void>(
         // 直接切换读写状态，避免键盘弹出时把两页正文叠在一起绘制。
@@ -28,6 +46,7 @@ class NoteEditorPage {
           fullScreen: true,
           currentNoteId: noteId,
           initialContent: initialContent,
+          referenceTitles: referenceTitles,
           onSave: onSave,
         ),
       ),

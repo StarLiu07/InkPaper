@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:inkpaper/utils/memos_markdown_converter.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:markdown/markdown.dart' as md;
 
 /// 卡片预览支持的轻量行内样式。
@@ -42,11 +43,12 @@ class PreviewCheckbox {
 /// [href] 可能是外部 URL，也可能是站内引用的 `ref:<encodedId>`
 /// （`[[id]]` 由 [_NoteReferenceSyntax] 转成链接）。
 class PreviewLink {
-  const PreviewLink(this.start, this.end, this.href);
+  const PreviewLink(this.start, this.end, this.href, {this.needsTitle = false});
 
   final int start;
   final int end;
   final String href;
+  final bool needsTitle;
 }
 
 /// Markdown 降维后的预览文档：一段纯文本 + 若干样式区间。
@@ -92,8 +94,6 @@ const int defaultPreviewParseLimit = 2400;
 
 // 正则与 InlineSyntax 都是「编译一次、反复使用」的东西，放在函数里等于每次
 // 缓存未命中都重新编译一遍模式。
-final RegExp _referenceTextPattern = RegExp(r'\?text=([^&]*)');
-final RegExp _markdownEscapePattern = RegExp(r'[*_\[\]]');
 final RegExp _leadingSpacePattern = RegExp(r'^[ \t]+');
 final md.InlineSyntax _underlineSyntax = _UnderlineSyntax();
 final md.InlineSyntax _noteReferenceSyntax = _NoteReferenceSyntax();
@@ -117,6 +117,7 @@ final RegExp _looseInlineMarks = RegExp(
 NotePreview buildNotePreview(
   String content, {
   int parseLimit = defaultPreviewParseLimit,
+  Map<String, String> referenceTitles = const {},
 }) {
   if (content.isEmpty) {
     return NotePreview.empty;
@@ -128,7 +129,7 @@ NotePreview buildNotePreview(
     _safePrefix(content, parseLimit),
   );
 
-  final nodes = _NotePreviewDocument().parse(source);
+  final nodes = _NotePreviewDocument(referenceTitles).parse(source);
 
   final walker = _PreviewWalker()..walkBlocks(nodes);
   return NotePreview(
@@ -208,13 +209,16 @@ class _UnderlineSyntax extends md.InlineSyntax {
 }
 
 class _NotePreviewDocument extends md.Document {
-  _NotePreviewDocument()
+  _NotePreviewDocument(Map<String, String> referenceTitles)
       : super(
           extensionSet: md.ExtensionSet.gitHubFlavored,
           blockSyntaxes: [_SourceOrderedListSyntax()],
           inlineSyntaxes: [
             _underlineSyntax,
-            _noteReferenceSyntax,
+            if (referenceTitles.isEmpty)
+              _noteReferenceSyntax
+            else
+              _NoteReferenceSyntax(referenceTitles),
             _strongPunctuationSyntax,
             _strikePunctuationSyntax,
           ],
@@ -303,24 +307,23 @@ int _safePrefixLength(String value, int limit) {
 
 /// 站内引用只在普通 Markdown 中转换，代码里的示例保持原样。
 class _NoteReferenceSyntax extends md.InlineSyntax {
-  _NoteReferenceSyntax() : super(r'\[\[([^\]]+)\]\]', startCharacter: 0x5b);
+  _NoteReferenceSyntax([this.titles = const {}])
+      : super(r'\[\[([^\]]+)\]\]', startCharacter: 0x5b);
+
+  final Map<String, String> titles;
 
   @override
   bool onMatch(md.InlineParser parser, Match match) {
-    final raw = match[1]!;
-    var label = _referenceTextPattern.firstMatch(raw)?[1] ?? '';
-    if (label.contains('%')) {
-      try {
-        label = Uri.decodeComponent(label);
-      } on Object {
-        // 非法百分号编码，按原文展示。
-      }
-    }
-    label = label.replaceAll(_markdownEscapePattern, '').trim();
-    final id = Uri.encodeComponent(raw.split('?').first.trim());
+    final reference = NoteReference.parse(match[1]!);
+    final needsTitle = reference.title.isEmpty;
+    final label = needsTitle
+        ? titles[reference.noteId] ?? reference.displayTitle
+        : reference.displayTitle;
     parser.addNode(
-      md.Element.text('a', label.isEmpty ? '↗ 引用笔记' : label)
-        ..attributes['href'] = 'ref:$id',
+      md.Element.text('a', label)
+        ..attributes['href'] = reference.href
+        ..attributes['data-note-reference-title-missing'] =
+            needsTitle ? '1' : '0',
     );
     return true;
   }
@@ -408,7 +411,15 @@ class _PreviewWalker {
               href.isNotEmpty &&
               linkEnd > linkStart &&
               linkEnd <= _length) {
-            _links.add(PreviewLink(linkStart, linkEnd, href));
+            _links.add(
+              PreviewLink(
+                linkStart,
+                linkEnd,
+                href,
+                needsTitle:
+                    node.attributes['data-note-reference-title-missing'] == '1',
+              ),
+            );
           }
         }
       case 'code':

@@ -1320,6 +1320,11 @@ class Translations {
       'en': 'Start Insight ({count} notes)',
     },
     'loadFailed': {'zh': '加载失败', 'en': 'Load Failed'},
+    'noteUnavailable': {
+      'zh': '笔记不存在或已删除',
+      'en': 'This note is missing or has been deleted',
+    },
+    'referenceTitle': {'zh': '引用标题', 'en': 'Reference title'},
     'retry': {'zh': '重试', 'en': 'Retry'},
     'homeTagFilterInherited': {
       'zh': '由 #{tag} 屏蔽',

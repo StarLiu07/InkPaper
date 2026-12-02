@@ -1,10 +1,17 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/utils/note_preview_builder.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/tag_utils.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:provider/provider.dart';
+
+NotePreview _buildPreviewWithTitles((String, int, Map<String, String>) input) =>
+    buildNotePreview(input.$1, parseLimit: input.$2, referenceTitles: input.$3);
 
 /// 列表卡片用的轻量 Markdown 预览。
 ///
@@ -134,20 +141,59 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     _disposeRecognizers();
     _previewSource = widget.content;
     _previewLimit = widget.parseLimit;
+    final provider = context.read<AppProvider?>();
+    final content = widget.content;
+    final limit = widget.parseLimit;
     if (widget.content.length >= _backgroundParseThreshold &&
         widget.parseLimit >= _backgroundParseThreshold) {
       _preview = NotePreview.empty;
       _pendingPreview = NotePreviewCache.resolveAsync(
-        widget.content,
-        parseLimit: widget.parseLimit,
-      );
+        content,
+        parseLimit: limit,
+      ).then((preview) => _resolveTitles(preview, provider, content, limit));
       return;
     }
     _pendingPreview = null;
     _preview = NotePreviewCache.resolve(
-      widget.content,
-      parseLimit: widget.parseLimit,
+      content,
+      parseLimit: limit,
     );
+    if (provider != null && _preview.links.any((link) => link.needsTitle)) {
+      _pendingPreview = _resolveTitles(_preview, provider, content, limit);
+    }
+  }
+
+  Future<NotePreview> _resolveTitles(
+    NotePreview preview,
+    AppProvider? provider,
+    String content,
+    int limit,
+  ) async {
+    if (provider == null || !mounted) {
+      return preview;
+    }
+    final ids = {
+      for (final link in preview.links)
+        if (link.needsTitle)
+          if (NoteReference.targetFromHref(link.href) case final id?) id,
+    };
+    if (ids.isEmpty) {
+      return preview;
+    }
+    try {
+      final titles = await provider.loadReferenceTitles(ids);
+      if (titles.isEmpty) {
+        return preview;
+      }
+      final input = (content, limit, titles);
+      if (content.length >= _backgroundParseThreshold &&
+          limit >= _backgroundParseThreshold) {
+        return await compute(_buildPreviewWithTitles, input);
+      }
+      return _buildPreviewWithTitles(input);
+    } on Exception {
+      return preview;
+    }
   }
 
   void _disposeRecognizers() {
@@ -166,6 +212,9 @@ class _NotePreviewTextState extends State<NotePreviewText> {
         future: pending,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
+            if (!_preview.isEmpty) {
+              return _renderPreview(context, _preview, style);
+            }
             return const SizedBox(
               height: 20,
               width: 20,
@@ -439,6 +488,9 @@ class _NotePreviewTextState extends State<NotePreviewText> {
       final linkHref = link != null && link.start <= start && link.end >= end
           ? link.href
           : null;
+      final clickableReference = linkHref != null &&
+          linkHref.startsWith('ref:') &&
+          widget.onLinkTap != null;
 
       final checkbox = checkboxByOffset[start];
       final isCheckboxSegment = checkbox != null && end == start + 1;
@@ -467,7 +519,9 @@ class _NotePreviewTextState extends State<NotePreviewText> {
           style: spanStyle,
           recognizer: isCheckboxSegment && widget.onCheckboxTap != null
               ? _recognizerFor(checkbox.index)
-              : (tagPath != null && widget.onTagTap != null)
+              : (tagPath != null &&
+                      widget.onTagTap != null &&
+                      !clickableReference)
                   ? _tagRecognizerFor(tagPath)
                   : (linkHref != null && widget.onLinkTap != null)
                       ? _linkRecognizerFor(linkHref)
