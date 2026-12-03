@@ -244,7 +244,13 @@ const _themeSeeds = <_ThemeSeed>[
 
 class _ThemeSeed {
   const _ThemeSeed(
-      this.id, this.title, this.keywords, this.x, this.y, this.count);
+    this.id,
+    this.title,
+    this.keywords,
+    this.x,
+    this.y,
+    this.count,
+  );
 
   final String id;
   final String title;
@@ -323,7 +329,9 @@ CognitiveMapData _demoData() {
       final x =
           math.min(math.max(theme.x + math.cos(angle) * radius, 0.04), 0.96);
       final y = math.min(
-          math.max(theme.y + math.sin(angle) * radius * 0.8, 0.04), 0.96);
+        math.max(theme.y + math.sin(angle) * radius * 0.8, 0.04),
+        0.96,
+      );
 
       points.add(
         CognitiveMapPoint(

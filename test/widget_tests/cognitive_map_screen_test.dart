@@ -276,7 +276,9 @@ void main() {
     final january = find.text('2026年1月');
     final february = find.text('2026年2月');
     expect(
-        tester.getCenter(february).dx, lessThan(tester.getCenter(january).dx));
+      tester.getCenter(february).dx,
+      lessThan(tester.getCenter(january).dx),
+    );
   });
 
   testWidgets('month chip narrows the count and can be cleared', (
