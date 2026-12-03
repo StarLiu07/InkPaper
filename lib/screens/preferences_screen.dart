@@ -152,12 +152,8 @@ class PreferencesScreen extends StatelessWidget {
                         AppTheme.getFontStyle(font)?.fontFamily,
                         system: font == AppConfig.FONT_FAMILY_DEFAULT,
                       ),
-                      loadOptions: () async => {
-                        for (final font
-                            in await InterfaceFontService.instance.list())
-                          font.id: font.name,
-                      },
-                      importOption: _pickInterfaceFont,
+                      loadOptions: _loadImportedFonts,
+                      importOption: _pickFont,
                       prepare: InterfaceFontService.instance.prepare,
                       onSelected: (font) => provider.updateConfig(
                         provider.appConfig.copyWith(fontFamily: font),
@@ -167,12 +163,27 @@ class PreferencesScreen extends StatelessWidget {
                       context,
                       icon: Icons.notes_outlined,
                       title: l10n?.noteBodyFont ?? '笔记正文字体',
-                      options: bodyFonts,
-                      selected: config.noteBodyFont,
-                      preview: (font) =>
-                          _fontPreview(context, l10n, font.family),
+                      options: {
+                        for (final entry in bodyFonts.entries)
+                          entry.key.name: entry.value,
+                      },
+                      selected: config.noteBodyFontSelection,
+                      currentLabel: config.importedNoteBodyFont?.name,
+                      preview: (font) => _fontPreview(
+                        context,
+                        l10n,
+                        ImportedInterfaceFont.parse(font)?.family ??
+                            NoteBodyFont.fromJson(font).family,
+                      ),
+                      loadOptions: _loadImportedFonts,
+                      importOption: _pickFont,
+                      prepare: InterfaceFontService.instance.prepare,
                       onSelected: (font) => provider.updateConfig(
-                        provider.appConfig.copyWith(noteBodyFont: font),
+                        provider.appConfig.copyWith(
+                          noteBodyFont: NoteBodyFont.fromJson(font),
+                          importedNoteBodyFont:
+                              ImportedInterfaceFont.parse(font),
+                        ),
                       ),
                     ),
                     _choice(
@@ -320,7 +331,12 @@ class PreferencesScreen extends StatelessWidget {
         ),
       );
 
-  Future<MapEntry<String, String>?> _pickInterfaceFont() async {
+  Future<Map<String, String>> _loadImportedFonts() async => {
+        for (final font in await InterfaceFontService.instance.list())
+          font.id: font.name,
+      };
+
+  Future<MapEntry<String, String>?> _pickFont() async {
     final result = await FilePicker.platform.pickFiles();
     if (result == null) {
       return null;

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:inkpaper/config/app_config.dart' as Config;
 import 'package:inkpaper/core/state/cloud_verification_store.dart';
 import 'package:inkpaper/core/state/notes_store.dart';
@@ -21,6 +22,7 @@ import 'package:inkpaper/models/sort_order.dart';
 import 'package:inkpaper/models/webdav_config.dart';
 import 'package:inkpaper/models/webdav_transfer_result.dart';
 import 'package:inkpaper/models/widget_stat_note.dart';
+import 'package:inkpaper/services/chinese_word_segmenter.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/feed_snapshot_service.dart';
 import 'package:inkpaper/services/note_edit_history_service.dart';
@@ -49,6 +51,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 const bool _screenshotMode = bool.fromEnvironment('INKPAPER_SCREENSHOT_MODE');
+
+RandomWalkIndex _buildNoteDiscoveryIndex((List<Note>, Uint8List) input) =>
+    RandomWalkIndex(input.$1, segmenter: ChineseWordSegmenter(input.$2));
 
 class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   AppProvider({
@@ -1618,10 +1623,15 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   late final RevisionedFutureCache<RandomWalkIndex> _noteDiscoveryIndex =
       RevisionedFutureCache<RandomWalkIndex>(
     revision: () => noteDiscoveryRevision,
-    build: () => loadRandomWalkNotes().then(
-      (notes) =>
-          compute(RandomWalkIndex.new, notes, debugLabel: 'note-discovery'),
-    ),
+    build: () async {
+      final notes = await loadRandomWalkNotes();
+      final dictionary = await rootBundle.load(chineseDictionaryAsset);
+      return compute(
+        _buildNoteDiscoveryIndex,
+        (notes, Uint8List.sublistView(dictionary)),
+        debugLabel: 'note-discovery',
+      );
+    },
   );
 
   Future<RandomWalkIndex> loadNoteDiscoveryIndex() => _noteDiscoveryIndex.value;

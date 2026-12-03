@@ -9,6 +9,7 @@ import 'package:inkpaper/services/update_download_service.dart';
 import 'package:inkpaper/services/update_installer.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/release_notes_formatter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// 弹出版本更新提示，下载进度直接在弹窗里滚动。
@@ -17,16 +18,25 @@ import 'package:url_launcher/url_launcher.dart';
 /// 备用源有 APK 直链时在应用里下载并拉起系统安装器。
 ///
 /// [onPostpone] 在用户点「稍后再说」或直接返回时调用，用来记住「这个版本先
-/// 不打扰」，下次启动不再重复弹。
+/// 静默 72 小时」。
 Future<void> showUpdateDialog(
   BuildContext context,
   UpdateCheckResult result, {
   VoidCallback? onPostpone,
 }) async {
+  final prefs = await SharedPreferences.getInstance();
+  final giteeEnabled = prefs.getBool(AppConfig.prefKeyGiteeDownloads) ?? false;
+  if (!context.mounted) {
+    return;
+  }
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _UpdateDialog(result: result, onPostpone: onPostpone),
+    builder: (_) => _UpdateDialog(
+      result: result,
+      giteeEnabled: giteeEnabled,
+      onPostpone: onPostpone,
+    ),
   );
 }
 
@@ -54,9 +64,14 @@ enum _UpdatePhase {
 enum _DownloadSource { quark, gitee, github }
 
 class _UpdateDialog extends StatefulWidget {
-  const _UpdateDialog({required this.result, this.onPostpone});
+  const _UpdateDialog({
+    required this.result,
+    required this.giteeEnabled,
+    this.onPostpone,
+  });
 
   final UpdateCheckResult result;
+  final bool giteeEnabled;
   final VoidCallback? onPostpone;
 
   @override
@@ -151,6 +166,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
       };
 
   List<Uri> get _selectedFallbacks {
+    if (!widget.giteeEnabled) {
+      return const <Uri>[];
+    }
     final other = _source == _DownloadSource.gitee ? _githubUrl : _giteeUrl;
     return other == null ? const <Uri>[] : <Uri>[other];
   }
@@ -527,11 +545,12 @@ class _UpdateDialogState extends State<_UpdateDialog>
           }),
           itemBuilder: (context) => [
             for (final option in _DownloadSource.values)
-              CheckedPopupMenuItem(
-                value: option,
-                checked: option == _source,
-                child: Text(_sourceLabel(option)),
-              ),
+              if (option != _DownloadSource.gitee || widget.giteeEnabled)
+                CheckedPopupMenuItem(
+                  value: option,
+                  checked: option == _source,
+                  child: Text(_sourceLabel(option)),
+                ),
           ],
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),
@@ -748,6 +767,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
           children: [
             TextButton(
               onPressed: _close,
+              style: TextButton.styleFrom(
+                foregroundColor: theme.brightness == Brightness.dark
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
+              ),
               child: const Text('稍后再说', style: TextStyle(fontSize: 14)),
             ),
             FilledButton(
@@ -762,8 +786,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
                                 .releasePageFor('v$_version'),
                           ),
               style: FilledButton.styleFrom(
-                backgroundColor: _accentColor,
-                foregroundColor: _onAccentColor,
+                backgroundColor: isQuark ? AppTheme.primaryColor : _accentColor,
+                foregroundColor: isQuark ? Colors.white : _onAccentColor,
               ),
               child: Text(
                 isQuark ? '打开网盘下载' : (hasApk ? '立即更新' : '前往发布页'),

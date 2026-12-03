@@ -29,7 +29,7 @@ class CognitiveMapController {
 /// 只负责「把快照画出来 + 接手势」，不读库、不算主题：
 /// - 主题区域用灰阶地形表示，笔记密集处颜色更深；
 /// - 缩到全览时优先显示主题名与计数，放大后单条笔记点才可点；
-/// - 切月份、切标签只改高亮与计数，坐标来自快照，不随筛选变化；
+/// - 切月份、切标签只显示符合条件的笔记，笔记坐标沿用快照；
 /// - 绘制前先按视口裁剪，再按屏幕密度合并，避免大库逐点铺满。
 class CognitiveMapCanvas extends StatefulWidget {
   const CognitiveMapCanvas({
@@ -101,10 +101,9 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
   var _dirty = true;
 
   /// 归一化坐标投影到场景后的位置，按笔记 ID 索引。
-  final _positions = <String, Offset>{};
+  Map<String, Offset> _positions = const <String, Offset>{};
 
-  /// 当前月份 + 标签范围内、可以点选的笔记。
-  final _inRange = <String>{};
+  List<CognitiveMapPoint> _visiblePoints = const <CognitiveMapPoint>[];
   var _hiddenAtLayout = const <String>{};
 
   List<_Blob> _blobs = const <_Blob>[];
@@ -208,26 +207,25 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
 
   void _computeLayout(Size size) {
     _dirty = false;
-    _positions.clear();
-    _inRange.clear();
-
     final data = widget.data;
     final hidden = widget.hiddenNoteIds;
     _hiddenAtLayout = Set.of(hidden);
+    final positionsById = <String, Offset>{};
+    final visiblePoints = <CognitiveMapPoint>[];
     final groupedPositions = <String, List<Offset>>{};
     for (final point in data.points) {
-      if (hidden.contains(point.noteId)) {
+      if (hidden.contains(point.noteId) || !_matches(point)) {
         continue;
       }
       final position = _project(point.x, point.y, size);
-      _positions[point.noteId] = position;
-      if (_matches(point)) {
-        _inRange.add(point.noteId);
-        if (point.themeId case final themeId?) {
-          (groupedPositions[themeId] ??= []).add(position);
-        }
+      positionsById[point.noteId] = position;
+      visiblePoints.add(point);
+      if (point.themeId case final themeId?) {
+        (groupedPositions[themeId] ??= []).add(position);
       }
     }
+    _positions = positionsById;
+    _visiblePoints = visiblePoints;
 
     final minSide = math.min(size.width, size.height);
     var maxCount = 1;
@@ -237,8 +235,11 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
 
     final blobs = <_Blob>[];
     for (final theme in data.themes) {
+      final positions = groupedPositions[theme.id];
+      if (positions == null) {
+        continue;
+      }
       final center = _project(theme.x, theme.y, size);
-      final positions = groupedPositions[theme.id] ?? const <Offset>[];
       final count = positions.length;
       final ratio = count / maxCount;
       final radius = minSide * (0.052 + 0.088 * math.sqrt(ratio));
@@ -294,15 +295,11 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
   String? _nearestNote(Offset scene, double slop) {
     String? best;
     var bestDistance = slop;
-    for (final id in _inRange) {
-      final offset = _positions[id];
-      if (offset == null) {
-        continue;
-      }
-      final distance = (offset - scene).distance;
+    for (final entry in _positions.entries) {
+      final distance = (entry.value - scene).distance;
       if (distance <= bestDistance) {
         bestDistance = distance;
-        best = id;
+        best = entry.key;
       }
     }
     return best;
@@ -392,10 +389,8 @@ class _CognitiveMapCanvasState extends State<CognitiveMapCanvas>
                           painter: _MapPainter(
                             blobs: _blobs,
                             labels: labels,
-                            points: widget.data.points,
+                            points: _visiblePoints,
                             positions: _positions,
-                            inRange: _inRange,
-                            hidden: widget.hiddenNoteIds,
                             scale: scale,
                             selectedThemeId: widget.selectedThemeId,
                             terrainInk: terrainInk,
@@ -492,8 +487,6 @@ class _MapPainter extends CustomPainter {
     required this.labels,
     required this.points,
     required this.positions,
-    required this.inRange,
-    required this.hidden,
     required this.scale,
     required this.selectedThemeId,
     required this.terrainInk,
@@ -506,8 +499,6 @@ class _MapPainter extends CustomPainter {
   final Map<String, TextPainter> labels;
   final List<CognitiveMapPoint> points;
   final Map<String, Offset> positions;
-  final Set<String> inRange;
-  final Set<String> hidden;
   final double scale;
   final String? selectedThemeId;
   final Color terrainInk;
@@ -559,9 +550,6 @@ class _MapPainter extends CustomPainter {
     final detail = ((scale - 1.2) / 1.05).clamp(0.0, 1.0);
     final clusters = <int, _Cluster>{};
     for (final point in points) {
-      if (hidden.contains(point.noteId)) {
-        continue;
-      }
       final offset = positions[point.noteId];
       if (offset == null || !visible.contains(offset)) {
         continue;
@@ -569,10 +557,7 @@ class _MapPainter extends CustomPainter {
       final key =
           (offset.dx / cell).floor() * 100003 + (offset.dy / cell).floor();
       final ungrouped = point.themeId == null;
-      final matched = inRange.contains(point.noteId);
-      final alpha = matched
-          ? (ungrouped ? 0.08 + 0.58 * detail : 0.34 + 0.32 * detail)
-          : (ungrouped ? 0.04 + 0.07 * detail : 0.10);
+      final alpha = ungrouped ? 0.08 + 0.58 * detail : 0.34 + 0.32 * detail;
       final cluster = clusters[key];
       if (cluster == null) {
         clusters[key] = _Cluster(offset, alpha);

@@ -1,15 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Uint8List, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/chinese_word_segmenter.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:provider/provider.dart';
 
+late ChineseWordSegmenter _segmenter;
+
+RandomWalkIndex _index(List<Note> notes) =>
+    RandomWalkIndex(notes, segmenter: _segmenter);
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final dictionary = await rootBundle.load(chineseDictionaryAsset);
+    _segmenter = ChineseWordSegmenter(Uint8List.sublistView(dictionary));
+  });
+
   test('direct references and backlinks are first, including remote IDs', () {
-    final index = RandomWalkIndex([
+    final index = _index([
       _note(
         'current',
         '星轨摄影参数 [[legacy?text=旧笔记]]',
@@ -44,7 +57,7 @@ void main() {
   });
 
   test('strong text wins over broad and rare tag-only matches', () {
-    final index = RandomWalkIndex([
+    final index = _index([
       _note('current', '排查 滚动 丢帧', tags: ['日记', '#安卓/性能']),
       _note('text', '安卓 滚动 丢帧 原因'),
       _note('rare', '性能复盘', tags: ['安卓/性能']),
@@ -60,7 +73,7 @@ void main() {
   });
 
   test('exact webpage matches across fragments, different paths do not', () {
-    final index = RandomWalkIndex([
+    final index = _index([
       _note('current', '[来源](https://example.com/article#intro)'),
       _note('same', 'https://example.com/article#details'),
       _note('different', 'https://example.com/another-path'),
@@ -84,7 +97,7 @@ void main() {
     ];
     for (final input in [notes, notes.reversed.toList()]) {
       expect(
-        RandomWalkIndex(input).rankRelatedNotes('current').map((r) => r.id),
+        _index(input).rankRelatedNotes('current').map((r) => r.id),
         ['a'],
       );
     }
@@ -169,8 +182,7 @@ class _LibraryProvider extends AppProvider {
 
 class _SheetProvider extends _LibraryProvider {
   @override
-  Future<RandomWalkIndex> loadNoteDiscoveryIndex() async =>
-      RandomWalkIndex(library);
+  Future<RandomWalkIndex> loadNoteDiscoveryIndex() async => _index(library);
 
   @override
   Future<Note?> loadRandomWalkNote(String id) async =>

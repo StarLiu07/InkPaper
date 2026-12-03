@@ -43,6 +43,23 @@ void main() {
           ?.fontFamily,
       savedFont.family,
     );
+
+    final bodyConfig = AppConfig.fromJson(
+      AppConfig(importedNoteBodyFont: savedFont).toJson(),
+    );
+    expect(bodyConfig.noteBodyFontFamily, savedFont.family);
+    expect(bodyConfig.noteBodyFontSelection, savedFont.id);
+    expect(bodyConfig.fontFamily, AppConfig.FONT_FAMILY_DEFAULT);
+    expect(
+      bodyConfig.copyWith(fontScale: 1.2).noteBodyFontFamily,
+      savedFont.family,
+    );
+    expect(
+      bodyConfig
+          .copyWith(noteBodyFont: NoteBodyFont.followInterface)
+          .noteBodyFontFamily,
+      isNull,
+    );
   });
 
   test('rejects a PDF, even when renamed with a font extension', () async {

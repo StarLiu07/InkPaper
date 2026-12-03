@@ -32,6 +32,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
     DatabaseService? databaseService,
     CognitiveMapSnapshotStore? snapshotStore,
     this.algorithmVersion = defaultAlgorithmVersion,
+    this.previousLayoutVersion,
     this.pageSize = 200,
     Set<String> Function()? pendingDeleteIds,
     int Function()? revision,
@@ -42,7 +43,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
         _revision = revision ?? (() => DatabaseService.notesRevision);
 
   /// 落盘格式与算法版本不符时快照直接作废。算法参数一改就该重建。
-  static const String defaultAlgorithmVersion = 'map-1';
+  static const String defaultAlgorithmVersion = 'map-2';
 
   /// 单次修订号追平的次数上限。连续写入时不能无限重建，追不上就先用手上这份。
   static const int _maxChaseRounds = 3;
@@ -56,6 +57,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
   final int Function() _revision;
 
   final String algorithmVersion;
+  final String? previousLayoutVersion;
 
   /// 每批读多少条。批次大小只影响进度粒度与单次查询耗时，不影响顺序。
   final int pageSize;
@@ -66,6 +68,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
   /// 最近一次完整地图。保留未过滤的原始版本，删除与撤销才能只改展示口径、
   /// 不必每次重建：删掉的点立刻隐藏，撤销后原样回来。
   CognitiveMapData? _baseData;
+  CognitiveMapData? _previousLayout;
 
   /// 库里当前可见的 id；null 表示读不出来，此时不按可见性过滤。
   Set<String>? _visibleIds;
@@ -341,6 +344,19 @@ class CognitiveMapRepository implements CognitiveMapSource {
     }
 
     if (snapshot == null) {
+      if (previousLayoutVersion case final String version) {
+        // Read the old map only as a coordinate seed. Its old names must
+        // never reach the screen while the current map is being built.
+        try {
+          _previousLayout =
+              (await _store.load(algorithmVersion: version))?.data;
+        } on Object catch (e) {
+          debugPrint('CognitiveMapRepository: 读取旧布局失败: $e');
+        }
+      }
+      if (_disposed) {
+        return;
+      }
       await _requestRebuild();
       return;
     }
@@ -573,6 +589,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
       }
       _visibleIds = visibleIds;
       _baseData = null;
+      _previousLayout = null;
       _emit(const CognitiveMapState.emptyLibrary());
       await _clearSnapshotQuietly();
       return;
@@ -589,7 +606,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
 
     final CognitiveMapData data;
     try {
-      data = await build(notes, _baseData);
+      data = await build(notes, _baseData ?? _previousLayout);
     } on Object catch (e) {
       _publishFailure('整理笔记失败：$e');
       return;
@@ -658,6 +675,7 @@ class CognitiveMapRepository implements CognitiveMapSource {
 
     _visibleIds = visibleIds;
     _baseData = data;
+    _previousLayout = null;
     _emit(_compose(status: CognitiveMapStatus.ready));
   }
 

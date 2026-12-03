@@ -15,6 +15,7 @@ class UpdateCheckDiagnostics {
     this.sourceLabel,
     this.errorMessage,
     this.skippedVersion,
+    this.postponeUntil,
     this.lastCheckVersion,
     this.auto = true,
   });
@@ -38,8 +39,10 @@ class UpdateCheckDiagnostics {
   /// 值得立刻查一遍，不该被节流窗口挡住。
   static const String lastCheckVersionKey = 'update_last_check_version';
 
-  /// 用户点过「稍后再说」的版本号
+  /// 旧版只保存版本号，没有可用的静默截止时间。
   static const String skippedVersionKey = 'update_skipped_version';
+  static const String postponeKey = 'update_postpone';
+  static const postponeDuration = Duration(hours: 72);
 
   /// 界面上一行放得下多少字，超长截断（错误信息可能带 URL 和堆栈）
   static const int maxErrorLength = 60;
@@ -49,6 +52,7 @@ class UpdateCheckDiagnostics {
   final String? sourceLabel;
   final String? errorMessage;
   final String? skippedVersion;
+  final DateTime? postponeUntil;
   final String? lastCheckVersion;
   final bool auto;
 
@@ -105,10 +109,15 @@ class UpdateCheckDiagnostics {
   /// 「稍后再说」的提示，没有跳过记录时返回 null。
   String? get skippedHint {
     final version = skippedVersion;
-    if (version == null || version.isEmpty) {
+    final until = postponeUntil;
+    final now = DateTime.now();
+    if (version == null ||
+        version.isEmpty ||
+        until == null ||
+        !now.isBefore(until)) {
       return null;
     }
-    return '已忽略 v$version（点过「稍后再说」）';
+    return 'v$version 静默至 ${formatTime(until, now: now)}';
   }
 
   /// 检查时间。当天只给时分，今年给月日时分，跨年补上年份 —— 一行放得下的
@@ -140,13 +149,17 @@ class UpdateCheckDiagnostics {
 
   static UpdateCheckDiagnostics fromPrefs(SharedPreferences prefs) {
     final ms = prefs.getInt(lastCheckAtKey);
-    final skipped = prefs.getString(skippedVersionKey);
+    final postponed = prefs.getStringList(postponeKey);
+    final hasPostpone = postponed != null && postponed.length == 2;
+    final until = hasPostpone ? int.tryParse(postponed[1]) : null;
     return UpdateCheckDiagnostics(
       lastCheckAt: ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms),
       latestVersion: prefs.getString(lastLatestVersionKey),
       sourceLabel: prefs.getString(lastSourceKey),
       errorMessage: prefs.getString(lastErrorKey),
-      skippedVersion: (skipped == null || skipped.isEmpty) ? null : skipped,
+      skippedVersion: until == null ? null : postponed!.first,
+      postponeUntil:
+          until == null ? null : DateTime.fromMillisecondsSinceEpoch(until),
       lastCheckVersion: prefs.getString(lastCheckVersionKey),
       auto: prefs.getBool(lastAutoKey) ?? true,
     );
@@ -192,15 +205,20 @@ class UpdateCheckDiagnostics {
     await prefs.remove(lastLatestVersionKey);
   }
 
-  /// 记下用户点了「稍后再说」的版本。
-  static Future<void> recordSkipped(String version) async {
+  /// 将同一个版本的自动提醒延后 72 小时。
+  static Future<void> recordSkipped(String version, {DateTime? now}) async {
+    final until = (now ?? DateTime.now()).add(postponeDuration);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(skippedVersionKey, version);
+    await prefs.setStringList(
+      postponeKey,
+      [version, '${until.millisecondsSinceEpoch}'],
+    );
   }
 
   /// 清掉「稍后再说」的记录，下一个版本窗口重新开始提醒。
   static Future<void> clearSkipped() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(postponeKey);
     await prefs.remove(skippedVersionKey);
   }
 }

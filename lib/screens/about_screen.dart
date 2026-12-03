@@ -10,6 +10,7 @@ import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:inkpaper/widgets/update_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class AboutScreen extends StatelessWidget {
@@ -384,6 +385,7 @@ class _UpdateCheckFooter extends StatefulWidget {
 class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
   final UpdateCheckService _service = UpdateCheckService();
   bool _checking = false;
+  int _versionTaps = 0;
   UpdateCheckDiagnostics _diagnostics = const UpdateCheckDiagnostics();
 
   @override
@@ -412,6 +414,23 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  Future<void> _tapVersion() async {
+    if (++_versionTaps != 5) {
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(AppConfig.prefKeyGiteeDownloads) != true) {
+        await prefs.setBool(AppConfig.prefKeyGiteeDownloads, true);
+      }
+      if (mounted) {
+        _showMessage('已启用 Gitee 下载源');
+      }
+    } finally {
+      _versionTaps = 0;
+    }
+  }
+
   Future<void> _checkForUpdates() async {
     if (_checking) {
       return;
@@ -426,13 +445,19 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
         return;
       }
       if (result.hasUpdate) {
+        Future<void>? postpone;
         await showUpdateDialog(
           context,
           result,
-          onPostpone: () => unawaited(
-            UpdateCheckDiagnostics.recordSkipped(result.latestVersion),
-          ),
+          onPostpone: () {
+            postpone =
+                UpdateCheckDiagnostics.recordSkipped(result.latestVersion);
+          },
         );
+        if (postpone != null) {
+          await postpone;
+          await _refreshDiagnostics();
+        }
       } else {
         _showMessage('已是最新版本 v${result.currentVersion}');
       }
@@ -474,9 +499,15 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            '版本 ${AppConfig.getFullVersionInfo()}',
-            style: const TextStyle(fontSize: 13, color: Color(0xFF999999)),
+          InkWell(
+            onTap: _tapVersion,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(
+                '版本 ${AppConfig.getFullVersionInfo()}',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF999999)),
+              ),
+            ),
           ),
           TextButton.icon(
             onPressed: _checking ? null : _checkForUpdates,

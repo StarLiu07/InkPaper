@@ -33,14 +33,27 @@ void main() {
       );
     });
 
-    test('用户点过「稍后再说」的同一个版本不再提示', () {
+    test('同版本静默直到 72 小时截止，到期后恢复', () {
+      final until = DateTime(2026, 11, 15);
       expect(
         StartupUpdateService.shouldPrompt(
           latestVersion: '1.1.77',
           currentVersion: '1.1.76',
           skippedVersion: '1.1.77',
+          postponeUntil: until,
+          now: until.subtract(const Duration(milliseconds: 1)),
         ),
         isFalse,
+      );
+      expect(
+        StartupUpdateService.shouldPrompt(
+          latestVersion: '1.1.77',
+          currentVersion: '1.1.76',
+          skippedVersion: '1.1.77',
+          postponeUntil: until,
+          now: until,
+        ),
+        isTrue,
       );
     });
 
@@ -50,6 +63,8 @@ void main() {
           latestVersion: '1.1.78',
           currentVersion: '1.1.76',
           skippedVersion: '1.1.77',
+          postponeUntil: DateTime(2026, 11, 15),
+          now: DateTime(2026, 11, 14),
         ),
         isTrue,
       );
@@ -87,6 +102,25 @@ void main() {
           ),
         ),
         isTrue,
+      );
+    });
+
+    test('静默刚到期时允许检查一次，之后恢复节流', () {
+      expect(
+        StartupUpdateService.shouldCheckNow(
+          now: now,
+          lastCheckAt: now.subtract(const Duration(minutes: 10)),
+          postponeUntil: now,
+        ),
+        isTrue,
+      );
+      expect(
+        StartupUpdateService.shouldCheckNow(
+          now: now,
+          lastCheckAt: now,
+          postponeUntil: now,
+        ),
+        isFalse,
       );
     });
 

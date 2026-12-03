@@ -188,6 +188,7 @@ class AppConfig {
 
   /// 配置键 - 首次启动
   static const String prefKeyFirstLaunch = 'first_launch';
+  static const String prefKeyGiteeDownloads = 'gitee_downloads_enabled';
 
   /// 配置键 - 认证令牌
   static const String prefKeyAuthToken = 'auth_token';

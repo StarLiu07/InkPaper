@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 class AppTextStyles {
   static TextStyle withNoteBodyFont(BuildContext context, TextStyle style) {
     final family = context.select<AppProvider?, String?>(
-      (provider) => provider?.appConfig.noteBodyFont.family,
+      (provider) => provider?.appConfig.noteBodyFontFamily,
     );
     return family == null ? style : style.copyWith(fontFamily: family);
   }

@@ -7,6 +7,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/cognitive_map_models.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/screens/cognitive_map_screen.dart';
+import 'package:inkpaper/widgets/cognitive_map_canvas.dart';
 
 /// 可控的数据源：测试里手动推状态，验证页面怎么反应。
 class _FakeSource implements CognitiveMapSource {
@@ -272,9 +273,10 @@ void main() {
     expect(find.text('认知地图'), findsOneWidget);
     expect(find.text('全部时间'), findsWidgets);
     expect(find.text('3 条笔记'), findsOneWidget);
-    // 月份条把快照里的月份都列出来。
-    expect(find.text('2026年1月'), findsOneWidget);
-    expect(find.text('2026年2月'), findsOneWidget);
+    final january = find.text('2026年1月');
+    final february = find.text('2026年2月');
+    expect(
+        tester.getCenter(february).dx, lessThan(tester.getCenter(january).dx));
   });
 
   testWidgets('month chip narrows the count and can be cleared', (
@@ -287,14 +289,46 @@ void main() {
     );
     await _pump(tester, source);
 
+    ({List<Offset> dots, int terrainPaths}) drawMap() {
+      final drawing = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(CognitiveMapCanvas),
+            matching: find.byType(InteractiveViewer),
+          ),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is CustomPaint && widget.painter != null,
+          ),
+        ),
+      );
+      final canvas = TestRecordingCanvas();
+      drawing.painter!.paint(canvas, drawing.size);
+      final calls = canvas.invocations.map((entry) => entry.invocation);
+      return (
+        dots: [
+          for (final call in calls)
+            if (call.memberName == #drawCircle)
+              call.positionalArguments.first as Offset,
+        ],
+        terrainPaths:
+            calls.where((call) => call.memberName == #drawPath).length,
+      );
+    }
+
+    final complete = drawMap();
+    expect(complete.dots, hasLength(3));
     await tester.tap(find.text('2026年1月'));
     await tester.pumpAndSettle();
     expect(find.text('2 条笔记'), findsOneWidget);
+    final january = drawMap();
+    expect(january.dots, complete.dots.take(2));
+    expect(january.terrainPaths, lessThan(complete.terrainPaths));
 
     // 点回「全部时间」恢复。
     await tester.tap(find.text('全部时间').first);
     await tester.pumpAndSettle();
     expect(find.text('3 条笔记'), findsOneWidget);
+    expect(drawMap().dots, complete.dots);
   });
 
   testWidgets('empty month shows a hint that clears the filter', (

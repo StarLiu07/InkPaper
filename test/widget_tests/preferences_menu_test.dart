@@ -100,6 +100,13 @@ void main() {
     }
 
     await tapText('笔记正文字体');
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('导入字体（TTF / OTF）'),
+      ),
+      findsOneWidget,
+    );
     await tapText('思源宋体 · 书页');
     expect(provider.writes, 0);
     await tapText('取消');

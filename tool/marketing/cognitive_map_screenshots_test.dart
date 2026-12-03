@@ -95,8 +95,8 @@ Future<void> _loadFonts() async {
       }
       loader.addFont(
         file.readAsBytes().then(
-          (bytes) => ByteData.view(bytes.buffer),
-        ),
+              (bytes) => ByteData.view(bytes.buffer),
+            ),
       );
       loaded++;
     }
@@ -243,7 +243,8 @@ const _themeSeeds = <_ThemeSeed>[
 ];
 
 class _ThemeSeed {
-  const _ThemeSeed(this.id, this.title, this.keywords, this.x, this.y, this.count);
+  const _ThemeSeed(
+      this.id, this.title, this.keywords, this.x, this.y, this.count);
 
   final String id;
   final String title;
@@ -319,9 +320,10 @@ CognitiveMapData _demoData() {
       // 围绕主题中心散开：角度均分 + 半径抖动，避免看起来像随机噪点。
       final angle = (i / theme.count) * math.pi * 2 + random.nextDouble() * 0.6;
       final radius = 0.05 + random.nextDouble() * 0.075;
-      final x = math.min(math.max(theme.x + math.cos(angle) * radius, 0.04), 0.96);
-      final y =
-          math.min(math.max(theme.y + math.sin(angle) * radius * 0.8, 0.04), 0.96);
+      final x =
+          math.min(math.max(theme.x + math.cos(angle) * radius, 0.04), 0.96);
+      final y = math.min(
+          math.max(theme.y + math.sin(angle) * radius * 0.8, 0.04), 0.96);
 
       points.add(
         CognitiveMapPoint(

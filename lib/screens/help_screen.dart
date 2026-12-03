@@ -915,12 +915,12 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
         zh: '''
 - 打开「关于 → 检查更新」，发现新版本时可查看版本号和更新内容
 - 默认选择「夸克网盘」，打开后下载对应版本的 APK，再从手机上手动安装
-- 也可以切换到 Gitee 或 GitHub。有 APK 直链时可在应用里下载安装
+- 也可以切换到 GitHub。有 APK 直链时可在应用里下载安装
         ''',
         en: '''
 - Open About → Check for updates to see the new version and release notes
 - Quark Drive is selected by default. Open it, download the APK for the version shown, and install it on your phone
-- You can also choose Gitee or GitHub. When a direct APK is available, download and install it from the app
+- You can also choose GitHub. When a direct APK is available, download and install it from the app
         ''',
       );
 

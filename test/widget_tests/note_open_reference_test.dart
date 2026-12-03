@@ -118,6 +118,98 @@ void main() {
     expect(edits, 1);
   });
 
+  testWidgets('从选区插入引用后，可以在光标处继续添加第二条', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final first = _note('first', '第一条引用。');
+    final second = _note('second', '第二条引用。');
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>(
+        create: (_) => AppProvider(initialFeed: [first, second]),
+        child: MaterialApp(
+          home: NoteEditor(
+            fullScreen: true,
+            initialContent: '替换',
+            onSave: (_) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final controller = tester
+        .widget<EditableText>(find.byType(EditableText))
+        .controller as MemoEditingController;
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
+    for (final target in [first, second]) {
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.alternate_email));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(target.content, findRichText: true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+    }
+    expect(controller.text, '第一条引用第二条引用');
+    final markdown = controller.toMarkdown();
+    expect(NoteReference.containsTarget(markdown, 'first'), isTrue);
+    expect(NoteReference.containsTarget(markdown, 'second'), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('详情正文中的两条引用只显示标题，带下划线也能分别打开', (tester) async {
+    final first = _note('first', '第一条目标的正文');
+    final second = _note('second', '第二条目标的正文');
+    final firstRef = const NoteReference('first', title: '普通引用').payload;
+    final secondRef = const NoteReference('second', title: '带下划线的引用').payload;
+    final source = _note('source', '[[$firstRef]] 和 <u>[[$secondRef]]</u>');
+    final router = GoRouter(
+      initialLocation: '/note/source',
+      routes: [
+        GoRoute(
+          path: '/note/:id',
+          builder: (_, state) =>
+              NoteDetailScreen(noteId: state.pathParameters['id']!),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>(
+        create: (_) => AppProvider(
+          initialFeed: [source, first, second],
+          databaseService: _NoteDatabase({
+            source.id: source,
+            first.id: first,
+            second.id: second,
+          }),
+        ),
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final (target, title) in [(first, '普通引用'), (second, '带下划线的引用')]) {
+      final rich = find.descendant(
+        of: find.byType(NotePreviewText),
+        matching: find.byType(RichText),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(rich);
+      final text = paragraph.text.toPlainText();
+      expect(text, '普通引用 和 带下划线的引用');
+      final start = text.indexOf(title);
+      final selection = TextSelection(
+        baseOffset: start,
+        extentOffset: start + title.length,
+      );
+      final box = paragraph.getBoxesForSelection(selection).first;
+      await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
+      await tester.pumpAndSettle();
+      expect(find.text(target.content, findRichText: true), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('详情读取异常可重试，缺失笔记停止加载', (tester) async {
     final db = _NoteDatabase()..fail = true;
     await tester.pumpWidget(

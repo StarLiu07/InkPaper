@@ -147,20 +147,26 @@ void main() {
 
   group('UpdateCheckDiagnostics 稍后再说', () {
     test('DIAG-10 记录后可读出提示，清除后消失', () async {
-      await UpdateCheckDiagnostics.recordSkipped('1.1.87');
+      final now = DateTime.now();
+      await UpdateCheckDiagnostics.recordSkipped('1.1.87', now: now);
       var snapshot = await UpdateCheckDiagnostics.load();
       expect(snapshot.skippedVersion, '1.1.87');
+      expect(
+        snapshot.postponeUntil?.millisecondsSinceEpoch,
+        now.add(const Duration(hours: 72)).millisecondsSinceEpoch,
+      );
       expect(snapshot.skippedHint, contains('1.1.87'));
 
       await UpdateCheckDiagnostics.clearSkipped();
       snapshot = await UpdateCheckDiagnostics.load();
       expect(snapshot.skippedVersion, isNull);
+      expect(snapshot.postponeUntil, isNull);
       expect(snapshot.skippedHint, isNull);
     });
 
-    test('DIAG-11 空字符串当作没有跳过记录', () async {
+    test('DIAG-11 旧版永久忽略记录不再阻止提醒', () async {
       SharedPreferences.setMockInitialValues({
-        UpdateCheckDiagnostics.skippedVersionKey: '',
+        UpdateCheckDiagnostics.skippedVersionKey: '1.1.87',
       });
       final snapshot = await UpdateCheckDiagnostics.load();
       expect(snapshot.skippedVersion, isNull);

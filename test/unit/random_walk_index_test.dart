@@ -1,7 +1,14 @@
+import 'package:flutter/services.dart' show Uint8List, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/sidebar_config.dart';
+import 'package:inkpaper/services/chinese_word_segmenter.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
+
+late ChineseWordSegmenter _segmenter;
+
+RandomWalkIndex _index(List<Note> notes) =>
+    RandomWalkIndex(notes, segmenter: _segmenter);
 
 Note _note(
   String id,
@@ -24,8 +31,25 @@ Note _note(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final dictionary = await rootBundle.load(chineseDictionaryAsset);
+    _segmenter = ChineseWordSegmenter(Uint8List.sublistView(dictionary));
+  });
+
+  test('overlapping Chinese fragments cannot create a text match', () {
+    final index = _index([
+      _note('a', '研究生物多样性'),
+      _note('b', '研究生导师招生'),
+      _note('c', '周末买烘焙材料'),
+    ]);
+
+    expect(index.rankRelatedNotes('a'), isEmpty);
+    expect(index.related('a', shown: {'a'}, excluded: {}), isEmpty);
+  });
+
   test('uses local references, tags and Chinese body evidence', () {
-    final index = RandomWalkIndex([
+    final index = _index([
       _note('root', '用卡片建立写作习惯 #创作', references: 'reference'),
       _note('reference', '![photo](attachment.jpg)'),
       _note('tagged', '每日复盘', tags: ['创作']),
@@ -51,7 +75,7 @@ void main() {
   });
 
   test('a shared import label and nearby dates do not make a branch', () {
-    final index = RandomWalkIndex([
+    final index = _index([
       _note('a', '天文学', tags: ['微信读书']),
       _note('b', '园艺设计', tags: ['微信读书']),
     ]);
@@ -61,9 +85,10 @@ void main() {
 
   test('keeps matching text in context when the best clause is long', () {
     final unrelated = List.filled(7, '清晨整理厨房桌面').join();
-    final index = RandomWalkIndex([
+    final clause = '$unrelated用稳定水温练习手冲咖啡';
+    final index = _index([
       _note('root', '手冲咖啡需要稳定水温'),
-      _note('target', '手冲很有趣\n$unrelated用稳定水温练习手冲咖啡 #备忘'),
+      _note('target', '手冲很有趣\n$clause #备忘'),
     ]);
 
     final edge = index.related('root', shown: {'root'}, excluded: {}).single;
@@ -71,10 +96,13 @@ void main() {
     expect(edge.$4, startsWith('…'));
     expect(edge.$4, endsWith('用稳定水温练习手冲咖啡'));
     expect(edge.$4.runes.length, lessThanOrEqualTo(38));
+    final excerptStart = clause.indexOf(edge.$4.substring(1));
+    final wordStarts = _segmenter.words(clause).map((span) => span.$1);
+    expect(wordStarts, contains(excerptStart));
   });
 
   test('prioritizes body matches and allows just one tag-only branch', () {
-    final index = RandomWalkIndex([
+    final index = _index([
       _note('root', 'orchard terrace', tags: ['project', 'idea']),
       _note('tag-first', 'ceramics', tags: ['project', 'idea']),
       _note('tag-second', 'sailing', tags: ['idea']),
@@ -92,7 +120,7 @@ void main() {
 
   test('several shared tags do not outrank a stronger body match', () {
     final tags = List.generate(10, (index) => 'tag-$index');
-    final index = RandomWalkIndex([
+    final index = _index([
       _note('root', 'orchard terrace planter irrigation', tags: tags),
       _note('weak', 'orchard terrace', tags: tags),
       _note('strong', 'orchard terrace planter irrigation'),
@@ -124,10 +152,10 @@ void main() {
       }
     }
 
-    final baseline = RandomWalkIndex([
+    final baseline = _index([
       for (final note in notes) note.copyWith(content: ''),
     ]);
-    final combined = RandomWalkIndex(notes);
+    final combined = _index(notes);
     var baselineCoverage = 0;
     var combinedCoverage = 0;
     for (final note in notes) {

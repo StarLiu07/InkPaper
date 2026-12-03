@@ -1,6 +1,8 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/services/chinese_word_segmenter.dart';
 import 'package:inkpaper/services/weread_note_builder.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tags;
@@ -25,9 +27,12 @@ typedef WalkConnection = (
 
 typedef WalkNote = ({String id, String preview, DateTime createdAt});
 
+const _wordStart = 1;
+const _wordEnd = 2;
+
 /// 每次漫步建一次索引，只检索和当前笔记共享线索的局部邻居。
 class RandomWalkIndex {
-  RandomWalkIndex(List<Note> notes) {
+  RandomWalkIndex(List<Note> notes, {required ChineseWordSegmenter segmenter}) {
     final remoteIds = {
       for (final note in notes)
         if (note.remoteId case final id?) id: note.id,
@@ -45,10 +50,18 @@ class RandomWalkIndex {
           .where((tag) => tag.isNotEmpty)
           .toSet();
       final body = plainText.replaceAll(_tagPattern, ' ');
-      final terms = TextAnalysisUtils.extractTerms(body);
       final frequencies = <String, int>{};
-      for (final term in terms) {
+      final boundaries = Uint8List(body.length + 1);
+      var termCount = 0;
+      for (final (start, end) in segmenter.words(body)) {
+        boundaries[start] |= _wordStart;
+        boundaries[end] |= _wordEnd;
+        final term = body.substring(start, end).toLowerCase();
+        if (term.runes.length < 2 || TextAnalysisUtils.isStopWord(term)) {
+          continue;
+        }
         frequencies.update(term, (count) => count + 1, ifAbsent: () => 1);
+        termCount++;
       }
       final compact = preview.runes.take(180).toList();
       _documents[note.id] = _WalkDocument(
@@ -60,11 +73,12 @@ class RandomWalkIndex {
         tags: noteTags,
         terms: frequencies.keys.toSet(),
         body: body,
-        length: terms.length,
+        boundaries: boundaries,
+        length: termCount,
         isWeRead: noteTags.contains(WeReadNoteBuilder.sourceTag) ||
             WeReadNoteBuilder.isWeReadNoteId(note.id),
       );
-      totalTerms += terms.length;
+      totalTerms += termCount;
       for (final tag in noteTags) {
         (_tags[tag] ??= []).add(note.id);
       }
@@ -117,8 +131,7 @@ class RandomWalkIndex {
   static final _spaces = RegExp(r'\s+');
   static final _clauseBoundary = RegExp(r'[，。！？；、!?;\r\n]+|[.,](?:\s+|$)');
   static final _chineseTerm = RegExp(r'^[\u4e00-\u9fa5]+$');
-  static final _wordCharacter =
-      RegExp(r'[\p{Script=Latin}\p{M}\p{N}]', unicode: true);
+  static final _wordCharacter = RegExp(r'[\p{L}\p{M}\p{N}]', unicode: true);
 
   static String _plainText(String text) => text
       .replaceAll(MemosContentHelper.markdownMediaRegex, ' ')
@@ -414,59 +427,80 @@ class RandomWalkIndex {
         final score = scores.putIfAbsent(id, _WalkScore.new);
         score.textScore += bm25;
         score.termCount++;
+        // A long, uncommon Chinese term can link two short notes by itself.
+        score.hasSpecificWord |= term.length >= 3 &&
+            _chineseTerm.hasMatch(term) &&
+            postings.length <= max(3, _documents.length * 0.10);
       }
     }
     return searchTerms;
   }
 
   String _textEvidence(_WalkDocument document, List<String> query) {
-    // 只为入选笔记查找原文，同一个词项的重复出现不提高句段优先级。
-    final patterns = [
-      for (final term in query.where(document.terms.contains))
-        RegExp(
-          _chineseTerm.hasMatch(term)
-              ? RegExp.escape(term)
-              : '(?<![\\p{L}\\p{N}])${RegExp.escape(term)}(?![\\p{L}\\p{N}])',
-          caseSensitive: false,
-          unicode: true,
-        ),
-    ];
+    // Find the same whole words used for ranking, at their original offsets.
+    final priorities = {for (var i = 0; i < query.length; i++) query[i]: i};
     var bestCount = 0;
     var evidence = '';
-    for (final raw in document.body.split(_clauseBoundary)) {
-      final clause = raw.replaceAll(_spaces, ' ').trim();
-      RegExpMatch? anchor;
-      var count = 0;
-      for (final pattern in patterns) {
-        final match = pattern.firstMatch(clause);
-        if (match != null) {
-          anchor ??= match;
-          count++;
+    var clauseStart = 0;
+    for (final separator in <RegExpMatch?>[
+      ..._clauseBoundary.allMatches(document.body),
+      null,
+    ]) {
+      final clauseEnd = separator?.start ?? document.body.length;
+      (int, int)? anchor;
+      var bestPriority = query.length;
+      final matched = <String>{};
+      for (final (start, end) in document.wordsIn(clauseStart, clauseEnd)) {
+        final term = document.body.substring(start, end).toLowerCase();
+        final priority = priorities[term];
+        if (priority == null) {
+          continue;
+        }
+        matched.add(term);
+        if (priority < bestPriority) {
+          bestPriority = priority;
+          anchor = (start - clauseStart, end - clauseStart);
         }
       }
-      if (anchor != null && count > bestCount) {
-        bestCount = count;
-        evidence = _excerptAround(clause, anchor);
+      if (anchor != null && matched.length > bestCount) {
+        bestCount = matched.length;
+        evidence = _excerptAround(
+          document.body.substring(clauseStart, clauseEnd),
+          anchor,
+          document,
+          clauseStart,
+        );
       }
+      clauseStart = separator?.end ?? document.body.length;
     }
-    return evidence;
+    return evidence.replaceAll(_spaces, ' ').trim();
   }
 
-  String _excerptAround(String clause, RegExpMatch anchor) {
-    final matchLength = anchor.group(0)!.runes.length;
+  String _excerptAround(
+    String clause,
+    (int, int) anchor,
+    _WalkDocument document,
+    int clauseStart,
+  ) {
+    final matchLength = clause.substring(anchor.$1, anchor.$2).runes.length;
     final limit = max(36, matchLength);
     final characters = clause.runes.toList();
     if (characters.length <= limit) {
       return clause;
     }
 
-    final matchStart = clause.substring(0, anchor.start).runes.length;
+    final matchStart = clause.substring(0, anchor.$1).runes.length;
     final matchEnd = matchStart + matchLength;
     final contextBefore = (limit - matchLength) ~/ 2;
     var start =
         (matchStart - contextBefore).clamp(0, characters.length - limit);
     var end = start + limit;
+    final offsets = <int>[clauseStart];
+    for (final rune in characters) {
+      offsets.add(offsets.last + (rune > 0xffff ? 2 : 1));
+    }
     bool cutsWord(int at) =>
+        document.boundaries[offsets[at]] == 0 &&
         _wordCharacter.hasMatch(String.fromCharCode(characters[at - 1])) &&
         _wordCharacter.hasMatch(String.fromCharCode(characters[at]));
     while (start > 0 && start < matchStart && cutsWord(start)) {
@@ -511,6 +545,7 @@ class _WalkDocument {
     required this.tags,
     required this.terms,
     required this.body,
+    required this.boundaries,
     required this.length,
     required this.isWeRead,
   });
@@ -519,8 +554,26 @@ class _WalkDocument {
   final Set<String> tags;
   final Set<String> terms;
   final String body;
+  final Uint8List boundaries;
   final int length;
   final bool isWeRead;
+
+  Iterable<(int, int)> wordsIn(int from, int to) sync* {
+    for (var start = from; start < to;) {
+      if ((boundaries[start] & _wordStart) == 0) {
+        start++;
+        continue;
+      }
+      var end = start + 1;
+      while (end <= to && (boundaries[end] & _wordEnd) == 0) {
+        end++;
+      }
+      if (end <= to) {
+        yield (start, end);
+      }
+      start = end;
+    }
+  }
 }
 
 class _WalkScore {
@@ -528,7 +581,10 @@ class _WalkScore {
   double bestTagWeight = 0;
   double textScore = 0;
   int termCount = 0;
+  bool hasSpecificWord = false;
   String? tag;
 
-  bool get hasTextMatch => termCount >= 2 && textScore >= 0.5;
+  bool get hasTextMatch =>
+      (termCount >= 2 && textScore >= 0.35) ||
+      (hasSpecificWord && textScore >= 0.5);
 }

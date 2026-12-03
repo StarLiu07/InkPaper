@@ -18,8 +18,7 @@ class CompactMenuSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Transform.scale(
-      scaleX: 0.88,
-      scaleY: 0.65,
+      scale: 0.88,
       alignment: AlignmentDirectional.centerEnd,
       transformHitTests: false,
       child: Switch(
@@ -27,8 +26,10 @@ class CompactMenuSwitch extends StatelessWidget {
         onChanged: onChanged,
         dragStartBehavior: DragStartBehavior.down,
         materialTapTargetSize: MaterialTapTargetSize.padded,
-        activeThumbColor: Colors.white,
-        inactiveThumbColor: isDark ? const Color(0xFFCBD2CF) : Colors.white,
+        thumbColor: const WidgetStatePropertyAll(Colors.white),
+        // Material uses the same thumb radius in both states when an icon
+        // slot is present. An empty icon keeps the thumb plain.
+        thumbIcon: const WidgetStatePropertyAll(Icon(null)),
         activeTrackColor:
             isDark ? const Color(0xFF408873) : AppTheme.primaryColor,
         inactiveTrackColor:

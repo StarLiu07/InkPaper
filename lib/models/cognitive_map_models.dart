@@ -238,13 +238,13 @@ class CognitiveMapData {
 
   bool get isEmpty => points.isEmpty;
 
-  /// 出现过笔记的月份，从早到晚。切换月份条的选项来源。
+  /// 出现过笔记的月份，从最近到最早。切换月份条的选项来源。
   List<String> get months {
     final keys = <String>{
       for (final point in points)
         if (point.monthKey case final key?) key,
     }.toList()
-      ..sort();
+      ..sort((a, b) => b.compareTo(a));
     return keys;
   }
 

@@ -26,6 +26,7 @@ class AppConfig {
     this.fontScale = FONT_SCALE_NORMAL, // 默认标准字体
     this.fontFamily = FONT_FAMILY_DEFAULT, // 默认字体家族
     this.noteBodyFont = NoteBodyFont.followInterface,
+    this.importedNoteBodyFont,
     this.locale = LOCALE_SYSTEM, // 默认跟随系统
     this.aiApiUrl,
     this.aiApiKey,
@@ -63,6 +64,7 @@ class AppConfig {
       fontScale: json['fontScale'] ?? FONT_SCALE_NORMAL,
       fontFamily: normalizeInterfaceFont(json['fontFamily']),
       noteBodyFont: NoteBodyFont.fromJson(json['noteBodyFont']),
+      importedNoteBodyFont: ImportedInterfaceFont.parse(json['noteBodyFont']),
       locale: json['locale'], // null表示跟随系统
       aiApiUrl: _migrateDeepSeekApiUrl(
         json['aiApiUrl']?.toString(),
@@ -141,6 +143,12 @@ class AppConfig {
   final String fontFamily;
   final String? locale; // 语言选择：null(跟随系统), zh_CN(简体中文), en_US(English)
   final NoteBodyFont noteBodyFont;
+  final ImportedInterfaceFont? importedNoteBodyFont;
+
+  String get noteBodyFontSelection =>
+      importedNoteBodyFont?.id ?? noteBodyFont.name;
+  String? get noteBodyFontFamily =>
+      importedNoteBodyFont?.family ?? noteBodyFont.family;
   final bool autoShowEditorOnLaunch; // 启动时自动弹出编辑框
   final int widgetReviewRefreshIntervalMinutes; // 随机回顾小组件刷新间隔（分钟）
   final int widgetReviewRangeDays; // 随机回顾小组件回顾范围（天，0表示全部）
@@ -414,6 +422,7 @@ class AppConfig {
     double? fontScale,
     String? fontFamily,
     NoteBodyFont? noteBodyFont,
+    ImportedInterfaceFont? importedNoteBodyFont,
     String? locale,
     bool updateLocale = false, // 标记是否要更新locale（因为locale可能是null）
     String? aiApiUrl,
@@ -449,6 +458,8 @@ class AppConfig {
         fontScale: fontScale ?? this.fontScale,
         fontFamily: fontFamily ?? this.fontFamily,
         noteBodyFont: noteBodyFont ?? this.noteBodyFont,
+        importedNoteBodyFont: importedNoteBodyFont ??
+            (noteBodyFont == null ? this.importedNoteBodyFont : null),
         locale: updateLocale
             ? locale
             : (locale ??
@@ -495,7 +506,7 @@ class AppConfig {
         'themeSelection': themeSelection,
         'fontScale': fontScale,
         'fontFamily': fontFamily,
-        'noteBodyFont': noteBodyFont.name,
+        'noteBodyFont': noteBodyFontSelection,
         'locale': locale,
         'aiApiUrl': aiApiUrl,
         'aiApiKey': aiApiKey,

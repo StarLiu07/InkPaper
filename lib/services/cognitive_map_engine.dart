@@ -1,8 +1,11 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:inkpaper/models/cognitive_map_models.dart';
 import 'package:inkpaper/utils/tag_utils.dart';
 import 'package:inkpaper/utils/text_analysis_utils.dart';
+
+typedef CognitiveMapWordBoundaries = Uint8List Function(String text);
 
 /// 正文相似度的算法。默认 TF-IDF 余弦；[bm25] 只保留给对照测量用。
 enum CognitiveMapScoring { tfidf, bm25 }
@@ -71,14 +74,20 @@ class CognitiveMapTuning {
 CognitiveMapData buildCognitiveMap(
   List<CognitiveMapNote> notes, {
   CognitiveMapData? previous,
+  CognitiveMapWordBoundaries? wordBoundaries,
 }) =>
-    buildCognitiveMapWith(notes, previous: previous);
+    buildCognitiveMapWith(
+      notes,
+      previous: previous,
+      wordBoundaries: wordBoundaries,
+    );
 
 /// 带参数的建图入口。默认参数等价于 [buildCognitiveMap]。
 CognitiveMapData buildCognitiveMapWith(
   List<CognitiveMapNote> notes, {
   CognitiveMapData? previous,
   CognitiveMapTuning tuning = const CognitiveMapTuning(),
+  CognitiveMapWordBoundaries? wordBoundaries,
 }) {
   final docs = _prepareDocs(notes);
   if (docs.isEmpty) {
@@ -114,6 +123,7 @@ CognitiveMapData buildCognitiveMapWith(
     neighbors: neighbors,
     documentFrequency: documentFrequency,
     tuning: tuning,
+    wordBoundaries: wordBoundaries,
   );
 
   return _layout(
@@ -690,6 +700,7 @@ List<_Theme> _selectThemes({
   required List<Map<int, double>> neighbors,
   required Map<String, int> documentFrequency,
   required CognitiveMapTuning tuning,
+  required CognitiveMapWordBoundaries? wordBoundaries,
 }) {
   final grouped = <int, List<int>>{};
   for (var i = 0; i < communities.length; i++) {
@@ -719,6 +730,7 @@ List<_Theme> _selectThemes({
         edges: edges,
         neighbors: neighbors,
         documentFrequency: documentFrequency,
+        wordBoundaries: wordBoundaries,
       ),
   ];
 }
@@ -729,6 +741,7 @@ _Theme _buildTheme({
   required Map<int, Map<int, double>> edges,
   required List<Map<int, double>> neighbors,
   required Map<String, int> documentFrequency,
+  required CognitiveMapWordBoundaries? wordBoundaries,
 }) {
   final memberSet = members.toSet();
   final inTheme = <String, int>{};
@@ -753,6 +766,7 @@ _Theme _buildTheme({
   final displayPhrases = _themeDisplayPhrases(
     memberDocs,
     [for (final entry in keywords.take(_titleAnchorLimit)) entry.key],
+    wordBoundaries,
   );
 
   final representatives = _representatives(
@@ -785,7 +799,11 @@ double _keywordScore(
 
 /// Similarity terms are anchors. Display names come from source text with
 /// evidence across distinct notes, never directly from Chinese n-grams.
-List<String> _themeDisplayPhrases(List<_Doc> docs, List<String> anchors) {
+List<String> _themeDisplayPhrases(
+  List<_Doc> docs,
+  List<String> anchors,
+  CognitiveMapWordBoundaries? wordBoundaries,
+) {
   final exact = <String, int>{};
   for (final doc in docs) {
     final matching = {
@@ -803,6 +821,7 @@ List<String> _themeDisplayPhrases(List<_Doc> docs, List<String> anchors) {
     });
 
   final results = <String>[];
+  final boundariesByDoc = <int, Uint8List>{};
   void add(String candidate) {
     final key = candidate.toLowerCase();
     if (!results.any((text) {
@@ -824,11 +843,20 @@ List<String> _themeDisplayPhrases(List<_Doc> docs, List<String> anchors) {
       continue;
     }
     if (_hanOnly.hasMatch(anchor)) {
-      final shared = _expandChineseAnchor(docs, anchor);
+      final shared = wordBoundaries == null
+          ? null
+          : _expandChineseAnchor(
+              docs,
+              anchor,
+              (index) => boundariesByDoc.putIfAbsent(
+                index,
+                () => wordBoundaries(docs[index].text),
+              ),
+            );
       if (shared != null) {
         add(shared);
       }
-    } else {
+    } else if (_latinKeyword.hasMatch(anchor)) {
       final token = RegExp(
         '(?<![A-Za-z0-9._+#-])${RegExp.escape(anchor)}(?![A-Za-z0-9_+#-]|\\.[A-Za-z0-9])',
         caseSensitive: false,
@@ -849,7 +877,11 @@ List<String> _themeDisplayPhrases(List<_Doc> docs, List<String> anchors) {
   return results;
 }
 
-String? _expandChineseAnchor(List<_Doc> docs, String anchor) {
+String? _expandChineseAnchor(
+  List<_Doc> docs,
+  String anchor,
+  Uint8List Function(int doc) boundariesFor,
+) {
   final occurrences = <({int doc, int start, int end})>[];
   final covered = <int>{};
   for (var i = 0; i < docs.length; i++) {
@@ -908,7 +940,19 @@ String? _expandChineseAnchor(List<_Doc> docs, String anchor) {
       ];
     }
   }
-  return phrase == anchor ? null : phrase;
+  // Keep the longest shared span whose endpoints align with dictionary
+  // boundaries in the matching source text.
+  final aligned = <int>[
+    for (var offset = 0; offset <= phrase.length; offset++)
+      if (matches.every(
+        (match) => boundariesFor(match.doc)[match.start + offset] == 1,
+      ))
+        offset,
+  ];
+  if (aligned.length < 2 || aligned.last - aligned.first < 2) {
+    return null;
+  }
+  return phrase.substring(aligned.first, aligned.last);
 }
 
 /// 代表笔记：组内联系强，并且尽量覆盖不同内容。
@@ -1282,3 +1326,4 @@ final RegExp _inlineWhitespace = RegExp(r'[^\S\r\n]+');
 final RegExp _clauseBoundary = RegExp(r'[，。！？；、：,!?;\r\n]+|[.:](?=\s|$)');
 final RegExp _displayMarkdown = RegExp(r'\*\*|~~|`');
 final RegExp _hanOnly = RegExp(r'^[\u4e00-\u9fff]+$');
+final RegExp _latinKeyword = RegExp(r'^[a-z0-9][a-z0-9_+#.-]*$');

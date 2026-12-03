@@ -1,20 +1,27 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show compute, setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:inkpaper/models/cognitive_map_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/cognitive_map_screen.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
+import 'package:inkpaper/services/chinese_word_segmenter.dart';
 import 'package:inkpaper/services/cognitive_map_engine.dart';
 import 'package:inkpaper/services/cognitive_map_repository.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:provider/provider.dart';
 
 CognitiveMapData _buildMap(
-  (List<CognitiveMapNote>, CognitiveMapData?) input,
+  (List<CognitiveMapNote>, CognitiveMapData?, Uint8List) input,
 ) =>
-    buildCognitiveMap(input.$1, previous: input.$2);
+    buildCognitiveMap(
+      input.$1,
+      previous: input.$2,
+      wordBoundaries: ChineseWordSegmenter(input.$3).boundaries,
+    );
 
 /// Owns the data source for one visit to the map.
 class CognitiveMapView extends StatefulWidget {
@@ -39,7 +46,14 @@ class _CognitiveMapViewState extends State<CognitiveMapView> {
     _repository = CognitiveMapRepository(
       databaseService: _provider.databaseService,
       pendingDeleteIds: () => _provider.pendingDeletedNoteIds,
-      build: (notes, previous) => compute(_buildMap, (notes, previous)),
+      previousLayoutVersion: 'map-1',
+      build: (notes, previous) async {
+        final dictionary = await rootBundle.load(chineseDictionaryAsset);
+        return compute(
+          _buildMap,
+          (notes, previous, Uint8List.sublistView(dictionary)),
+        );
+      },
     );
     _provider.addListener(_onNotesChanged);
   }

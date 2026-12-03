@@ -6,8 +6,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/config/app_config.dart';
+import 'package:inkpaper/screens/about_screen.dart';
 import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/widgets/update_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const String _apkName = 'InkPaper-v1.1.77-android.apk';
 const String _giteeApk =
@@ -78,6 +81,7 @@ Finder _sourceOption(String label) => find.ancestor(
     );
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   group('更新弹窗 — 提示态', () {
     testWidgets('UD-01 展示新版本号与当前版本', (tester) async {
       await _open(tester, _result());
@@ -188,7 +192,31 @@ void main() {
       expect(arguments['useWebView'], isFalse);
     });
 
-    testWidgets('UD-10 下拉按顺序展示三项并可切换到备用源', (tester) async {
+    testWidgets('UD-10 点五次关于页版本号后解锁 Gitee', (tester) async {
+      await _open(tester, _result());
+      await _openSourceMenu(tester);
+      expect(_sourceOption('夸克网盘'), findsOneWidget);
+      expect(_sourceOption('GitHub'), findsOneWidget);
+      expect(_sourceOption('Gitee'), findsNothing);
+
+      await tester.pumpWidget(
+        const MaterialApp(key: ValueKey('about'), home: AboutScreen()),
+      );
+      await tester.pumpAndSettle();
+      final version = find.text('版本 ${AppConfig.getFullVersionInfo()}');
+      await tester.ensureVisible(version);
+      await tester.pumpAndSettle();
+      final prefs = await SharedPreferences.getInstance();
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(version);
+      }
+      await tester.pump();
+      expect(prefs.getBool(AppConfig.prefKeyGiteeDownloads), isNull);
+      await tester.tap(version);
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(AppConfig.prefKeyGiteeDownloads), isTrue);
+      expect(find.text('已启用 Gitee 下载源'), findsOneWidget);
+
       await _open(tester, _result());
       await _openSourceMenu(tester);
       final options = tester.widgetList<CheckedPopupMenuItem<dynamic>>(
@@ -220,7 +248,7 @@ void main() {
     testWidgets('UD-11 只有 GitHub 直链时仍可切换到它立即更新', (tester) async {
       await _open(tester, _result(source: 'github'));
       await _openSourceMenu(tester);
-      expect(find.text('Gitee'), findsOneWidget);
+      expect(find.text('Gitee'), findsNothing);
       await tester.tap(_sourceOption('GitHub'));
       await tester.pumpAndSettle();
       expect(find.text('GitHub'), findsOneWidget);

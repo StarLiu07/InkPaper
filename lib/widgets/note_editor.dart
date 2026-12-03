@@ -3116,6 +3116,7 @@ class _NoteEditorState extends State<NoteEditor>
   // 显示笔记引用对话框
   Future<void> _showNoteReferenceDialog() async {
     _restoreSelectionForFormatting();
+    final insertionSelection = _textController.selection;
     final reference = _textController.selectedReference;
     if (reference != null) {
       final title = await _showReferenceTitle(
@@ -3123,6 +3124,7 @@ class _NoteEditorState extends State<NoteEditor>
       );
       if (mounted && title != null) {
         _textController.renameReference(reference, title);
+        _lastUsableSelection = null;
         _keepEditorFocused();
       }
       return;
@@ -3157,8 +3159,11 @@ class _NoteEditorState extends State<NoteEditor>
     final title =
         await _showReferenceTitle(NoteReference.defaultTitle(note.content));
     if (mounted && title != null) {
-      _restoreSelectionForFormatting();
+      _textController.selection = insertionSelection;
       _textController.insertReference(note.id, title: title);
+      // The previous selection has been consumed by this insertion. The next
+      // reference starts at the new cursor unless the user makes a selection.
+      _lastUsableSelection = null;
       _keepEditorFocused();
     }
   }

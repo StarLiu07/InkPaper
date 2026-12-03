@@ -1,6 +1,22 @@
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/cognitive_map_models.dart';
-import 'package:inkpaper/services/cognitive_map_engine.dart';
+import 'package:inkpaper/services/chinese_word_segmenter.dart';
+import 'package:inkpaper/services/cognitive_map_engine.dart' as engine;
+
+late ChineseWordSegmenter _wordIndex;
+
+CognitiveMapData buildCognitiveMap(
+  List<CognitiveMapNote> notes, {
+  CognitiveMapData? previous,
+}) =>
+    engine.buildCognitiveMap(
+      notes,
+      previous: previous,
+      wordBoundaries: _wordIndex.boundaries,
+    );
 
 CognitiveMapNote _note(
   String id,
@@ -311,7 +327,37 @@ final List<CognitiveMapNote> _bakingQuad = <CognitiveMapNote>[
 ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final dictionary = await rootBundle.load(chineseDictionaryAsset);
+    _wordIndex = ChineseWordSegmenter(Uint8List.sublistView(dictionary));
+  });
+
   group('认知地图引擎', () {
+    test('共有字串停在不同词的中间时，只保留完整的词', () {
+      final map = buildCognitiveMap([
+        _note('h1', '山地徒步安全路线规划需要提前调查海拔，把补给站标在地图上。'),
+        _note('h2', '山地徒步安全路线规划可以参考天气，避开落石和陡坡。'),
+        _note('h3', '山地徒步安全路线规则主要是保障队员，确认天气后决定补给。'),
+        ..._cookingNotes,
+      ]);
+      final theme = map.themes.singleWhere((t) => t.id == _themeOf(map, 'h1'));
+      expect(theme.title, contains('山地徒步'));
+      expect(theme.title, isNot(endsWith('路线规')));
+      expect(theme.keywords.where((word) => word.endsWith('路线规')), isEmpty);
+    });
+
+    test('独立成行的真实三字主题名可以保留', () {
+      final map = buildCognitiveMap([
+        _note('b1', '读书会\n读书会讨论阅读感受，先交换书单和推荐理由。'),
+        _note('b2', '读书会\n读书会定期交换书单，围绕阅读感受各自发言。'),
+        _note('b3', '读书会\n读书会开场介绍推荐书单，再谈阅读感受。'),
+        ..._cookingNotes,
+      ]);
+      final theme = map.themes.singleWhere((t) => t.id == _themeOf(map, 'b1'));
+      expect(theme.title, '读书会');
+    });
+
     test('主题名保留原文换行和技术名称，关键词不显示截断字串', () {
       final map = buildCognitiveMap([
         _note('p1', '项目复盘\n我们每周整理项目复盘记录，把决策和行动项写下来'),

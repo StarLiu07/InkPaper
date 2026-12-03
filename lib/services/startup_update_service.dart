@@ -17,8 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 三条「不打扰」的规矩：
 /// - 首帧之后再等 [launchDelay]，别把弹窗糊在启动页上；
 /// - 两次自动检查间隔不少于 [minInterval]，一天最多叨扰几次；
-/// - 用户点过「稍后再说」的版本记下来，同一个版本不再问第二遍，出了新版本
-///   照常提示。
+/// - 用户点过「稍后再说」的版本静默 72 小时，出了新版本照常提示。
 ///
 /// 每次检查的结论都会落到 [UpdateCheckDiagnostics]，关于页可查 —— 静默跳过
 /// 是这套机制的本意，但「为什么没提示」必须能回答。
@@ -48,6 +47,7 @@ class StartupUpdateService {
     DateTime? lastCheckAt,
     String? lastCheckVersion,
     String? currentVersion,
+    DateTime? postponeUntil,
   }) {
     if (lastCheckAt == null) {
       return true;
@@ -58,7 +58,10 @@ class StartupUpdateService {
         return true;
       }
     }
-    return now.difference(lastCheckAt) >= minInterval;
+    return now.difference(lastCheckAt) >= minInterval ||
+        (postponeUntil != null &&
+            lastCheckAt.isBefore(postponeUntil) &&
+            !now.isBefore(postponeUntil));
   }
 
   /// 这次结果该不该弹窗：确实有更新，且不是用户已经点过「稍后再说」的版本。
@@ -66,11 +69,15 @@ class StartupUpdateService {
     required String latestVersion,
     required String currentVersion,
     String? skippedVersion,
+    DateTime? postponeUntil,
+    DateTime? now,
   }) {
     if (compareVersions(latestVersion, currentVersion) <= 0) {
       return false;
     }
-    return skippedVersion != latestVersion;
+    return skippedVersion != latestVersion ||
+        postponeUntil == null ||
+        !(now ?? DateTime.now()).isBefore(postponeUntil);
   }
 
   /// 冷启动后调用一次；本身不阻塞调用方，所有异常都吞掉。
@@ -94,6 +101,9 @@ class StartupUpdateService {
         lastCheckAt: diagnostics.lastCheckAt,
         lastCheckVersion: diagnostics.lastCheckVersion,
         currentVersion: currentVersion,
+        postponeUntil: diagnostics.latestVersion == diagnostics.skippedVersion
+            ? diagnostics.postponeUntil
+            : null,
       )) {
         return;
       }
@@ -114,17 +124,19 @@ class StartupUpdateService {
       }
       await UpdateCheckDiagnostics.recordSuccess(result, auto: true);
 
+      final postponed = UpdateCheckDiagnostics.fromPrefs(prefs);
       if (!shouldPrompt(
         latestVersion: result.latestVersion,
         currentVersion: result.currentVersion,
-        skippedVersion: diagnostics.skippedVersion,
+        skippedVersion: postponed.skippedVersion,
+        postponeUntil: postponed.postponeUntil,
       )) {
         _log.info(
           'Startup update check found nothing to prompt',
           data: {
             'current': result.currentVersion,
             'latest': result.latestVersion,
-            'skipped': diagnostics.skippedVersion,
+            'skipped': postponed.skippedVersion,
           },
         );
         return;

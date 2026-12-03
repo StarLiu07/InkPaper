@@ -17,6 +17,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.154] - 2026-12-03
+
+### Added
+
+- **Cognitive Map** groups notes by topic offline in Settings → Labs, with filters for month and tag.
+- **Note body fonts** now accept TTF and OTF imports that you can preview before applying.
+
+### Improved
+
+- **Note references** use the target note’s first sentence as an editable title.
+- **Related Notes and Random Walk** match Chinese note text more accurately.
+- **App updates** snooze automatic reminders for the same version for 72 hours when you choose Later.
+- **Download sources** default to Quark Drive, with GitHub available in the dropdown.
+- **Settings switches** use the same round thumb in both positions.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
+---
+
 ## [1.1.153] - 2026-12-02
 
 ### Added

@@ -203,7 +203,11 @@ class _UnderlineSyntax extends md.InlineSyntax {
 
   @override
   bool onMatch(md.InlineParser parser, Match match) {
-    parser.addNode(md.Element.text('u', match.group(1) ?? ''));
+    final text = match.group(1) ?? '';
+    final children = text.contains('[[')
+        ? parser.document.parseInline(text)
+        : [md.Text(text)];
+    parser.addNode(md.Element('u', children));
     return true;
   }
 }

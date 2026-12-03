@@ -15,7 +15,7 @@ abstract final class TextAnalysisUtils {
       }
       if (_isMostlyChinese(token)) {
         terms.addAll(_chineseNgrams(token));
-      } else if (token.length > 1 && !_isStopWord(token)) {
+      } else if (token.length > 1 && !isStopWord(token)) {
         terms.add(token);
       }
     }
@@ -54,7 +54,7 @@ abstract final class TextAnalysisUtils {
       }
       for (var i = 0; i <= chars.length - n; i++) {
         final term = chars.sublist(i, i + n).join();
-        if (!_isStopWord(term)) {
+        if (!isStopWord(term)) {
           terms.add(term);
         }
       }
@@ -62,7 +62,7 @@ abstract final class TextAnalysisUtils {
     return terms.toList();
   }
 
-  static bool _isStopWord(String word) {
+  static bool isStopWord(String word) {
     const stopWords = {
       'the',
       'is',

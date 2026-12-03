@@ -344,6 +344,46 @@ void main() {
       expect(fake.calls, 1);
     });
 
+    test('旧取词快照只供布局参考，打开地图自动重算并显示新词', () async {
+      final service = DatabaseService();
+      final note = _note('a', tags: ['路线']);
+      await seed([note]);
+      final oldBuilder = _FakeBuild(prefix: 'old');
+      final oldRepo = buildRepo(oldBuilder);
+      final oldSub = oldRepo.watch().listen((_) {});
+      await _waitUntil(() => oldRepo.state.status == CognitiveMapStatus.ready);
+      await oldSub.cancel();
+      await oldRepo.dispose();
+
+      final newBuilder = _FakeBuild(prefix: 'new');
+      CognitiveMapData? layout;
+      final repo = CognitiveMapRepository(
+        databaseService: service,
+        snapshotStore: CognitiveMapSnapshotStore(
+          directoryProvider: () async => tempDir,
+        ),
+        previousLayoutVersion: 'map-1',
+        build: (notes, previous) {
+          layout = previous;
+          return newBuilder.call(notes, previous);
+        },
+      );
+      addTearDown(repo.dispose);
+      final states = <CognitiveMapState>[];
+      final subscription = repo.watch().listen(states.add);
+      addTearDown(subscription.cancel);
+      await _waitUntil(
+        () => states.any((state) => state.status == CognitiveMapStatus.ready),
+      );
+
+      expect(layout?.pointFor('a'), isNotNull);
+      expect(newBuilder.calls, 1);
+      final themes = states.expand(
+        (state) => state.data?.themes ?? const <CognitiveMapTheme>[],
+      );
+      expect(themes.map((theme) => theme.title), ['路线-new1']);
+    });
+
     test('CM-06 空库：报空态并清掉快照', () async {
       final file = File('${tempDir.path}/cognitive_map_snapshot.json');
       await file.writeAsString(
@@ -870,7 +910,9 @@ void main() {
     expect(repo.state.data!.pointFor('a'), isNull);
     expect(repo.state.data!.pointFor('b'), isNotNull);
     expect(repo.state.data!.themes.single.title, endsWith('-v1'));
-    final previousSnapshot = await store.load(algorithmVersion: 'map-1');
+    final previousSnapshot = await store.load(
+      algorithmVersion: CognitiveMapRepository.defaultAlgorithmVersion,
+    );
     expect(previousSnapshot!.data.themes.single.title, endsWith('-v1'));
   });
 

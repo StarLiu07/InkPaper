@@ -91,11 +91,18 @@ Future<void> _prepareThumbCache() => ThumbCache.instance.prepare();
 Future<List<Note>> _loadFeedSnapshot() => FeedSnapshotService.instance.load();
 
 Future<AppConfig> _loadAppConfig() async {
-  final config = await PreferencesService().loadAppConfig();
+  var config = await PreferencesService().loadAppConfig();
   try {
     await InterfaceFontService.instance.prepare(config.fontFamily);
-    return config;
   } on Object {
-    return config.copyWith(fontFamily: AppConfig.FONT_FAMILY_DEFAULT);
+    config = config.copyWith(fontFamily: AppConfig.FONT_FAMILY_DEFAULT);
   }
+  if (config.importedNoteBodyFont case final font?) {
+    try {
+      await InterfaceFontService.instance.prepare(font.id);
+    } on Object {
+      config = config.copyWith(noteBodyFont: NoteBodyFont.followInterface);
+    }
+  }
+  return config;
 }
