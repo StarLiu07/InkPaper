@@ -110,8 +110,9 @@ class FlomoHtmlParser {
           ? _parseTime(rawTimeText, sourceKey: sourceKey, warnings: warnings)
           : null;
 
-      final tags =
-          options.preserveTags ? _extractTags(markdown) : const <String>[];
+      final tags = options.preserveTags
+          ? _extractTags(contentElement)
+          : const <String>[];
 
       final imagePaths = options.importImages ? images : const <String>[];
 
@@ -220,37 +221,40 @@ class FlomoHtmlParser {
     return null;
   }
 
-  /// 提取标签：沿用项目统一规则，但跳过代码里的 `#`。
-  static List<String> _extractTags(String markdown) {
-    if (!markdown.contains('#')) {
+  /// 从源 HTML 提取标签，跳过代码节点，避免依赖生成后的围栏长度。
+  static List<String> _extractTags(Element? contentElement) {
+    if (contentElement == null) {
       return const <String>[];
     }
-    final scannable = _stripCode(markdown);
-    final tags = <String>[];
-    for (final tag in extractTagsFromContent(scannable)) {
-      final trimmed = tag.trim();
-      if (trimmed.isNotEmpty && !tags.contains(trimmed)) {
-        tags.add(trimmed);
+    final buffer = StringBuffer();
+    void visit(Node node) {
+      if (node is Text) {
+        buffer.write(node.text);
+        return;
+      }
+      if (node is! Element) {
+        return;
+      }
+      final name = node.localName ?? '';
+      if (name == 'code' || name == 'pre') {
+        buffer.write(' ');
+        return;
+      }
+      final separatesText =
+          name == 'br' || _FlomoMarkdownRenderer._isBlockTag(name);
+      if (separatesText) {
+        buffer.write(' ');
+      }
+      for (final child in node.nodes) {
+        visit(child);
+      }
+      if (separatesText) {
+        buffer.write(' ');
       }
     }
-    return tags;
-  }
 
-  /// 去掉围栏代码块与行内代码，代码里的 `#` 不算标签。
-  static String _stripCode(String markdown) {
-    var result = markdown.replaceAll(
-      RegExp(r'```[\s\S]*?```'),
-      ' ',
-    );
-    result = result.replaceAll(
-      RegExp(r'~~~[\s\S]*?~~~'),
-      ' ',
-    );
-    result = result.replaceAll(
-      RegExp(r'`[^`\n]*`'),
-      ' ',
-    );
-    return result;
+    visit(contentElement);
+    return extractTagsFromContent(buffer.toString()).toSet().toList();
   }
 }
 

@@ -18,6 +18,20 @@ String _memo({
 String _html(List<String> memos) => '<html><body>${memos.join()}</body></html>';
 
 void main() {
+  test('含反引号的行内代码不提取标签，正文标签照常保留', () {
+    final result = FlomoHtmlParser.parse('<div class="memo">'
+        '<div class="content"><p><code>#secret `x`</code> #real</p></div>'
+        '</div>');
+    expect(result.drafts.single.tags, ['real']);
+  });
+
+  test('含围栏的代码块不提取标签，格式标签内的真实标签保留', () {
+    final result = FlomoHtmlParser.parse('<div class="memo">'
+        '<div class="content"><pre><code>```\n#secret\n```</code></pre>'
+        '<p><strong>#real</strong></p></div></div>');
+    expect(result.drafts.single.tags, ['real']);
+  });
+
   group('F-01 纯图片笔记', () {
     test('没有文字只有图片时仍然产出草稿', () {
       final html = _html([
