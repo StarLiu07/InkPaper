@@ -321,8 +321,10 @@ void main() {
 
       final notes = await allNotes();
       expect(notes, hasLength(1));
-      expect(notes.single.id,
-          FlomoImportService.stableNoteId(drafts.single.sourceKey),);
+      expect(
+        notes.single.id,
+        FlomoImportService.stableNoteId(drafts.single.sourceKey),
+      );
       expect(notes.single.content, '一条新记录');
       expect(notes.single.tags, ['读书']);
       expect(notes.single.createdAt, DateTime(2026, 3, 1, 9));
@@ -529,9 +531,113 @@ void main() {
       expect(summary.importedNotes, 1);
       expect(summary.failedNotes, 1);
       expect(summary.missingImages, 1);
-      expect(summary.warnings.map((w) => w.sourceKey),
-          contains('k-bad'.padRight(64, '0')),);
+      // 失败那条没有附件复制成功，不能把它的图算进已保存数。
+      expect(summary.savedImages, 1);
+      expect(
+        summary.warnings.map((w) => w.sourceKey),
+        contains('k-bad'.padRight(64, '0')),
+      );
       expect((await allNotes()).single.content, contains('有图'));
+    });
+
+    test('同一条里第二张图缺失：整条失败，先前复制成功的图不计入且被清掉', () async {
+      final first = await _makeSourceImage(tempDir, 'file/a.jpg');
+      final importService = buildService(
+        drafts: [
+          _draft(
+            key: 'k-half',
+            content: '两图缺一',
+            imagePaths: [first, 'file/b-missing.jpg'],
+          ),
+        ],
+      );
+      final plan = await prepareWith(importService, 'r2.html');
+      final summary = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.outcome, FlomoImportOutcome.failed);
+      expect(summary.importedNotes, 0);
+      expect(summary.failedNotes, 1);
+      expect(summary.missingImages, 1);
+      // 第一张复制成功但整条作废，不能算「已保存」。
+      expect(summary.savedImages, 0);
+      expect(await allNotes(), isEmpty);
+      // 它没有笔记引用，必须清掉，否则下次重试会复用一张不该存在的图。
+      final localName =
+          'flomo_${'k-half'.padRight(64, '0').substring(0, 12)}_0.jpg';
+      expect(await File('${imagesDir.path}/$localName').exists(), isFalse);
+    });
+
+    test('含中文与裸 % 的附件名不会让整批导入抛异常', () async {
+      final cn = await _makeSourceImage(tempDir, 'file/中文图片.jpg');
+      final pct = await _makeSourceImage(tempDir, 'file/100%.jpg');
+      final importService = buildService(
+        drafts: [
+          _draft(key: 'k-cn', content: '中文名', imagePaths: [cn]),
+          _draft(key: 'k-pct', content: '百分号名', imagePaths: [pct]),
+        ],
+      );
+      final plan = await prepareWith(importService, 'r3.html');
+      final summary = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.outcome, FlomoImportOutcome.completed);
+      expect(summary.importedNotes, 2);
+      expect(summary.savedImages, 2);
+      expect(await allNotes(), hasLength(2));
+    });
+
+    test('URL 转义的附件名能在正文里正确替换', () async {
+      final relative = await _makeSourceImage(tempDir, 'file/a b.jpg');
+      final importService = buildService(
+        drafts: [
+          _draft(
+            key: 'k-esc',
+            content: '转义路径 ![图片](file/a%20b.jpg)',
+            imagePaths: [relative],
+          ),
+        ],
+      );
+      final plan = await prepareWith(importService, 'r4.html');
+      await importService.commit(plan: plan, skippedSourceKeys: const {});
+
+      final localName =
+          'flomo_${'k-esc'.padRight(64, '0').substring(0, 12)}_0.jpg';
+      final notes = await allNotes();
+      expect(notes.single.content, contains('images/$localName'));
+      expect(notes.single.content, isNot(contains('a%20b.jpg')));
+    });
+
+    test('远端 http 图片算缺图，不让整批抛异常', () async {
+      final good = await _makeSourceImage(tempDir, 'file/local.jpg');
+      final importService = buildService(
+        drafts: [
+          _draft(
+            key: 'k-remote',
+            content: '远端图 ![图片](https://cdn.example.com/x.jpg)',
+            imagePaths: ['https://cdn.example.com/x.jpg'],
+          ),
+          _draft(key: 'k-local', content: '本地图', imagePaths: [good]),
+        ],
+      );
+      final plan = await prepareWith(importService, 'r5.html');
+      final summary = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.outcome, FlomoImportOutcome.partial);
+      expect(summary.importedNotes, 1);
+      expect(summary.failedNotes, 1);
+      expect(summary.missingImages, 1);
+      expect(
+        summary.warnings.map((w) => w.message).join(),
+        contains('不在本地导出包内'),
+      );
     });
 
     test('复制失败那条跳过，不写半截笔记', () async {

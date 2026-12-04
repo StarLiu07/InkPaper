@@ -258,6 +258,9 @@ class FlomoImportService {
       var content = draft.content;
       var noteFailed = false;
       final localNames = <String, String>{};
+      // 这一条自己的附件计数。整条失败时它复制成功的图会被清理掉，不能算进
+      // 「本次成功保存」——否则重试时用户会看到一批评分对不上的数字。
+      var noteSavedImages = 0;
 
       if (plan.options.importImages && draft.imagePaths.isNotEmpty) {
         if (imagesDir == null || htmlDir == null) {
@@ -270,8 +273,20 @@ class FlomoImportService {
         } else {
           for (var index = 0; index < draft.imagePaths.length; index++) {
             final relative = draft.imagePaths[index];
-            final sourcePath = path.join(htmlDir, path.fromUri(relative));
-            final sourceFile = File(sourcePath);
+            final resolved = _resolveAttachmentPath(htmlDir, relative);
+            if (resolved == null) {
+              // 远端地址（http/https）不在导出包里，没法离线导入。
+              noteFailed = true;
+              missingImages++;
+              warnings.add(
+                FlomoImportIssue(
+                  '附件不在本地导出包内：$relative',
+                  sourceKey: draft.sourceKey,
+                ),
+              );
+              continue;
+            }
+            final sourceFile = File(resolved);
             if (!await sourceFile.exists()) {
               noteFailed = true;
               missingImages++;
@@ -287,19 +302,21 @@ class FlomoImportService {
             );
             final target = File(path.join(imagesDir.path, fileName));
             localNames[relative] = fileName;
-            localNames.putIfAbsent(
-              Uri.decodeComponent(relative),
-              () => fileName,
-            );
+            // 正文里的写法可能与 imagePaths 不同（URL 转义 vs 原文），把解码后
+            // 的形态也登记一份，替换时两条路都能命中。
+            final decoded = _safeDecode(relative);
+            if (decoded != null) {
+              localNames.putIfAbsent(decoded, () => fileName);
+            }
             try {
               if (await target.exists()) {
                 // 早先批次已经复制过：只复用，不重写，也不算本次新建。
-                savedImages++;
+                noteSavedImages++;
               } else {
                 await target.parent.create(recursive: true);
                 await _copyAttachment(sourceFile, target);
                 createdFiles.add(target);
-                savedImages++;
+                noteSavedImages++;
               }
             } on Object catch (e) {
               noteFailed = true;
@@ -324,6 +341,7 @@ class FlomoImportService {
         continue;
       }
 
+      savedImages += noteSavedImages;
       prepared.add(
         _PreparedNote(
           localId: localId,
@@ -415,6 +433,41 @@ class FlomoImportService {
     );
   }
 
+  /// 把导出包里的附件引用解析成本机绝对路径；远端地址返回 null。
+  ///
+  /// `path.fromUri` 只接受 `file:` 或相对 URI，遇到 `https://…` 会抛
+  /// [ArgumentError]；而带裸 `%` 或未转义中文的路径连 `Uri` 都不合法。两种
+  /// 情况都不该让整批导入失败，所以这里兜住：远端当作无法离线导入，非法
+  /// 写法退回按普通相对路径处理。
+  static String? _resolveAttachmentPath(String htmlDir, String relative) {
+    final trimmed = relative.trim();
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('data:')) {
+      return null;
+    }
+    String converted;
+    try {
+      converted = path.fromUri(trimmed);
+    } on Object {
+      converted = trimmed;
+    }
+    return path.join(htmlDir, converted);
+  }
+
+  /// 解码 URI 转义；写法本身不合法时返回 null，不抛。
+  static String? _safeDecode(String value) {
+    try {
+      return Uri.decodeComponent(value);
+    } on Object {
+      return null;
+    }
+  }
+
   /// 附件本地文件名：`flomo_<源指纹前 12 位>_<序号><扩展名>`。
   ///
   /// 确定性命名有两个好处：重试落到同一个文件上，不会越导越多；文件名里带着
@@ -443,9 +496,10 @@ class FlomoImportService {
       final rawTarget = (match.group(2) ?? '').trim();
       // Markdown 允许 `(路径 "标题")`，只取路径部分。
       final target = rawTarget.split(RegExp(r'\s+')).first;
+      final decoded = _safeDecode(target);
       final localName = localNames[target] ??
           localNames[Uri.encodeComponent(target)] ??
-          localNames[Uri.decodeComponent(target)];
+          (decoded == null ? null : localNames[decoded]);
       if (localName == null) {
         return match.group(0)!;
       }
