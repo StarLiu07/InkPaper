@@ -141,6 +141,112 @@ void main() {
     });
   });
 
+  group('空白折叠与代码围栏', () {
+    test('行内代码里的连续空格不被折叠', () {
+      final html = _html([_memo(content: '<p><code>a  b</code></p>')]);
+
+      expect(FlomoHtmlParser.parse(html).drafts.single.content, '`a  b`');
+    });
+
+    test('行内代码夹在普通文字中间时同样保留空格', () {
+      final html = _html([
+        _memo(content: '<p>看这个 <code>x  =  1</code> 就行</p>'),
+      ]);
+
+      expect(
+        FlomoHtmlParser.parse(html).drafts.single.content,
+        '看这个 `x  =  1` 就行',
+      );
+    });
+
+    test('行内代码含反引号时加长分隔符', () {
+      final html = _html([
+        _memo(content: '<p><code>a`b</code></p>'),
+        _memo(content: '<p><code>`x`</code></p>'),
+      ]);
+
+      final drafts = FlomoHtmlParser.parse(html).drafts;
+
+      expect(drafts[0].content, '``a`b``');
+      expect(drafts[1].content, '`` `x` ``');
+    });
+
+    test('同段落里多个行内代码各自决定分隔符', () {
+      final html = _html([
+        _memo(content: '<p><code>a  b</code> and <code>c`d</code></p>'),
+      ]);
+
+      expect(
+        FlomoHtmlParser.parse(html).drafts.single.content,
+        '`a  b` and ``c`d``',
+      );
+    });
+
+    test('代码块内部的连续空行保留', () {
+      final html = _html([
+        _memo(content: '<pre><code>a\n\n\nb</code></pre>'),
+      ]);
+
+      expect(
+        FlomoHtmlParser.parse(html).drafts.single.content,
+        '```\na\n\n\nb\n```',
+      );
+    });
+
+    test('代码块自身含围栏时加长围栏', () {
+      final html = _html([
+        _memo(
+          content: '<pre><code>line\n```\nfence\n```\nend</code></pre>',
+        ),
+      ]);
+
+      expect(
+        FlomoHtmlParser.parse(html).drafts.single.content,
+        '````\nline\n```\nfence\n```\nend\n````',
+      );
+    });
+
+    test('格式标记内的边界空格留在标记外', () {
+      final html = _html([
+        _memo(content: '<p>alpha<strong> beta </strong>gamma</p>'),
+        _memo(content: '<p>alpha<em> beta </em>gamma</p>'),
+        _memo(content: '<p>alpha<del> beta </del>gamma</p>'),
+      ]);
+
+      final drafts = FlomoHtmlParser.parse(html).drafts;
+
+      expect(drafts[0].content, 'alpha **beta** gamma');
+      expect(drafts[1].content, 'alpha *beta* gamma');
+      expect(drafts[2].content, 'alpha ~~beta~~ gamma');
+    });
+
+    test('引用与表格里的代码保持原样', () {
+      final html = _html([
+        _memo(content: '<blockquote><p>引用 <code>a  b</code></p></blockquote>'),
+        _memo(
+          content: '<table><tr><th>列</th></tr>'
+              '<tr><td><code>a|b</code></td></tr></table>',
+        ),
+      ]);
+
+      final drafts = FlomoHtmlParser.parse(html).drafts;
+
+      expect(drafts[0].content, '> 引用 `a  b`');
+      expect(drafts[1].content, '| 列 |\n| --- |\n| `a\\|b` |');
+    });
+
+    test('列表项里的格式标记同样保留边界空格', () {
+      final html = _html([
+        _memo(content: '<ul><li>第一项 <strong>加粗</strong></li></ul>'),
+      ]);
+
+      expect(
+        FlomoHtmlParser.parse(html).drafts.single.content,
+        '- 第一项 **加粗**',
+      );
+    });
+  });
+
   group('标签', () {
     test('中文、emoji、层级标签都能提取', () {
       final html = _html([

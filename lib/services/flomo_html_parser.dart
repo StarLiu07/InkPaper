@@ -260,6 +260,10 @@ class FlomoHtmlParser {
 /// 标题、加粗、斜体、删除线、链接、行内代码、围栏代码、嵌套列表、引用、分隔线
 /// 和表格。图片不在这里输出（由调用方单独收集）。
 class _FlomoMarkdownRenderer {
+  _FlomoMarkdownRenderer({_ProtectedSegments? segments})
+      : _segments = segments ?? _ProtectedSegments();
+
+  final _ProtectedSegments _segments;
   final List<String> _blocks = <String>[];
   final StringBuffer _inlineBuffer = StringBuffer();
 
@@ -267,9 +271,10 @@ class _FlomoMarkdownRenderer {
   String render(Element container) {
     _walk(container);
     _flushInline();
-    final joined = _blocks.join('\n\n');
-    // 只压空行，不要动行尾空格：两个空格就是 Markdown 的硬换行。
-    return joined.replaceAll(RegExp('\n{3,}'), '\n\n').trim();
+    // 不能在这里压空行：围栏代码块内部连续空行属于代码内容，必须原样保留。
+    // 普通正文的空行在 [_finishInline] 里已经按段落压过，块之间本来就只有一行空行。
+    final joined = _blocks.join('\n\n').trim();
+    return _segments.expand(joined);
   }
 
   void _walk(Node parent) {
@@ -320,7 +325,8 @@ class _FlomoMarkdownRenderer {
         final code = _codeText(element);
         if (code.trim().isNotEmpty) {
           final language = _codeLanguage(element);
-          _blocks.add('```$language\n${code.trimRight()}\n```');
+          final fence = _fence(code);
+          _blocks.add('$fence$language\n${code.trimRight()}\n$fence');
         }
       case 'blockquote':
         final inner = _FlomoMarkdownRenderer().render(element);
@@ -356,10 +362,17 @@ class _FlomoMarkdownRenderer {
     }
   }
 
+  /// 取元素的行内文本。
+  ///
+  /// 与 [_flushInline] 的区别是**不 trim**：调用方要拿它去包 `**`/`*`/`~~`，
+  /// 首尾空白是词间分隔（`alpha<strong> beta </strong>gamma`），先 trim 就会
+  /// 把 `alpha **beta** gamma` 变成 `alpha**beta**gamma`。需要干净文本的调用
+  /// 方自己 trim（标题、链接文字、表格单元格）。
   String _inlineText(Element element) {
-    final renderer = _FlomoMarkdownRenderer();
+    // 子渲染器共享占位段：行内代码的占位符必须由最外层统一展开。
+    final renderer = _FlomoMarkdownRenderer(segments: _segments);
     renderer._walk(element);
-    renderer._flushInline();
+    renderer._flushInlineKeepingEdges();
     return renderer._blocks.join('\n\n');
   }
 
@@ -385,8 +398,7 @@ class _FlomoMarkdownRenderer {
         // flutter_markdown 没有下划线语义，保留 HTML 标记并记录限制。
         return _wrap(_inlineText(element), '<u>', '</u>');
       case 'code':
-        final text = _codeText(element);
-        return text.isEmpty ? '' : '`$text`';
+        return _inlineCode(_codeText(element));
       case 'a':
         final href = (element.attributes['href'] ?? '').trim();
         final text = _inlineText(element).trim();
@@ -404,12 +416,11 @@ class _FlomoMarkdownRenderer {
 
   /// `span` 上可能带内联样式（flomo 编辑器用 `style` 表达加粗等）。
   String _styledInline(Element element) {
-    final inner = _inlineText(element);
-    if (inner.trim().isEmpty) {
-      return inner;
+    var result = _inlineText(element);
+    if (result.trim().isEmpty) {
+      return result;
     }
     final style = (element.attributes['style'] ?? '').toLowerCase();
-    var result = inner;
     final bold = style.contains('font-weight:bold') ||
         style.contains('font-weight: bold') ||
         style.contains('font-weight:700') ||
@@ -421,27 +432,79 @@ class _FlomoMarkdownRenderer {
     final strike = style.contains('line-through');
     final underline = style.contains('text-decoration:underline') ||
         style.contains('text-decoration: underline');
+    // 顺序从内到外：删除线 → 下划线 → 斜体 → 加粗。
+    // 用 [_wrap] 而不是手拼 trim，边界空格要留在标记外侧。
     if (strike) {
-      result = '~~${result.trim()}~~';
+      result = _wrap(result, '~~');
     }
     if (underline) {
-      result = '<u>${result.trim()}</u>';
+      result = _wrap(result, '<u>', '</u>');
     }
     if (italic) {
-      result = '*${result.trim()}*';
+      result = _wrap(result, '*');
     }
     if (bold) {
-      result = '**${result.trim()}**';
+      result = _wrap(result, '**');
     }
     return result;
   }
 
+  /// 用标记包裹 [inner]，但把首尾空白留在标记外侧。
+  ///
+  /// `alpha<strong> beta </strong>gamma` 必须渲染成 `alpha **beta** gamma`：
+  /// 空格属于词间分隔，塞进 `**` 里会变成 `alpha**beta**gamma`，丢掉分隔。
   String _wrap(String inner, String open, [String? close]) {
-    final text = inner.trim();
+    final core = inner.trim();
+    if (core.isEmpty) {
+      return inner;
+    }
+    final start = inner.indexOf(core);
+    final leading = inner.substring(0, start);
+    final trailing = inner.substring(start + core.length);
+    return '$leading$open$core${close ?? open}$trailing';
+  }
+
+  /// 行内代码：内容原样保留（含连续空格），按内容选足够长的分隔符。
+  String _inlineCode(String raw) {
+    // 行内代码不允许换行，CommonMark 把换行当空格处理；其余空白一律保留。
+    final text = raw.replaceAll('\r\n', '\n').replaceAll('\n', ' ');
     if (text.isEmpty) {
       return '';
     }
-    return '$open$text${close ?? open}';
+    final fence = _fence(text, minimum: 1);
+    var body = text;
+    // 首尾是反引号或空格时补一个空格，避免和分隔符粘在一起。
+    final needsPadding = body.startsWith('`') ||
+        body.endsWith('`') ||
+        (body.startsWith(' ') && body.endsWith(' ') && body.trim().isNotEmpty);
+    if (needsPadding) {
+      body = ' $body ';
+    }
+    // 交给占位段：行内代码里的连续空格不能被后续空白折叠吃掉。
+    return _segments.add('$fence$body$fence');
+  }
+
+  /// 生成比内容里最长反引号串还长一截的围栏。
+  String _fence(String content, {int minimum = 3}) {
+    final needed = _longestBacktickRun(content) + 1;
+    final length = needed < minimum ? minimum : needed;
+    return '`' * length;
+  }
+
+  static int _longestBacktickRun(String content) {
+    var longest = 0;
+    var current = 0;
+    for (final unit in content.codeUnits) {
+      if (unit == 0x60) {
+        current++;
+        if (current > longest) {
+          longest = current;
+        }
+      } else {
+        current = 0;
+      }
+    }
+    return longest;
   }
 
   /// 代码文本：保留原始换行与空格，不做空白折叠。
@@ -497,7 +560,7 @@ class _FlomoMarkdownRenderer {
       }
       final marker = ordered ? '$index.' : '-';
       final indent = '  ' * depth;
-      final text = _collapse(inlineParts.join()).trim();
+      final text = _finishInline(inlineParts.join());
       lines.add('$indent$marker${text.isEmpty ? '' : ' $text'}');
       lines.addAll(nested);
       index++;
@@ -511,7 +574,9 @@ class _FlomoMarkdownRenderer {
       final cells = <String>[
         for (final cell in row.children)
           if (cell.localName == 'td' || cell.localName == 'th')
-            _collapse(_inlineText(cell)).trim().replaceAll('|', r'\|'),
+            _segments
+                .expand(_finishInline(_inlineText(cell)))
+                .replaceAll('|', r'\|'),
       ];
       if (cells.isEmpty) {
         continue;
@@ -537,11 +602,29 @@ class _FlomoMarkdownRenderer {
     if (raw.trim().isEmpty) {
       return;
     }
-    var text = _collapse(raw);
-    text = text.replaceAll(RegExp('\n{3,}'), '\n\n').trim();
+    final text = _finishInline(raw);
     if (text.isNotEmpty) {
       _blocks.add(text);
     }
+  }
+
+  /// 与 [_flushInline] 相同，但保留首尾空白，供 [_inlineText] 包标记使用。
+  void _flushInlineKeepingEdges() {
+    final raw = _inlineBuffer.toString();
+    _inlineBuffer.clear();
+    if (raw.trim().isEmpty) {
+      return;
+    }
+    _blocks.add(_collapse(raw));
+  }
+
+  /// 收尾一段行内内容：折叠空白、压空行、去掉首尾空白。
+  ///
+  /// 只处理普通文本；受保护片段（行内代码）此时还是占位符，不含空白，所以
+  /// 折叠不会碰到它们，最后由 [render] 统一还原。
+  String _finishInline(String raw) {
+    final collapsed = _collapse(raw);
+    return collapsed.replaceAll(RegExp('\n{3,}'), '\n\n').trim();
   }
 
   /// 折叠空白，并把 `<br>` 标记换成 Markdown 硬换行（行尾两个空格）。
@@ -578,5 +661,29 @@ class _FlomoMarkdownRenderer {
       default:
         return false;
     }
+  }
+}
+
+/// 受保护片段的占位符仓库。
+///
+/// 行内代码的内容必须逐字保留（连续空格、反引号），但普通正文要折叠空白。
+/// 做法是先把行内代码换成不含空白的占位符，等空白折叠完成后再还原。
+class _ProtectedSegments {
+  final List<String> _values = <String>[];
+
+  String add(String value) {
+    _values.add(value);
+    return '\u0002${_values.length - 1}\u0003';
+  }
+
+  String expand(String text) {
+    if (_values.isEmpty) {
+      return text;
+    }
+    var result = text;
+    for (var index = 0; index < _values.length; index++) {
+      result = result.replaceAll('\u0002$index\u0003', _values[index]);
+    }
+    return result;
   }
 }
