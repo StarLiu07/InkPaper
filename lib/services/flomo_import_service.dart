@@ -91,12 +91,17 @@ class FlomoImportService {
     return '$stableIdPrefix${digest.substring(0, _stableIdLength)}';
   }
 
-  /// 旧版导入给正文追加的图片 Markdown：`![图片](images/flomo_…)`。
+  /// 导入时自动追加的附件引用：`![图片](images/flomo_…)`。
   ///
   /// 只在**比较**时剥掉，不参与写入。旧版把图片追加在正文末尾，重导时正文
   /// 与「原始导出正文」不再相等，不剥就永远判不成重复。
+  ///
+  /// 判定必须靠 `flomo_` 这个托管命名（旧版 `flomo_<毫秒>_<计数><扩展名>`，
+  /// 本服务 `flomo_<源指纹前 12 位>_<序号><扩展名>`），不能写成 `images/`。
+  /// `images/` 里还可能是用户自己插入的图（`images/manual.jpg`），那些引用是
+  /// 正文的一部分，剥掉会把两条本来不同的笔记判成重复。
   static final RegExp _legacyImageMarkdown = RegExp(
-    r'!\[[^\]]*\]\(images/[^)]*\)',
+    r'!\[[^\]]*\]\(images/flomo_[^\s)]+_\d+(\.[0-9A-Za-z]+)?\)',
   );
 
   /// 正文在比较时的口径：剥掉旧版追加的图片引用，去掉首尾空白。
@@ -239,7 +244,6 @@ class FlomoImportService {
     final warnings = <FlomoImportIssue>[];
     final prepared = <_PreparedNote>[];
     final createdFiles = <File>[];
-    var savedImages = 0;
     var missingImages = 0;
     var failedNotes = 0;
 
@@ -273,8 +277,8 @@ class FlomoImportService {
         } else {
           for (var index = 0; index < draft.imagePaths.length; index++) {
             final relative = draft.imagePaths[index];
-            final resolved = _resolveAttachmentPath(htmlDir, relative);
-            if (resolved == null) {
+            final candidates = _attachmentCandidates(htmlDir, relative);
+            if (candidates.isEmpty) {
               // 远端地址（http/https）不在导出包里，没法离线导入。
               noteFailed = true;
               missingImages++;
@@ -286,8 +290,15 @@ class FlomoImportService {
               );
               continue;
             }
-            final sourceFile = File(resolved);
-            if (!await sourceFile.exists()) {
+            File? sourceFile;
+            for (final candidate in candidates) {
+              final file = File(candidate);
+              if (await file.exists()) {
+                sourceFile = file;
+                break;
+              }
+            }
+            if (sourceFile == null) {
               noteFailed = true;
               missingImages++;
               warnings.add(
@@ -311,14 +322,21 @@ class FlomoImportService {
             try {
               if (await target.exists()) {
                 // 早先批次已经复制过：只复用，不重写，也不算本次新建。
+                // 这份文件属于先前那条笔记，删了会把它的图弄丢。
                 noteSavedImages++;
               } else {
                 await target.parent.create(recursive: true);
-                await _copyAttachment(sourceFile, target);
+                // 先登记再写。复制写到一半抛错会留下半截文件，登记晚了它就被
+                // 漏在清单外：既清不掉，下次又会被上面的 `exists()` 当成完整
+                // 附件直接复用，正文里那张图就永久是坏的。
                 createdFiles.add(target);
+                await _copyAttachment(sourceFile, target);
                 noteSavedImages++;
               }
             } on Object catch (e) {
+              // 半截文件当场删掉，让重试真的重写一次。
+              await _deleteQuietly(target);
+              createdFiles.remove(target);
               noteFailed = true;
               missingImages++;
               warnings.add(
@@ -341,7 +359,6 @@ class FlomoImportService {
         continue;
       }
 
-      savedImages += noteSavedImages;
       prepared.add(
         _PreparedNote(
           localId: localId,
@@ -349,6 +366,7 @@ class FlomoImportService {
           tags: draft.tags,
           createdAt: draft.createdAt ?? _now(),
           sourceKey: draft.sourceKey,
+          savedImageCount: noteSavedImages,
         ),
       );
     }
@@ -359,7 +377,6 @@ class FlomoImportService {
         outcome: FlomoImportOutcome.failed,
         skippedDuplicates: skipped,
         failedNotes: failedNotes,
-        savedImages: savedImages,
         missingImages: missingImages,
         warnings: warnings,
       );
@@ -368,13 +385,15 @@ class FlomoImportService {
     var skippedExisting = 0;
     final insertedIds = <String>{};
     try {
-      insertedIds.addAll(
-        await _database.runNoteWriteTransaction((txn) async {
+      final inserted = await _database.runNoteWriteTransaction(
+        (txn) async {
           final ids = <String>{};
           // 事务内复核：prepare 到 commit 之间库可能变了（同一导入被点了两次、
           // 别的窗口刚写完）。批量查一次，软删也算存在。
-          final existing =
-              await _existingIdsIn(txn, prepared.map((p) => p.localId));
+          final existing = await _existingIdsIn(
+            txn,
+            prepared.map((p) => p.localId),
+          );
           final seen = <String>{};
           for (final note in prepared) {
             if (existing.contains(note.localId) || !seen.add(note.localId)) {
@@ -386,8 +405,11 @@ class FlomoImportService {
             ids.add(note.localId);
           }
           return ids;
-        }),
+        },
+        // 一行都没插入时语料其实没变，别推进修订号。
+        shouldBumpRevision: (ids) => ids.isNotEmpty,
       );
+      insertedIds.addAll(inserted);
     } on Object catch (e) {
       // 事务已回滚。本次新建的附件没人引用，必须清掉，否则下次重导会「复用」
       // 一份内容对不上的图。
@@ -395,8 +417,8 @@ class FlomoImportService {
       return FlomoImportSummary(
         outcome: FlomoImportOutcome.failed,
         skippedDuplicates: skipped + skippedExisting,
-        failedNotes: prepared.length,
-        savedImages: savedImages,
+        // 整批回滚：事务前就失败的那几条，加上事务里一条都没写进去的。
+        failedNotes: failedNotes + prepared.length,
         missingImages: missingImages,
         warnings: <FlomoImportIssue>[
           ...warnings,
@@ -416,11 +438,22 @@ class FlomoImportService {
 
     final imported = insertedIds.length;
     final skippedDuplicates = skipped + skippedExisting;
-    final outcome = imported == 0
-        ? FlomoImportOutcome.completed
-        : (failedNotes > 0 || skippedExisting > 0
-            ? FlomoImportOutcome.partial
-            : FlomoImportOutcome.completed);
+    // 只结算真正落库的那几条。事务内被跳过（已存在 / 批内重复）的笔记没有
+    // 引用本次的附件，把它们的图算进来，「已保存图片」就会比磁盘上实际多。
+    final savedImages = prepared
+        .where((note) => insertedIds.contains(note.localId))
+        .fold<int>(0, (sum, note) => sum + note.savedImageCount);
+    // 跳过不算失败：库里已经有这条，本来就不该再写一份。结论只看真正失败的
+    // 条数——「一条跳过 + 一条失败」必须报失败，不能因为 imported 为 0 就说完成。
+    final FlomoImportOutcome outcome;
+    if (failedNotes == 0) {
+      outcome = FlomoImportOutcome.completed;
+    } else {
+      // 有条目真失败：一条都没写进去就是整批失败，写进去一部分是部分完成。
+      outcome = imported == 0
+          ? FlomoImportOutcome.failed
+          : FlomoImportOutcome.partial;
+    }
 
     return FlomoImportSummary(
       outcome: outcome,
@@ -433,30 +466,45 @@ class FlomoImportService {
     );
   }
 
-  /// 把导出包里的附件引用解析成本机绝对路径；远端地址返回 null。
+  /// 把导出包里的附件引用解析成本机候选路径；远端地址返回空列表。
   ///
   /// `path.fromUri` 只接受 `file:` 或相对 URI，遇到 `https://…` 会抛
   /// [ArgumentError]；而带裸 `%` 或未转义中文的路径连 `Uri` 都不合法。两种
   /// 情况都不该让整批导入失败，所以这里兜住：远端当作无法离线导入，非法
   /// 写法退回按普通相对路径处理。
-  static String? _resolveAttachmentPath(String htmlDir, String relative) {
+  ///
+  /// 返回**候选**而不是单个路径：`a #1.jpg` 这种名字，`path.fromUri` 会把
+  /// `#` 之后当成锚点截掉，转出来的路径不存在，但原样拼的路径是真实存在的
+  /// 文件。调用方按顺序取第一个存在的，用户导出包里有什么就导入什么。
+  static List<String> _attachmentCandidates(String htmlDir, String relative) {
     final trimmed = relative.trim();
     if (trimmed.isEmpty) {
-      return null;
+      return const <String>[];
     }
     final lower = trimmed.toLowerCase();
     if (lower.startsWith('http://') ||
         lower.startsWith('https://') ||
         lower.startsWith('data:')) {
-      return null;
+      return const <String>[];
     }
-    String converted;
+    final converted = path.join(htmlDir, _safeUriToPath(trimmed));
+    final raw = path.join(htmlDir, trimmed);
+    return converted == raw ? <String>[converted] : <String>[converted, raw];
+  }
+
+  /// 把 URI 形态的路径转成本机路径；写法本身不合法时原样返回，不抛。
+  ///
+  /// `path.fromUri` 只接受 `file:` 或相对 URI：`C:/x.jpg` 这种带冒号的写法会
+  /// 抛 [ArgumentError]，`a #1.jpg` 会被当成带锚点的 URI 而在 `#` 处截断。
+  /// 解析附件路径和生成目标文件名都必须走这里，否则同一条记录在「找源文件」
+  /// 这一步兜住了，到「起名字」那一步又会炸。
+  static String _safeUriToPath(String value) {
+    final trimmed = value.trim();
     try {
-      converted = path.fromUri(trimmed);
+      return path.fromUri(trimmed);
     } on Object {
-      converted = trimmed;
+      return trimmed;
     }
-    return path.join(htmlDir, converted);
   }
 
   /// 解码 URI 转义；写法本身不合法时返回 null，不抛。
@@ -473,7 +521,12 @@ class FlomoImportService {
   /// 确定性命名有两个好处：重试落到同一个文件上，不会越导越多；文件名里带着
   /// 源指纹，不同记录的附件不会互相覆盖。
   String _attachmentFileName(String sourceKey, int index, String relative) {
-    final extension = path.extension(path.fromUri(relative));
+    // 扩展名也从安全转换里取：`path.fromUri('C:/x.jpg')` 会抛，而
+    // `path.fromUri('a #1.jpg')` 会在 `#` 处截断成没有扩展名的 `a `。
+    var extension = path.extension(_safeUriToPath(relative));
+    if (extension.isEmpty) {
+      extension = path.extension(relative);
+    }
     return 'flomo_${sourceKey.substring(0, 12)}_$index$extension';
   }
 
@@ -579,13 +632,18 @@ class FlomoImportService {
       if (referenced.contains(path.basename(file.path))) {
         continue;
       }
-      try {
-        if (await file.exists()) {
-          await file.delete();
-        }
-      } on Object catch (e) {
-        debugPrint('清理本次新建的附件失败: ${file.path} $e');
+      await _deleteQuietly(file);
+    }
+  }
+
+  /// 删掉一个可能只写了一半、甚至还不存在的文件；删不掉也不抛。
+  static Future<void> _deleteQuietly(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
       }
+    } on Object catch (e) {
+      debugPrint('清理附件失败: ${file.path} $e');
     }
   }
 }
@@ -598,6 +656,7 @@ class _PreparedNote {
     required this.tags,
     required this.createdAt,
     required this.sourceKey,
+    required this.savedImageCount,
   });
 
   final String localId;
@@ -605,6 +664,9 @@ class _PreparedNote {
   final List<String> tags;
   final DateTime createdAt;
   final String sourceKey;
+
+  /// 这一条自己复制/复用成功的附件数。只有真正落库时才计入 summary。
+  final int savedImageCount;
 
   Note toNote() => Note(
         id: localId,

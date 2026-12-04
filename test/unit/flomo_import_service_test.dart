@@ -59,6 +59,19 @@ Future<String> _makeSourceImage(
   return relative;
 }
 
+/// 本服务给附件起的名字：`flomo_<源指纹前 12 位>_<序号><扩展名>`。
+///
+/// 测试里别手写这个名字：写错了用例会「空过」——文件根本不存在，断言
+/// `exists` 却成立，等于什么都没验证。
+String _attachmentName(
+  String key,
+  int index, {
+  String extension = '.jpg',
+}) {
+  final sourceKey = key.padRight(64, '0');
+  return 'flomo_${sourceKey.substring(0, 12)}_$index$extension';
+}
+
 void main() {
   late Database db;
   late Directory tempDir;
@@ -664,7 +677,7 @@ void main() {
 
     test('早先批次已存在的附件只复用、不重写也不清理', () async {
       final relative = await _makeSourceImage(tempDir, 'file/reuse.jpg');
-      final target = File('${imagesDir.path}/flomo_k-reuse_0.jpg');
+      final target = File('${imagesDir.path}/${_attachmentName('k-reuse', 0)}');
       await target.writeAsBytes([9, 9, 9, 9]);
 
       final importService = buildService(
@@ -744,7 +757,7 @@ void main() {
       expect(DatabaseService.notesRevision, before);
       // 本次新建的附件没人引用，必须清掉。
       expect(
-        await File('${imagesDir.path}/flomo_k-rb1_0.jpg').exists(),
+        await File('${imagesDir.path}/${_attachmentName('k-rb1', 0)}').exists(),
         isFalse,
       );
 
@@ -810,6 +823,239 @@ void main() {
       expect(
         FlomoImportService.comparisonKey(' 第一行\n第二行 '),
         '第一行\n第二行',
+      );
+    });
+  });
+
+  group('返修回归：review 样本', () {
+    test('comparisonKey 只剥 flomo 托管附件，用户自己的图保留差异', () {
+      // 旧版导入追加的 `images/flomo_<时间戳>_<序号>.jpg` 要被剥掉。
+      expect(
+        FlomoImportService.comparisonKey(
+          '正文\n\n![图片](images/flomo_1730000000_0.jpg)',
+        ),
+        '正文',
+      );
+      // 本服务自己的命名也要能被剥掉（重导时正文已被改写）。
+      expect(
+        FlomoImportService.comparisonKey(
+          '正文\n![图片](images/flomo_k-sha_0.png)',
+        ),
+        '正文',
+      );
+      // 用户自己插入的图不是导入自动追加的产物，剥掉会把两条不同的笔记
+      // 判成重复，那样的「去重」会吞掉真实内容。
+      expect(
+        FlomoImportService.comparisonKey(
+          '正文\n\n![图片](images/manual.jpg)',
+        ),
+        isNot('正文'),
+      );
+      expect(
+        FlomoImportService.comparisonKey('![图片](images/manual.jpg)'),
+        '![图片](images/manual.jpg)',
+      );
+    });
+
+    test('写库整批回滚时已保存图片数必须为 0', () async {
+      final relative = await _makeSourceImage(tempDir, 'file/rb-shot.jpg');
+      await db.execute(
+        'CREATE TRIGGER flomo_review_stop BEFORE INSERT ON notes '
+        "BEGIN SELECT RAISE(ABORT, '模拟写库失败'); END",
+      );
+
+      final importService = buildService(
+        drafts: [
+          _draft(key: 'k-rbshot', content: '回滚', imagePaths: [relative]),
+        ],
+      );
+      final summary = await importService.commit(
+        plan: await prepareWith(importService, 'rb.html'),
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.outcome, FlomoImportOutcome.failed);
+      // 文件已经被清理掉，再报「保存了 1 张图」就是假账。
+      expect(summary.savedImages, 0);
+      expect(summary.importedNotes, 0);
+      expect(await imagesDir.list().toList(), isEmpty);
+      expect(await allNotes(), isEmpty);
+    });
+
+    test('稳定 ID 重导全部被事务跳过时语料修订号不动', () async {
+      final importService = buildService(
+        drafts: [_draft(key: 'k-rev-retry', content: '重导不推进')],
+      );
+      final plan = await prepareWith(importService, 'rv.html');
+      final first = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+      expect(first.importedNotes, 1);
+
+      final before = DatabaseService.notesRevision;
+      final second = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+
+      expect(second.importedNotes, 0);
+      expect(second.skippedDuplicates, 1);
+      // 一行都没写进去，语料没变，派生索引不该白重建。
+      expect(DatabaseService.notesRevision, before);
+      expect(await allNotes(), hasLength(1));
+    });
+
+    test('复制写到一半抛错：半截文件被清掉，重试拿到完整文件', () async {
+      final relative = await _makeSourceImage(tempDir, 'file/partial.jpg');
+      final fileName = _attachmentName('k-partial', 0);
+      final target = File('${imagesDir.path}/$fileName');
+      var failOnce = true;
+
+      final importService = buildService(
+        drafts: [
+          _draft(key: 'k-partial', content: '半截文件', imagePaths: [relative]),
+        ],
+        copyAttachment: (source, targetFile) async {
+          if (failOnce) {
+            failOnce = false;
+            // 真的写进去一部分字节再抛，模拟进程被杀/磁盘满。
+            final sink = await targetFile.open(mode: FileMode.write);
+            await sink.writeFrom(<int>[7, 7, 7]);
+            await sink.flush();
+            await sink.close();
+            throw const FileSystemException('模拟复制中断');
+          }
+          await source.copy(targetFile.path);
+        },
+      );
+
+      final first = await importService.commit(
+        plan: await prepareWith(importService, 'pt.html'),
+        skippedSourceKeys: const {},
+      );
+
+      expect(first.outcome, FlomoImportOutcome.failed);
+      expect(first.savedImages, 0);
+      // 半截文件不能留在磁盘上，否则重导会因「文件已存在」直接复用它。
+      expect(await target.exists(), isFalse);
+      expect(await imagesDir.list().toList(), isEmpty);
+
+      final retry = await importService.commit(
+        plan: await prepareWith(importService, 'pt.html'),
+        skippedSourceKeys: const {},
+      );
+
+      expect(retry.importedNotes, 1);
+      expect(retry.savedImages, 1);
+      expect(await target.exists(), isTrue);
+      final bytes = await target.readAsBytes();
+      expect(bytes, List<int>.generate(32, (i) => i));
+    });
+
+    test('跳过不算失败，但已存在被跳过 + 其余全部失败时报 failed', () async {
+      final already = _draft(key: 'k-already', content: 'existing');
+      await service.saveNote(
+        Note(
+          id: FlomoImportService.stableNoteId(already.sourceKey),
+          content: 'edited',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
+
+      final importService = buildService(
+        drafts: [
+          already,
+          _draft(
+            key: 'k-missing-img',
+            content: 'fail',
+            imagePaths: ['file/missing.jpg'],
+          ),
+        ],
+      );
+      final summary = await importService.commit(
+        plan: await prepareWith(importService, 'sk.html'),
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.importedNotes, 0);
+      expect(summary.failedNotes, 1);
+      // 一条都没写进去而确实有条目失败 → 失败，不能因为 imported 为 0 报完成。
+      expect(summary.outcome, FlomoImportOutcome.failed);
+      // 跳过的记录不算失败。
+      expect(summary.skippedDuplicates, 1);
+    });
+
+    test('事务内被跳过的记录，其附件不计入已保存图片且被清掉', () async {
+      final relative = await _makeSourceImage(tempDir, 'file/skip-me.jpg');
+      final draft = _draft(
+        key: 'k-skip-img',
+        content: '正文',
+        imagePaths: [relative],
+      );
+      // 库里已有同 ID 记录（本地编辑过），事务内会被跳过。
+      await service.saveNote(
+        Note(
+          id: FlomoImportService.stableNoteId(draft.sourceKey),
+          content: '用户改过的正文',
+          createdAt: DateTime(2026, 6),
+          updatedAt: DateTime(2026, 6),
+        ),
+      );
+
+      final importService = buildService(drafts: [draft]);
+      final summary = await importService.commit(
+        plan: await prepareWith(importService, 'sc.html'),
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.importedNotes, 0);
+      expect(summary.skippedDuplicates, 1);
+      expect(summary.savedImages, 0);
+      expect(await imagesDir.list().toList(), isEmpty);
+      expect(await allNotes(), hasLength(1));
+    });
+
+    test('裸百分号与井号的附件名也能正常导入', () async {
+      final percent = await _makeSourceImage(tempDir, 'file/100% done.jpg');
+      final hash = await _makeSourceImage(tempDir, 'file/a #1.jpg');
+
+      final importService = buildService(
+        drafts: [
+          _draft(
+            key: 'k-odd-name',
+            content: '两张怪名字的图',
+            imagePaths: [percent, hash],
+          ),
+        ],
+      );
+      final summary = await importService.commit(
+        plan: await prepareWith(importService, 'odd.html'),
+        skippedSourceKeys: const {},
+      );
+
+      // 路径处理链路上任何一处再抛异常，这条就会算失败。
+      expect(summary.outcome, FlomoImportOutcome.completed);
+      expect(summary.importedNotes, 1);
+      expect(summary.savedImages, 2);
+      expect(summary.missingImages, 0);
+
+      final files = (await imagesDir.list().toList())
+          .map((e) => e.path.split(RegExp(r'[\\/]')).last)
+          .toSet();
+      expect(files, hasLength(2));
+      // 扩展名不能因为 `path.fromUri` 截断而丢掉。
+      expect(files.every((name) => name.endsWith('.jpg')), isTrue);
+
+      final note = (await allNotes()).single;
+      expect(
+        note.content,
+        contains('images/${_attachmentName('k-odd-name', 0)}'),
+      );
+      expect(
+        note.content,
+        contains('images/${_attachmentName('k-odd-name', 1)}'),
       );
     });
   });

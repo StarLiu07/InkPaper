@@ -1093,12 +1093,19 @@ class DatabaseService {
   /// 的派生索引就不知道语料变了，会一直返回导入前的旧结果。
   ///
   /// 失败时原样抛出（事务已回滚），版本号不动。
+  ///
+  /// [shouldBumpRevision] 用于「事务成功但一行都没写」的情形：稳定 ID 重复
+  /// 提交时全部被复核跳过，语料其实没变，推进版本号只会让随机漫步之类的派生
+  /// 索引白重建一遍。省略时保持旧行为（成功即推进）。
   Future<T> runNoteWriteTransaction<T>(
-    Future<T> Function(DatabaseExecutor txn) action,
-  ) async {
+    Future<T> Function(DatabaseExecutor txn) action, {
+    bool Function(T result)? shouldBumpRevision,
+  }) async {
     final db = await database;
     final result = await db.transaction(action);
-    _bumpNotesRevision();
+    if (shouldBumpRevision == null || shouldBumpRevision(result)) {
+      _bumpNotesRevision();
+    }
     return result;
   }
 
