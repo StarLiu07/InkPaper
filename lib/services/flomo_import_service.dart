@@ -530,11 +530,12 @@ class FlomoImportService {
     return 'flomo_${sourceKey.substring(0, 12)}_$index$extension';
   }
 
-  /// 把正文里的图片引用改成本地相对路径 `images/<文件名>`。
+  /// 把替换成结果的图片引用写成 `images/<本地文件名>`。
   ///
-  /// 解析器保留的是**来源相对路径**（可能带子目录、空格、URL 转义），这里按
-  /// 复制结果逐个替换；正文里没匹配到、但 [imagePaths] 里有的（纯图片记录、
-  /// 解析器没内联的情况）补到末尾，避免图片凭空消失。
+  /// 现在的解析器遵守「正文不含图片 Markdown」的契约：图片只走 [imagePaths]，
+  /// 复制成功后按顺序追加到正文末尾。正文里的旧式 `![图片](来源路径)` 只在两种
+  /// 情况下出现——用户手写的引用，或者旧版本导入留下的历史数据——仍然按复制
+  /// 结果替换掉，不让它指向导出包里已经不存在的路径。
   String _rewriteImageRefs(
     String content,
     Map<String, String> localNames,

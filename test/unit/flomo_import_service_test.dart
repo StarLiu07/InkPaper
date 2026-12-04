@@ -1059,4 +1059,100 @@ void main() {
       );
     });
   });
+
+  group('真实解析器 × 附件落盘联调', () {
+    /// 写一份真实结构的 flomo 导出 HTML，正文与 `.files` 各挂一张图。
+    Future<File> writeRealHtml() async {
+      final file = File('${tempDir.path}/real.html');
+      await file.writeAsString(
+        '<html><body>'
+        '<div class="memo">'
+        '<div class="time">2025-10-27 11:22:09</div>'
+        '<div class="content"><p>正文里带图 <img src="file/a.jpg"></p></div>'
+        '<div class="files"><img src="file/b.jpg"></div>'
+        '</div>'
+        '</body></html>',
+      );
+      return file;
+    }
+
+    test('正文不含图片 Markdown，本地引用按复制结果追加到末尾', () async {
+      await _makeSourceImage(tempDir, 'file/a.jpg');
+      await _makeSourceImage(tempDir, 'file/b.jpg');
+
+      // 不注入解析回调：走默认接线的真实解析器。
+      final importService = FlomoImportService(
+        database: service,
+        imagesDirectoryProvider: () async => imagesDir,
+      );
+
+      final plan = await importService.prepare(htmlFile: await writeRealHtml());
+
+      final draft = plan.drafts.single;
+      // 契约：解析阶段不知道图片最终落哪，正文一律不带图片 Markdown。
+      expect(draft.content, isNot(contains('![')));
+      expect(draft.content, isNot(contains('file/a.jpg')));
+      expect(draft.imagePaths, ['file/a.jpg', 'file/b.jpg']);
+
+      final summary = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.outcome, FlomoImportOutcome.completed);
+      expect(summary.savedImages, 2);
+      expect(summary.missingImages, 0);
+
+      final key = draft.sourceKey;
+      final names = [
+        'flomo_${key.substring(0, 12)}_0.jpg',
+        'flomo_${key.substring(0, 12)}_1.jpg',
+      ];
+      final files = (await imagesDir.list().toList())
+          .map((e) => e.path.split(RegExp(r'[\\/]')).last)
+          .toSet();
+      expect(files, names.toSet());
+
+      final note = (await allNotes()).single;
+      expect(note.content, startsWith('正文里带图'));
+      // 顺序跟 imagePaths 一致：正文图在前，`.files` 补的在后。
+      final lines = note.content.split('\n');
+      expect(lines, contains('![图片](images/${names[0]})'));
+      expect(lines, contains('![图片](images/${names[1]})'));
+      expect(
+        note.content.indexOf(names[0]),
+        lessThan(note.content.indexOf(names[1])),
+      );
+    });
+
+    test('关闭图片导入时不复制也不追加引用', () async {
+      await _makeSourceImage(tempDir, 'file/a.jpg');
+      await _makeSourceImage(tempDir, 'file/b.jpg');
+
+      final importService = FlomoImportService(
+        database: service,
+        imagesDirectoryProvider: () async => imagesDir,
+      );
+      const options = FlomoImportOptions(importImages: false);
+
+      final plan = await importService.prepare(
+        htmlFile: await writeRealHtml(),
+        options: options,
+      );
+      expect(plan.drafts.single.imagePaths, isEmpty);
+
+      final summary = await importService.commit(
+        plan: plan,
+        skippedSourceKeys: const {},
+      );
+
+      expect(summary.importedNotes, 1);
+      expect(summary.savedImages, 0);
+      expect(await imagesDir.list().toList(), isEmpty);
+
+      final note = (await allNotes()).single;
+      expect(note.content, isNot(contains('![')));
+      expect(note.content, contains('正文里带图'));
+    });
+  });
 }
