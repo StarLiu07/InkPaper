@@ -1,0 +1,563 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:inkpaper/models/flomo_import_models.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/services/flomo_html_parser.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+
+/// 解析回调：把 HTML 文本变成 [FlomoParseResult]。
+///
+/// 默认走 [FlomoHtmlParser.parse]；测试注入假回调，让持久化逻辑不必依赖真实
+/// HTML 结构。
+typedef FlomoHtmlParseCallback = FutureOr<FlomoParseResult> Function(
+  String html,
+  FlomoImportOptions options,
+);
+
+/// 附件复制回调：把源文件内容写到目标文件。
+typedef FlomoAttachmentCopy = Future<void> Function(File source, File target);
+
+/// flomo 导入的持久化服务（FLOMO-02）。
+///
+/// 分工：解析归 A，页面归 C，这里只做三件事——
+/// 1. [prepare]：解析 + **全库**查重，产出一份确定的 [FlomoImportPlan]；
+/// 2. [commit]：按用户的跳过决定复制附件、事务落库、按实际结果给 summary；
+/// 3. 数据一致性：附件先落地再进事务，事务失败整批回滚并清掉本次新建的文件。
+///
+/// 刻意不复用旧页面里那套逻辑，因为它的三个根因都在这里：
+/// - 查重只看 `appProvider.notes`（首页已加载的一屏 + 可见笔记），首屏之外、
+///   归档的笔记根本不在比较范围内；
+/// - 旧版把图片以 `![图片](images/flomo_…)` 追加到正文末尾，重导时正文已经
+///   变了，按正文哈希永远比不上；
+/// - 逐条 `saveNote` 失败只 `debugPrint`，界面照样报成功。
+class FlomoImportService {
+  FlomoImportService({
+    DatabaseService? database,
+    FlomoHtmlParseCallback? parseHtml,
+    Future<Directory> Function()? imagesDirectoryProvider,
+    FlomoAttachmentCopy? copyAttachment,
+    DateTime Function()? now,
+  })  : _database = database ?? DatabaseService(),
+        _parseHtml = parseHtml ?? _defaultParse,
+        _imagesDirectory = imagesDirectoryProvider ?? _defaultImagesDirectory,
+        _copyAttachment = copyAttachment ?? _defaultCopyAttachment,
+        _now = now ?? DateTime.now;
+
+  final DatabaseService _database;
+
+  final FlomoHtmlParseCallback _parseHtml;
+
+  final Future<Directory> Function() _imagesDirectory;
+  final FlomoAttachmentCopy _copyAttachment;
+  final DateTime Function() _now;
+
+  /// 稳定 ID 前缀。旧路由 `note/:id` 只要求不含 `/`，这里用固定前缀便于
+  /// 人工辨识「这条是 flomo 导入进来的」。
+  static const String stableIdPrefix = 'flomo_';
+
+  /// 稳定 ID 取 sha256 的前 32 个十六进制字符（128 位），碰撞概率可忽略。
+  static const int _stableIdLength = 32;
+
+  static FlomoParseResult _defaultParse(
+    String html,
+    FlomoImportOptions options,
+  ) =>
+      FlomoHtmlParser.parse(html, options: options);
+
+  static Future<Directory> _defaultImagesDirectory() async {
+    final docs = await getApplicationDocumentsDirectory();
+    return Directory('${docs.path}/images');
+  }
+
+  static Future<void> _defaultCopyAttachment(File source, File target) async {
+    await source.copy(target.path);
+  }
+
+  /// 由源指纹推出稳定本地 ID。
+  ///
+  /// 同一个源记录（正文、原始时间、附件引用都一样）无论导入多少次、换什么
+  /// 选项，算出来的 ID 都相同——这是「重导不产生副本」的基础。二次哈希是为了
+  /// 把 64 位的 sourceKey 压到一个更像本地 ID 的长度。
+  static String stableNoteId(String sourceKey) {
+    final digest = sha256.convert(utf8.encode(sourceKey)).toString();
+    return '$stableIdPrefix${digest.substring(0, _stableIdLength)}';
+  }
+
+  /// 旧版导入给正文追加的图片 Markdown：`![图片](images/flomo_…)`。
+  ///
+  /// 只在**比较**时剥掉，不参与写入。旧版把图片追加在正文末尾，重导时正文
+  /// 与「原始导出正文」不再相等，不剥就永远判不成重复。
+  static final RegExp _legacyImageMarkdown = RegExp(
+    r'!\[[^\]]*\]\(images/[^)]*\)',
+  );
+
+  /// 正文在比较时的口径：剥掉旧版追加的图片引用，去掉首尾空白。
+  ///
+  /// 刻意只做这两步，不做换行/空白归一——那会把「同一段话换了行」这种真实
+  /// 差异也吞掉，正文的有效差异必须保留。
+  @visibleForTesting
+  static String comparisonKey(String content) =>
+      content.replaceAll(_legacyImageMarkdown, '').trim();
+
+  /// 正文里的 Markdown 图片引用（alt 与目标都可能带括号外的任意字符）。
+  static final RegExp _markdownImage = RegExp(r'!\[([^\]]*)\]\(([^)]*)\)');
+
+  /// 解析入口，并完成全库查重。
+  ///
+  /// 抛出的异常（文件读不出来、解析器未接线）由页面捕获并显示失败。解析结果
+  /// 为空时**不抛**：那可能是 HTML 结构变了，由 [FlomoImportPlan.warnings]
+  /// 表达，页面必须把警告显示出来，不能表现成「全部成功」。
+  Future<FlomoImportPlan> prepare({
+    required File htmlFile,
+    FlomoImportOptions options = const FlomoImportOptions(),
+  }) async {
+    final html = await htmlFile.readAsString();
+    final parsed = await _parseHtml(html, options);
+
+    final duplicates = await _detectDuplicates(parsed.drafts);
+
+    return FlomoImportPlan(
+      planId: _planIdFor(htmlFile.path, options, parsed),
+      drafts: parsed.drafts,
+      duplicates: duplicates,
+      warnings: parsed.warnings,
+      options: options,
+      htmlPath: htmlFile.path,
+    );
+  }
+
+  /// 计划 ID：源文件、选项、解析结果三者任一变化都要换新 ID。
+  ///
+  /// 页面用它判断「这份预览还能不能提交」——改了选项或换了文件之后，旧预览
+  /// 必须失效，否则会按旧结果落库。
+  String _planIdFor(
+    String htmlPath,
+    FlomoImportOptions options,
+    FlomoParseResult parsed,
+  ) {
+    final payload = <String>[
+      htmlPath,
+      options.toString(),
+      ...parsed.drafts.map((draft) => draft.sourceKey),
+    ].join('\u0001');
+    return sha256.convert(utf8.encode(payload)).toString().substring(0, 16);
+  }
+
+  /// 全库查重。
+  ///
+  /// 查的是 `active_notes` 视图（`DatabaseService.getNotes()`），口径是
+  /// **除回收站之外的全部笔记**：首屏之外、归档的笔记都在比较范围里，这正是
+  /// 旧实现最大的漏点。回收站里的笔记不算重复——它们是用户删掉的，重导时
+  /// 应该被稳定 ID 拦住（见 [commit]），而不是在预览里显示成「重复」。
+  Future<List<FlomoDuplicateCandidate>> _detectDuplicates(
+    List<FlomoImportDraft> drafts,
+  ) async {
+    if (drafts.isEmpty) {
+      return const <FlomoDuplicateCandidate>[];
+    }
+
+    final existing = await _database.getNotes();
+    if (existing.isEmpty) {
+      return const <FlomoDuplicateCandidate>[];
+    }
+
+    // 同一条正文可能在库里有多份（旧版重导过），取最新的一条当代表即可：
+    // 用户要决定的是「这条还要不要再导一份」，不需要逐份列出。
+    final byKey = <String, Note>{};
+    for (final note in existing) {
+      final key = comparisonKey(note.content);
+      if (key.isEmpty) {
+        continue;
+      }
+      final current = byKey[key];
+      if (current == null || note.createdAt.isAfter(current.createdAt)) {
+        byKey[key] = note;
+      }
+    }
+
+    final candidates = <FlomoDuplicateCandidate>[];
+    for (final draft in drafts) {
+      final key = comparisonKey(draft.content);
+      if (key.isEmpty) {
+        continue;
+      }
+      final match = byKey[key];
+      if (match == null) {
+        continue;
+      }
+      final draftTime = draft.createdAt;
+      final sameTime = draftTime != null &&
+          match.createdAt.difference(draftTime).abs().inSeconds < 60;
+      candidates.add(
+        FlomoDuplicateCandidate(
+          sourceKey: draft.sourceKey,
+          existingNoteId: match.id,
+          kind: sameTime
+              ? FlomoDuplicateKind.exact
+              : FlomoDuplicateKind.contentOnly,
+        ),
+      );
+    }
+    return candidates;
+  }
+
+  /// 按用户决定提交。
+  ///
+  /// [skippedSourceKeys] 是用户勾选跳过的记录（按 sourceKey，不按正文——
+  /// 两条不同记录可能正文相同）。[importAll] 为真时明确允许副本，每条都用新
+  /// ID；否则用稳定 ID，已存在的同 ID 记录原样保留（本地编辑、软删都不动）。
+  ///
+  /// 抛出的异常只在「连计划都用不了」时出现；导入过程中的失败一律折进
+  /// [FlomoImportSummary]，页面按 outcome 显示完成 / 部分完成 / 失败。
+  Future<FlomoImportSummary> commit({
+    required FlomoImportPlan plan,
+    required Set<String> skippedSourceKeys,
+    bool importAll = false,
+  }) async {
+    final selected = plan.drafts
+        .where((draft) => !skippedSourceKeys.contains(draft.sourceKey))
+        .toList();
+    final skipped = plan.drafts.length - selected.length;
+
+    if (selected.isEmpty) {
+      // 全被跳过：不写库、不进事务、不动语料修订号。空写入会让随机漫步之类的
+      // 派生索引白重建一遍。
+      return FlomoImportSummary(
+        outcome: FlomoImportOutcome.completed,
+        skippedDuplicates: skipped,
+      );
+    }
+
+    final warnings = <FlomoImportIssue>[];
+    final prepared = <_PreparedNote>[];
+    final createdFiles = <File>[];
+    var savedImages = 0;
+    var missingImages = 0;
+    var failedNotes = 0;
+
+    final htmlDir = plan.htmlPath == null ? null : path.dirname(plan.htmlPath!);
+    final imagesDir =
+        plan.options.importImages ? await _imagesDirectory() : null;
+    if (imagesDir != null && !await imagesDir.exists()) {
+      await imagesDir.create(recursive: true);
+    }
+
+    for (final draft in selected) {
+      final localId =
+          importAll ? const Uuid().v4() : stableNoteId(draft.sourceKey);
+
+      // 附件先落地：复制失败只影响这一条，不能连累整批。
+      var content = draft.content;
+      var noteFailed = false;
+      final localNames = <String, String>{};
+
+      if (plan.options.importImages && draft.imagePaths.isNotEmpty) {
+        if (imagesDir == null || htmlDir == null) {
+          // 没有可读的来源目录（比如只拿到了缓存副本），附件无从解析。
+          noteFailed = true;
+          warnings.add(
+            FlomoImportIssue('缺少可读取的来源目录，附件无法导入', sourceKey: draft.sourceKey),
+          );
+          missingImages += draft.imagePaths.length;
+        } else {
+          for (var index = 0; index < draft.imagePaths.length; index++) {
+            final relative = draft.imagePaths[index];
+            final sourcePath = path.join(htmlDir, path.fromUri(relative));
+            final sourceFile = File(sourcePath);
+            if (!await sourceFile.exists()) {
+              noteFailed = true;
+              missingImages++;
+              warnings.add(
+                FlomoImportIssue('附件不存在：$relative', sourceKey: draft.sourceKey),
+              );
+              continue;
+            }
+            final fileName = _attachmentFileName(
+              draft.sourceKey,
+              index,
+              relative,
+            );
+            final target = File(path.join(imagesDir.path, fileName));
+            localNames[relative] = fileName;
+            localNames.putIfAbsent(
+              Uri.decodeComponent(relative),
+              () => fileName,
+            );
+            try {
+              if (await target.exists()) {
+                // 早先批次已经复制过：只复用，不重写，也不算本次新建。
+                savedImages++;
+              } else {
+                await target.parent.create(recursive: true);
+                await _copyAttachment(sourceFile, target);
+                createdFiles.add(target);
+                savedImages++;
+              }
+            } on Object catch (e) {
+              noteFailed = true;
+              missingImages++;
+              warnings.add(
+                FlomoImportIssue(
+                  '附件复制失败：$relative（$e）',
+                  sourceKey: draft.sourceKey,
+                ),
+              );
+            }
+          }
+        }
+      }
+
+      if (!noteFailed) {
+        content = _rewriteImageRefs(content, localNames, draft.imagePaths);
+      }
+
+      if (noteFailed) {
+        failedNotes++;
+        continue;
+      }
+
+      prepared.add(
+        _PreparedNote(
+          localId: localId,
+          content: content,
+          tags: draft.tags,
+          createdAt: draft.createdAt ?? _now(),
+          sourceKey: draft.sourceKey,
+        ),
+      );
+    }
+
+    if (prepared.isEmpty) {
+      await _discardFiles(createdFiles, const <String>{});
+      return FlomoImportSummary(
+        outcome: FlomoImportOutcome.failed,
+        skippedDuplicates: skipped,
+        failedNotes: failedNotes,
+        savedImages: savedImages,
+        missingImages: missingImages,
+        warnings: warnings,
+      );
+    }
+
+    var skippedExisting = 0;
+    final insertedIds = <String>{};
+    try {
+      insertedIds.addAll(
+        await _database.runNoteWriteTransaction((txn) async {
+          final ids = <String>{};
+          // 事务内复核：prepare 到 commit 之间库可能变了（同一导入被点了两次、
+          // 别的窗口刚写完）。批量查一次，软删也算存在。
+          final existing =
+              await _existingIdsIn(txn, prepared.map((p) => p.localId));
+          final seen = <String>{};
+          for (final note in prepared) {
+            if (existing.contains(note.localId) || !seen.add(note.localId)) {
+              // 已存在（本地编辑/软删都保留原样）或同批重复：跳过，不算失败。
+              skippedExisting++;
+              continue;
+            }
+            await txn.insert('notes', note.toNote().toMap());
+            ids.add(note.localId);
+          }
+          return ids;
+        }),
+      );
+    } on Object catch (e) {
+      // 事务已回滚。本次新建的附件没人引用，必须清掉，否则下次重导会「复用」
+      // 一份内容对不上的图。
+      await _discardFiles(createdFiles, const <String>{});
+      return FlomoImportSummary(
+        outcome: FlomoImportOutcome.failed,
+        skippedDuplicates: skipped + skippedExisting,
+        failedNotes: prepared.length,
+        savedImages: savedImages,
+        missingImages: missingImages,
+        warnings: <FlomoImportIssue>[
+          ...warnings,
+          FlomoImportIssue('写入数据库失败，已回滚：$e'),
+        ],
+      );
+    }
+
+    // 写库成功。清掉「本次新建、但没有任何笔记引用」的附件——典型来源是
+    // 复制成功后这条笔记被事务判成已存在而跳过。
+    final referenced = <String>{
+      for (final note in prepared)
+        if (insertedIds.contains(note.localId))
+          ..._referencedImagePaths(note.content),
+    };
+    await _discardFiles(createdFiles, referenced);
+
+    final imported = insertedIds.length;
+    final skippedDuplicates = skipped + skippedExisting;
+    final outcome = imported == 0
+        ? FlomoImportOutcome.completed
+        : (failedNotes > 0 || skippedExisting > 0
+            ? FlomoImportOutcome.partial
+            : FlomoImportOutcome.completed);
+
+    return FlomoImportSummary(
+      outcome: outcome,
+      importedNotes: imported,
+      skippedDuplicates: skippedDuplicates,
+      failedNotes: failedNotes,
+      savedImages: savedImages,
+      missingImages: missingImages,
+      warnings: warnings,
+    );
+  }
+
+  /// 附件本地文件名：`flomo_<源指纹前 12 位>_<序号><扩展名>`。
+  ///
+  /// 确定性命名有两个好处：重试落到同一个文件上，不会越导越多；文件名里带着
+  /// 源指纹，不同记录的附件不会互相覆盖。
+  String _attachmentFileName(String sourceKey, int index, String relative) {
+    final extension = path.extension(path.fromUri(relative));
+    return 'flomo_${sourceKey.substring(0, 12)}_$index$extension';
+  }
+
+  /// 把正文里的图片引用改成本地相对路径 `images/<文件名>`。
+  ///
+  /// 解析器保留的是**来源相对路径**（可能带子目录、空格、URL 转义），这里按
+  /// 复制结果逐个替换；正文里没匹配到、但 [imagePaths] 里有的（纯图片记录、
+  /// 解析器没内联的情况）补到末尾，避免图片凭空消失。
+  String _rewriteImageRefs(
+    String content,
+    Map<String, String> localNames,
+    List<String> imagePaths,
+  ) {
+    if (localNames.isEmpty) {
+      return content;
+    }
+    final used = <String>{};
+    final rewritten = content.replaceAllMapped(_markdownImage, (match) {
+      final alt = match.group(1) ?? '图片';
+      final rawTarget = (match.group(2) ?? '').trim();
+      // Markdown 允许 `(路径 "标题")`，只取路径部分。
+      final target = rawTarget.split(RegExp(r'\s+')).first;
+      final localName = localNames[target] ??
+          localNames[Uri.encodeComponent(target)] ??
+          localNames[Uri.decodeComponent(target)];
+      if (localName == null) {
+        return match.group(0)!;
+      }
+      used.add(localName);
+      return '![$alt](images/$localName)';
+    });
+
+    final missing = <String>[];
+    for (final entry in localNames.entries) {
+      if (used.contains(entry.value)) {
+        continue;
+      }
+      if (!imagePaths.contains(entry.key)) {
+        continue;
+      }
+      missing.add('![图片](images/${entry.value})');
+    }
+    if (missing.isEmpty) {
+      return rewritten;
+    }
+    final head = rewritten.trimRight();
+    return head.isEmpty ? missing.join('\n') : '$head\n\n${missing.join('\n')}';
+  }
+
+  /// 正文里引用到的附件文件名（只认本服务的 `images/flomo_…` 写法）。
+  Set<String> _referencedImagePaths(String content) {
+    final result = <String>{};
+    for (final match in _markdownImage.allMatches(content)) {
+      final target = (match.group(2) ?? '').trim();
+      if (target.startsWith('images/')) {
+        result.add(target.substring('images/'.length));
+      }
+    }
+    return result;
+  }
+
+  /// 事务内批量查「这些 id 里哪些已经存在」。
+  ///
+  /// 刻意查 `notes` 表而不是 `active_notes`：软删行也算存在，用户删掉的记录
+  /// 不能被重导复活。SQLite 变量上限 999，分批查。
+  Future<Set<String>> _existingIdsIn(
+    DatabaseExecutor txn,
+    Iterable<String> ids,
+  ) async {
+    final all = ids.toSet().toList();
+    final found = <String>{};
+    const batchSize = 900;
+    for (var start = 0; start < all.length; start += batchSize) {
+      final slice = all.sublist(
+        start,
+        (start + batchSize).clamp(0, all.length),
+      );
+      final placeholders = List.filled(slice.length, '?').join(',');
+      final rows = await txn.rawQuery(
+        'SELECT id FROM notes WHERE id IN ($placeholders)',
+        slice,
+      );
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is String) {
+          found.add(id);
+        }
+      }
+    }
+    return found;
+  }
+
+  /// 删掉本次新建、且没有被任何已提交笔记引用的附件。
+  ///
+  /// 只碰 [createdFiles]：早先批次留下的同名文件算复用，删了会把先前笔记
+  /// 正在用的图弄丢。
+  Future<void> _discardFiles(
+    List<File> createdFiles,
+    Set<String> referenced,
+  ) async {
+    for (final file in createdFiles) {
+      if (referenced.contains(path.basename(file.path))) {
+        continue;
+      }
+      try {
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } on Object catch (e) {
+        debugPrint('清理本次新建的附件失败: ${file.path} $e');
+      }
+    }
+  }
+}
+
+/// 一条已经准备好落库的笔记。
+class _PreparedNote {
+  const _PreparedNote({
+    required this.localId,
+    required this.content,
+    required this.tags,
+    required this.createdAt,
+    required this.sourceKey,
+  });
+
+  final String localId;
+  final String content;
+  final List<String> tags;
+  final DateTime createdAt;
+  final String sourceKey;
+
+  Note toNote() => Note(
+        id: localId,
+        content: content,
+        createdAt: createdAt,
+        // 沿用旧导入的口径：更新时间取创建时间，保持时间线一致。
+        updatedAt: createdAt,
+        tags: tags,
+      );
+}
