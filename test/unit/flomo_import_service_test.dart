@@ -138,7 +138,9 @@ void main() {
         _draft(key: 'duplicate-img', content: 'body', imagePaths: [relative]);
     final importer = buildService(drafts: [draft, draft]);
     final result = await importer.commit(
-        plan: await prepareWith(importer, 'a.html'), skippedSourceKeys: {});
+      plan: await prepareWith(importer, 'a.html'),
+      skippedSourceKeys: {},
+    );
     expect(result.importedNotes, 1);
     expect(result.skippedDuplicates, 1);
     expect(result.savedImages, 1);
