@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/flomo_import_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/flomo_import_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
@@ -70,12 +71,11 @@ typedef FlomoCacheRootResolver = Future<String?> Function();
 /// 页面只负责：选择来源（文件/文件夹）、收集选项、预览计划、处理三类重复决策、
 /// 展示实际提交结果。解析、查重、附件复制与写库都在注入的服务回调里完成。
 ///
-/// 当前 [prepare] 与 [commit] 默认未接线：FLOMO-02 的服务尚未合入，真实入口在
-/// 集成阶段接入（见 build/flomo-03-progress.md）。在此之前页面会明确提示
-/// 「导入服务尚未接入」，不会退回旧的页面内解析/落库逻辑。
+/// 默认连接本地导入服务，也可注入回调用于页面测试。
 class FlomoImportScreen extends StatefulWidget {
   const FlomoImportScreen({
     super.key,
+    this.service,
     this.prepare,
     this.commit,
     this.pickHtmlFile,
@@ -84,10 +84,13 @@ class FlomoImportScreen extends StatefulWidget {
     this.resolveCacheRoot,
   });
 
-  /// 解析 + 全库查重。未注入时页面提示服务未接入。
+  /// 默认使用本地服务，测试可提供独立数据库和附件目录。
+  final FlomoImportService? service;
+
+  /// 解析 + 全库查重。未注入回调时走本地服务。
   final FlomoPrepareCallback? prepare;
 
-  /// 按 sourceKey 提交决策、附件与写库。未注入时页面提示服务未接入。
+  /// 按 sourceKey 提交决策、附件与写库。未注入回调时走本地服务。
   final FlomoCommitCallback? commit;
 
   /// 选择单个 HTML 文件。默认走 FilePicker。
@@ -108,6 +111,14 @@ class FlomoImportScreen extends StatefulWidget {
 
 class _FlomoImportScreenState extends State<FlomoImportScreen> {
   final PreferencesService _preferencesService = PreferencesService();
+  late final FlomoImportService _service =
+      widget.service ?? FlomoImportService();
+
+  Future<FlomoImportPlan> _prepareFile(
+    File file,
+    FlomoImportOptions options,
+  ) =>
+      _service.prepare(htmlFile: file, options: options);
 
   bool _isPreparing = false;
   bool _isImporting = false;
@@ -1229,15 +1240,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
     _previewToken += 1;
     final token = _previewToken;
-    final prepare = widget.prepare;
-    if (prepare == null) {
-      setState(() {
-        _isPreparing = false;
-        _plan = null;
-        _prepareError = _l10n.flomoServiceUnavailable;
-      });
-      return;
-    }
+    final prepare = widget.prepare ?? _prepareFile;
 
     setState(() {
       _isPreparing = true;
@@ -1508,10 +1511,6 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       SnackBarUtils.showError(context, _l10n.flomoPreviewFirst);
       return;
     }
-    if (widget.commit == null) {
-      SnackBarUtils.showError(context, _l10n.flomoServiceUnavailable);
-      return;
-    }
 
     setState(() {
       _isImporting = true;
@@ -1565,7 +1564,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     }
     final target = _retryTarget;
     final plan = _plan;
-    if (target == null || plan == null || widget.commit == null) {
+    if (target == null || plan == null) {
       return;
     }
     // 只把仍可确认失败的记录交给服务：已写入的记录不进计划，服务就不会为它们
@@ -1613,10 +1612,17 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   }
 
   Future<void> _commitPlan(_SubmitScope scope) async {
-    final commit = widget.commit;
-    if (commit == null) {
-      return;
-    }
+    final commit = widget.commit ??
+        (
+          FlomoImportPlan plan, {
+          required Set<String> skippedSourceKeys,
+          required bool importAll,
+        }) =>
+            _service.commit(
+              plan: plan,
+              skippedSourceKeys: skippedSourceKeys,
+              importAll: importAll,
+            );
 
     try {
       final summary = await commit(

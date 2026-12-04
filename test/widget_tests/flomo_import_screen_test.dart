@@ -16,8 +16,11 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/flomo_import_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/flomo_import_screen.dart';
+import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/services/flomo_import_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// 页面在确有新增时会刷新首页；测试里不读库，只记次数。
 class _PassiveProvider extends AppProvider {
@@ -113,6 +116,7 @@ Future<void> _flush(WidgetTester tester) async {
 Future<void> _pumpScreen(
   WidgetTester tester, {
   required _PassiveProvider provider,
+  FlomoImportService? service,
   FlomoPrepareCallback? prepare,
   FlomoCommitCallback? commit,
   FlomoFilePickerCallback? pickHtmlFile,
@@ -139,6 +143,7 @@ Future<void> _pumpScreen(
           ...GlobalMaterialLocalizations.delegates,
         ],
         home: FlomoImportScreen(
+          service: service,
           prepare: prepare,
           commit: commit,
           pickHtmlFile: pickHtmlFile,
@@ -194,6 +199,91 @@ void main() {
     } on Object catch (error) {
       debugPrint('清理临时目录失败: $error');
     }
+  });
+
+  testWidgets('真实服务：全部导入部分缺图后只重试失败记录', (tester) async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final db = (await tester.runAsync(
+      () => databaseFactory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          singleInstance: false,
+          onCreate: (db, version) => DatabaseService.createSchema(db),
+          version: DatabaseService.schemaVersion,
+        ),
+      ),
+    ))!;
+    DatabaseService.debugOverrideDatabase(db);
+    addTearDown(() async {
+      DatabaseService.debugOverrideDatabase(null);
+      await db.close();
+    });
+    final images = Directory(p.join(tempDir.path, 'images'))..createSync();
+    final sourceImages = Directory(p.join(tempDir.path, 'file'))..createSync();
+    File(p.join(sourceImages.path, 'a.jpg')).writeAsBytesSync([1, 2, 3]);
+    File(htmlPath).writeAsStringSync(
+      '<div class="memo"><div class="time">2026-12-04 10:00:00</div>'
+      '<div class="content"><p>甲 <strong>正文</strong></p></div>'
+      '<div class="files"><img src="file/a.jpg"></div></div>'
+      '<div class="memo"><div class="time">2026-12-04 11:00:00</div>'
+      '<div class="content"><p>乙正文</p></div>'
+      '<div class="files"><img src="file/b.jpg"></div></div>',
+    );
+    final database = DatabaseService();
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+    final history = <int>[];
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      service: FlomoImportService(
+        database: database,
+        imagesDirectoryProvider: () async => images,
+      ),
+      pickHtmlFile: () async => htmlPath,
+      saveImportHistory: (source, count, format) async {
+        history.add(count);
+      },
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(TextButton, '选择HTML文件'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await _settle(tester);
+    await _tapText(tester, '全部导入');
+    await tester.runAsync(() async {
+      await _tapText(tester, '开始导入');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    for (var i = 0; i < 20; i++) {
+      await _flush(tester);
+    }
+    await _settle(tester);
+    final first = (await tester.runAsync(database.getNotes))!;
+    expect(first, hasLength(1));
+    expect(first.single.content, contains('甲 **正文**'));
+    expect(find.text('重试失败的笔记'), findsOneWidget);
+    File(p.join(sourceImages.path, 'b.jpg')).writeAsBytesSync([4, 5, 6]);
+    await tester.runAsync(() async {
+      await _tapText(tester, '重试失败的笔记');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    for (var i = 0; i < 20; i++) {
+      await _flush(tester);
+    }
+    await _settle(tester);
+    final notes = (await tester.runAsync(database.getNotes))!;
+    expect(notes, hasLength(2));
+    expect(notes.where((note) => note.id == first.single.id), hasLength(1));
+    expect(
+      notes.every((note) => note.content.contains('images/flomo_')),
+      isTrue,
+    );
+    expect(images.listSync(), hasLength(2));
+    expect(history, [1, 1]);
+    expect(provider.refreshCount, 2);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('C-01 自动跳过：按 sourceKey 提交整组重复决策', (tester) async {
