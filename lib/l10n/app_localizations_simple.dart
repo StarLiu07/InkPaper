@@ -1775,6 +1775,100 @@ class AppLocalizationsSimple {
       _t('viewSkippedDuplicates', fallback: '查看跳过的重复笔记');
   String get skippedDuplicates => _t('skippedDuplicates', fallback: '跳过的重复笔记');
 
+  // Flomo 导入页面：来源、预览与结果
+  String get flomoChooseHtmlTitle =>
+      _t('flomoChooseHtmlTitle', fallback: '选择要导入的 HTML 文件');
+  String get flomoChooseHtmlMessage => _t(
+        'flomoChooseHtmlMessage',
+        fallback: '导出目录里有 {count} 个 HTML 文件，请选择要导入的那一个。',
+      );
+  String get flomoPreparing => _t('flomoPreparing', fallback: '正在解析并检查重复…');
+  String get flomoPreviewFirst =>
+      _t('flomoPreviewFirst', fallback: '请先完成预览再导入');
+  String get flomoPreviewSummary =>
+      _t('flomoPreviewSummary', fallback: '共 {count} 条可导入笔记');
+  String get flomoSourceDraftCount =>
+      _t('flomoSourceDraftCount', fallback: '预计导入 {count} 条笔记');
+  String get flomoDuplicateSummary =>
+      _t('flomoDuplicateSummary', fallback: '其中 {count} 条与已有笔记重复');
+  String get flomoAttachmentSource =>
+      _t('flomoAttachmentSource', fallback: '附件目录：{path}');
+  String get flomoAttachmentSourceUnreliable => _t(
+        'flomoAttachmentSourceUnreliable',
+        fallback: '附件目录（缓存副本，可能不可用）：{path}',
+      );
+  String get flomoCachedCopyTitle =>
+      _t('flomoCachedCopyTitle', fallback: '只取得 HTML 缓存副本');
+  String get flomoCachedCopyMessage => _t(
+        'flomoCachedCopyMessage',
+        fallback: '文件选择器只返回了 HTML 的缓存副本，旁边的 file 目录不会被一起带过来，'
+            '图片可能无法导入。请补选解压后的来源目录，按原始 HTML 及其同级 file 目录读取附件。',
+      );
+  String get flomoChooseSourceFolder =>
+      _t('flomoChooseSourceFolder', fallback: '补选来源目录');
+  String get flomoChangeFile => _t('flomoChangeFile', fallback: '更换文件');
+  String get flomoChangeFolder => _t('flomoChangeFolder', fallback: '更换导出目录');
+  String get flomoParseWarnings =>
+      _t('flomoParseWarnings', fallback: '解析提示（{count} 条）');
+  String get flomoRetryPreview => _t('flomoRetryPreview', fallback: '重新预览');
+  String get flomoImageOnlyDraft =>
+      _t('flomoImageOnlyDraft', fallback: '（纯图片笔记）');
+  String get flomoDraftImages =>
+      _t('flomoDraftImages', fallback: '{count} 张图片');
+  String get flomoMoreIssues =>
+      _t('flomoMoreIssues', fallback: '还有 {count} 条未显示');
+  String get flomoResultCompleted =>
+      _t('flomoResultCompleted', fallback: '导入完成');
+  String get flomoResultPartial => _t('flomoResultPartial', fallback: '部分完成');
+  String get flomoResultFailed => _t('flomoResultFailed', fallback: '导入失败');
+  String get flomoResultAllDuplicates =>
+      _t('flomoResultAllDuplicates', fallback: '没有新增笔记');
+  String get flomoResultAllDuplicatesBody => _t(
+        'flomoResultAllDuplicatesBody',
+        fallback: '本次全部为重复笔记，已跳过 {count} 条，没有写入任何内容。',
+      );
+  String get flomoImportedNotes =>
+      _t('flomoImportedNotes', fallback: '新增 {count} 条');
+  String get flomoSkippedNotes =>
+      _t('flomoSkippedNotes', fallback: '跳过重复 {count} 条');
+  String get flomoFailedNotes =>
+      _t('flomoFailedNotes', fallback: '失败 {count} 条');
+  String get flomoSavedImages =>
+      _t('flomoSavedImages', fallback: '保存图片 {count} 张');
+  String get flomoMissingImages =>
+      _t('flomoMissingImages', fallback: '缺图 {count} 张');
+  String get flomoMissingImagesHint => _t(
+        'flomoMissingImagesHint',
+        fallback: '缺图只统计本次实际导入的笔记；被跳过的重复笔记不计入。',
+      );
+  String get flomoFailureDetails => _t('flomoFailureDetails', fallback: '失败详情');
+  String get flomoRetryImport => _t('flomoRetryImport', fallback: '重试失败的笔记');
+  String get flomoRetryHint => _t(
+        'flomoRetryHint',
+        fallback: '选项与来源保持不变，重试只提交尚未成功的笔记。',
+      );
+  String get flomoImportCancelled =>
+      _t('flomoImportCancelled', fallback: '已取消导入');
+  String get flomoServiceUnavailable => _t(
+        'flomoServiceUnavailable',
+        fallback: '导入服务尚未接入，暂时无法解析或写入笔记。',
+      );
+  String get flomoDuplicatesTitle =>
+      _t('flomoDuplicatesTitle', fallback: '发现重复笔记');
+  String get flomoDuplicatesCount => _t(
+        'flomoDuplicatesCount',
+        fallback: '共 {count} 条（精确：{exact}，内容相同：{same}）',
+      );
+  String get flomoDuplicateHint => _t(
+        'flomoDuplicateHint',
+        fallback: '默认全部导入，取消勾选的笔记将跳过；关闭对话框表示本次不导入。',
+      );
+  String get flomoSelectAll => _t('flomoSelectAll', fallback: '全选');
+  String get flomoDeselectAll => _t('flomoDeselectAll', fallback: '取消全选');
+  String get exactMatch => _t('exactMatch', fallback: '精确匹配');
+  String get flomoImportSelected =>
+      _t('flomoImportSelected', fallback: '导入选中（{count}）');
+
   // 标签页面使用提示
   String get createTagByTyping =>
       _t('createTagByTyping', fallback: '在笔记中输入 #标签名 创建标签');

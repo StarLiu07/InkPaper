@@ -1,16 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:html/parser.dart' as html_parser;
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
-import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/models/flomo_import_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
-import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
@@ -18,71 +13,147 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 
-/// 🔥 重复处理模式
+/// 重复处理模式。
+///
+/// 只决定「提交时把哪些 sourceKey 交给服务跳过」，不参与解析和查重本身：
+/// 查重结果由 prepare 阶段一次性给出，页面不重复判断内容。
 enum DuplicateHandleMode {
-  autoSkip, // 自动跳过重复
-  askMe, // 询问我
-  importAll, // 全部导入
+  /// 自动跳过全部重复。
+  autoSkip,
+
+  /// 逐条询问，用户勾选的才导入。
+  askMe,
+
+  /// 忽略重复，全部作为副本导入。
+  importAll,
 }
 
-/// 🔥 重复类型
-enum DuplicateType {
-  exact, // 精确匹配（内容和时间都相同）
-  contentOnly, // 仅内容相同
-}
+/// 生成导入计划：解析 HTML 并查询全库重复。
+///
+/// 与 FLOMO-02 的 `FlomoImportService.prepare` 对齐，集成时接成
+/// `(file, options) => FlomoImportService().prepare(htmlFile: file, options: options)`。
+/// 页面不读 HTML、不做查重，避免和解析器/服务各维护一套口径。
+typedef FlomoPrepareCallback = Future<FlomoImportPlan> Function(
+  File htmlFile,
+  FlomoImportOptions options,
+);
 
-/// 🔥 重复笔记信息
-class DuplicateInfo {
-  // 是否应该导入
+/// 按用户的重复决策提交计划：处理附件、写库并返回实际计数。
+///
+/// 与 FLOMO-02 的 `FlomoImportService.commit` 对齐。运行期错误由服务优先用
+/// [FlomoImportSummary] 表达；抛出的异常由页面兜底显示为失败。
+typedef FlomoCommitCallback = Future<FlomoImportSummary> Function(
+  FlomoImportPlan plan, {
+  required Set<String> skippedSourceKeys,
+  required bool importAll,
+});
 
-  DuplicateInfo({
-    required this.newNote,
-    required this.existingNote,
-    required this.type,
-    this.shouldImport = false,
-  });
-  final Map<String, dynamic> newNote; // 待导入的笔记
-  final Note existingNote; // 已存在的笔记
-  final DuplicateType type; // 重复类型
-  bool shouldImport;
-}
+/// 返回用户选中的 HTML 文件绝对路径；取消时返回 null。
+typedef FlomoFilePickerCallback = Future<String?> Function();
 
-/// Flomo 笔记导入页面
-/// 支持从 Flomo 导出的 HTML 文件导入笔记
+/// 返回用户选中的目录绝对路径；取消时返回 null。
+typedef FlomoDirectoryPickerCallback = Future<String?> Function();
+
+/// 保存一条导入历史（来源文件名、实际提交数、格式名）。
+typedef FlomoImportHistoryWriter = Future<void> Function(
+  String source,
+  int count,
+  String format,
+);
+
+/// 返回应用缓存根目录，用于识别 Android 文件选择器给出的缓存副本。
+typedef FlomoCacheRootResolver = Future<String?> Function();
+
+/// Flomo 笔记导入页面。
+///
+/// 页面只负责：选择来源（文件/文件夹）、收集选项、预览计划、处理三类重复决策、
+/// 展示实际提交结果。解析、查重、附件复制与写库都在注入的服务回调里完成。
+///
+/// 当前 [prepare] 与 [commit] 默认未接线：FLOMO-02 的服务尚未合入，真实入口在
+/// 集成阶段接入（见 build/flomo-03-progress.md）。在此之前页面会明确提示
+/// 「导入服务尚未接入」，不会退回旧的页面内解析/落库逻辑。
 class FlomoImportScreen extends StatefulWidget {
-  const FlomoImportScreen({super.key});
+  const FlomoImportScreen({
+    super.key,
+    this.prepare,
+    this.commit,
+    this.pickHtmlFile,
+    this.pickExportDirectory,
+    this.saveImportHistory,
+    this.resolveCacheRoot,
+  });
+
+  /// 解析 + 全库查重。未注入时页面提示服务未接入。
+  final FlomoPrepareCallback? prepare;
+
+  /// 按 sourceKey 提交决策、附件与写库。未注入时页面提示服务未接入。
+  final FlomoCommitCallback? commit;
+
+  /// 选择单个 HTML 文件。默认走 FilePicker。
+  final FlomoFilePickerCallback? pickHtmlFile;
+
+  /// 选择导出目录。默认走 FilePicker 的目录选择。
+  final FlomoDirectoryPickerCallback? pickExportDirectory;
+
+  /// 保存导入历史。默认走 PreferencesService。
+  final FlomoImportHistoryWriter? saveImportHistory;
+
+  /// 缓存根目录解析。默认走 path_provider，测试可注入。
+  final FlomoCacheRootResolver? resolveCacheRoot;
 
   @override
   State<FlomoImportScreen> createState() => _FlomoImportScreenState();
 }
 
 class _FlomoImportScreenState extends State<FlomoImportScreen> {
-  final DatabaseService _databaseService = DatabaseService();
   final PreferencesService _preferencesService = PreferencesService();
 
+  bool _isPreparing = false;
   bool _isImporting = false;
-  String? _selectedFilePath;
-  String? _selectedFileName;
-  String? _selectedDirPath; // 选择的目录路径
-  int _previewNoteCount = 0;
-  List<Map<String, dynamic>> _previewNotes = [];
 
-  // 导入选项
+  String? _sourcePath;
+  String? _sourceFileName;
+  bool _isCacheCopy = false;
+
+  FlomoImportPlan? _plan;
+  FlomoImportSummary? _summary;
+  String? _prepareError;
+
+  // 每次换源、改选项或销毁都会推进 token；旧请求返回时 token 已过期，直接丢弃，
+  // 避免慢预览覆盖新选择。
+  int _previewToken = 0;
+
+  // 导入选项（只影响产出，不影响 sourceKey）
   bool _preserveTags = true;
   bool _preserveTime = true;
-  bool _importAsNew = true;
-  bool _importImages = true; // 是否导入图片
+  bool _importImages = true;
 
-  // 🔥 重复检测选项
-  bool _enableDuplicateCheck = true; // 是否启用重复检测
-  DuplicateHandleMode _duplicateMode = DuplicateHandleMode.askMe; // 重复处理模式
+  DuplicateHandleMode _duplicateMode = DuplicateHandleMode.askMe;
 
-  // 图片验证状态
-  int _totalImageCount = 0; // HTML中检测到的图片总数
-  int _existingImageCount = 0; // 实际存在的图片数
-  bool _hasCheckedImages = false; // 是否已检查图片
+  // 上一次提交使用的决策：失败重试时沿用，不重复弹询问框。
+  Set<String> _lastSkippedKeys = <String>{};
+  bool _lastImportAll = false;
+
+  AppLocalizationsSimple get _l10n =>
+      AppLocalizationsSimple.of(context) ??
+      AppLocalizationsSimple(const Locale('zh'));
+
+  FlomoImportOptions get _options => FlomoImportOptions(
+        preserveTags: _preserveTags,
+        preserveTime: _preserveTime,
+        importImages: _importImages,
+      );
+
+  String? get _attachmentDirectory =>
+      _sourcePath == null ? null : path.dirname(_sourcePath!);
+
+  @override
+  void dispose() {
+    // 让仍在等待的预览结果失效。
+    _previewToken += 1;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,15 +163,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          AppLocalizationsSimple.of(context)?.flomoNoteImport ?? 'Flomo 笔记导入',
-          style: TextStyle(color: textColor),
-        ),
+        title: Text(_l10n.flomoNoteImport, style: TextStyle(color: textColor)),
         elevation: 0,
         backgroundColor: cardColor,
         iconTheme: IconThemeData(color: isDarkMode ? Colors.white : null),
@@ -108,39 +174,39 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       backgroundColor: backgroundColor,
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: [
-          // 说明卡片
+        children: <Widget>[
           _buildInfoCard(isDarkMode, cardColor, textColor),
-
           const SizedBox(height: 16),
-
-          // 选择文件卡片
-          _buildFileSelectionCard(isDarkMode, cardColor, textColor, iconColor),
-
-          const SizedBox(height: 16),
-
-          // 导入选项
-          if (_selectedFilePath != null) ...[
-            _buildImportOptionsCard(isDarkMode, cardColor, textColor),
+          _buildSourceCard(isDarkMode, cardColor, textColor),
+          if (_isCacheCopy) ...[
             const SizedBox(height: 16),
+            _buildCacheCopyCard(isDarkMode, cardColor),
           ],
-
-          // 图片状态警告卡片
-          if (_hasCheckedImages &&
-              _totalImageCount > 0 &&
-              _existingImageCount < _totalImageCount) ...[
-            _buildImageWarningCard(isDarkMode, cardColor),
+          if (_sourcePath != null) ...[
             const SizedBox(height: 16),
+            _buildOptionsCard(isDarkMode, cardColor, textColor),
           ],
-
-          // 预览卡片
-          if (_previewNotes.isNotEmpty) ...[
+          if (_sourcePath != null && _isPreparing) ...[
+            const SizedBox(height: 16),
+            _buildPreparingCard(isDarkMode, cardColor, textColor),
+          ],
+          if (_prepareError != null) ...[
+            const SizedBox(height: 16),
+            _buildPreviewErrorCard(isDarkMode, cardColor),
+          ],
+          if (_plan != null && !_isPreparing) ...[
+            const SizedBox(height: 16),
             _buildPreviewCard(isDarkMode, cardColor, textColor),
-            const SizedBox(height: 16),
           ],
-
-          // 导入按钮
-          if (_selectedFilePath != null) _buildImportButton(isDarkMode),
+          if (_summary != null) ...[
+            const SizedBox(height: 16),
+            _buildResultCard(isDarkMode, cardColor, textColor),
+          ],
+          if (_sourcePath != null && _summary == null) ...[
+            const SizedBox(height: 16),
+            _buildImportButton(isDarkMode),
+          ],
+          const SizedBox(height: 24),
         ],
       ),
     );
@@ -150,16 +216,14 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       Card(
         elevation: 1,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: <Widget>[
               Row(
-                children: [
+                children: <Widget>[
                   Icon(
                     Icons.info_outline,
                     color: isDarkMode
@@ -168,8 +232,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    AppLocalizationsSimple.of(context)?.importInstructions ??
-                        '导入说明',
+                    _l10n.importInstructions,
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -180,11 +243,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '${AppLocalizationsSimple.of(context)?.flomoImportStep1 ?? '1. 在 Flomo 应用中，进入"设置 > 账号详情 > 导出所有数据"'}\n'
-                '${AppLocalizationsSimple.of(context)?.flomoImportStep2 ?? '2. 导出后会得到一个包含 HTML 文件和 file 目录的文件夹'}\n'
-                '${AppLocalizationsSimple.of(context)?.flomoImportStep3 ?? '3. 📁 将整个导出文件夹保存到手机存储中'}\n'
-                '${AppLocalizationsSimple.of(context)?.flomoImportStep4 ?? '4. 点击下方"选择Flomo导出文件夹"按钮'}\n'
-                '${AppLocalizationsSimple.of(context)?.flomoImportStep5 ?? '5. 标签会自动识别（以 # 开头的文本）'}',
+                '${_l10n.flomoImportStep1}\n'
+                '${_l10n.flomoImportStep2}\n'
+                '${_l10n.flomoImportStep3}\n'
+                '${_l10n.flomoImportStep4}\n'
+                '${_l10n.flomoImportStep5}',
                 style: TextStyle(
                   fontSize: 14,
                   color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
@@ -200,7 +263,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   border: Border.all(color: Colors.amber.shade200),
                 ),
                 child: Row(
-                  children: [
+                  children: <Widget>[
                     const Icon(
                       Icons.warning_amber_rounded,
                       color: Colors.amber,
@@ -209,9 +272,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        AppLocalizationsSimple.of(context)
-                                ?.flomoExportWarning ??
-                            'Flomo 每 7 天只能导出一次，请妥善保管导出的文件',
+                        _l10n.flomoExportWarning,
                         style: TextStyle(
                           color: Colors.amber.shade900,
                           fontSize: 12,
@@ -226,25 +287,18 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  Widget _buildFileSelectionCard(
-    bool isDarkMode,
-    Color cardColor,
-    Color textColor,
-    Color iconColor,
-  ) =>
+  Widget _buildSourceCard(bool isDarkMode, Color cardColor, Color textColor) =>
       Card(
         elevation: 1,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: <Widget>[
               Text(
-                AppLocalizationsSimple.of(context)?.selectFile ?? '选择文件',
+                _l10n.selectFile,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -252,50 +306,69 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (_selectedFilePath == null)
+              if (_sourcePath == null) ...<Widget>[
                 Center(
                   child: ElevatedButton.icon(
-                    onPressed: _selectFolder,
+                    onPressed: _isImporting ? null : _selectExportFolder,
                     icon: const Icon(Icons.folder_open),
-                    label: Text(
-                      AppLocalizationsSimple.of(context)
-                              ?.selectFlomoExportFolder ??
-                          '选择 Flomo 导出文件夹',
-                    ),
+                    label: Text(_l10n.selectFlomoExportFolder),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: iconColor,
+                      backgroundColor: isDarkMode
+                          ? AppTheme.primaryLightColor
+                          : AppTheme.primaryColor,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 24,
                         vertical: 12,
                       ),
                     ),
                   ),
-                )
-              else
+                ),
+                const SizedBox(height: 4),
+                Center(
+                  child: TextButton(
+                    onPressed: _isImporting ? null : _selectHtmlFile,
+                    child: Text(_l10n.selectHtmlFile),
+                  ),
+                ),
+              ] else ...<Widget>[
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.1),
+                    color: (isDarkMode
+                            ? AppTheme.primaryLightColor
+                            : AppTheme.primaryColor)
+                        .withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
-                    children: [
-                      Icon(Icons.insert_drive_file, color: iconColor),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        Icons.insert_drive_file,
+                        color: isDarkMode
+                            ? AppTheme.primaryLightColor
+                            : AppTheme.primaryColor,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                          children: <Widget>[
                             Text(
-                              _selectedFileName ?? '',
+                              _sourceFileName ?? '',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: textColor,
                               ),
                             ),
-                            if (_previewNoteCount > 0)
+                            if (_plan != null)
                               Text(
-                                '预计导入 $_previewNoteCount 条笔记',
+                                _format(
+                                  _l10n.flomoSourceDraftCount,
+                                  <String, String>{
+                                    'count': '${_plan!.drafts.length}',
+                                  },
+                                ),
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: isDarkMode
@@ -303,44 +376,57 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                                       : Colors.grey[600],
                                 ),
                               ),
-                            if (_hasCheckedImages && _totalImageCount > 0)
-                              Text(
-                                '包含 $_totalImageCount 张图片${_existingImageCount < _totalImageCount ? ' (⚠️ ${_totalImageCount - _existingImageCount} 张缺失)' : ' ✓'}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: _existingImageCount < _totalImageCount
-                                      ? Colors.orange.shade700
-                                      : Colors.green.shade700,
-                                  fontWeight:
-                                      _existingImageCount < _totalImageCount
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _format(
+                                _isCacheCopy
+                                    ? _l10n.flomoAttachmentSourceUnreliable
+                                    : _l10n.flomoAttachmentSource,
+                                <String, String>{
+                                  'path': _attachmentDirectory ?? '',
+                                },
                               ),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: _isCacheCopy
+                                    ? Colors.orange.shade800
+                                    : isDarkMode
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       IconButton(
-                        onPressed: () {
-                          setState(() {
-                            _selectedFilePath = null;
-                            _selectedFileName = null;
-                            _previewNoteCount = 0;
-                            _previewNotes.clear();
-                          });
-                        },
+                        onPressed: _isImporting ? null : _clearSource,
                         icon: const Icon(Icons.close),
                         color: Colors.red,
+                        tooltip: _l10n.close,
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 4),
+                Row(
+                  children: <Widget>[
+                    TextButton(
+                      onPressed: _isImporting ? null : _selectHtmlFile,
+                      child: Text(_l10n.flomoChangeFile),
+                    ),
+                    TextButton(
+                      onPressed: _isImporting ? null : _selectExportFolder,
+                      child: Text(_l10n.flomoChangeFolder),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
       );
 
-  Widget _buildImageWarningCard(bool isDarkMode, Color cardColor) => Card(
+  Widget _buildCacheCopyCard(bool isDarkMode, Color cardColor) => Card(
         elevation: 1,
         color: cardColor,
         shape: RoundedRectangleBorder(
@@ -351,82 +437,43 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: <Widget>[
               Row(
-                children: [
+                children: <Widget>[
                   Icon(
                     Icons.warning_amber_rounded,
                     color: Colors.orange.shade700,
                     size: 24,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.imageFileMissing ??
-                        '图片文件缺失',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.orange.shade700,
+                  Expanded(
+                    child: Text(
+                      _l10n.flomoCachedCopyTitle,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.orange.shade800,
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(8),
+              const SizedBox(height: 8),
+              Text(
+                _l10n.flomoCachedCopyMessage,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.orange.shade900,
+                  height: 1.5,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.image_not_supported,
-                          color: Colors.orange.shade700,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '检测到 $_totalImageCount 张图片，但只找到 $_existingImageCount 张',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.orange.shade900,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${AppLocalizationsSimple.of(context)?.possibleReasons ?? '可能原因：'}\n'
-                      '${AppLocalizationsSimple.of(context)?.htmlAndFileSeparated ?? '• HTML文件和file目录不在同一位置'}\n'
-                      '${AppLocalizationsSimple.of(context)?.fileFolderMoved ?? '• file目录被移动或删除'}\n'
-                      '${AppLocalizationsSimple.of(context)?.exportDataIncomplete ?? '• 导出数据不完整'}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.orange.shade800,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${AppLocalizationsSimple.of(context)?.solutionTip ?? '💡 解决方法：'}\n'
-                      '${AppLocalizationsSimple.of(context)?.ensureHtmlAndFile ?? '1. 确保Flomo导出的HTML文件和file目录在同一文件夹中'}\n'
-                      '${AppLocalizationsSimple.of(context)?.reselectFolder ?? '2. 重新点击"选择Flomo导出文件夹"，选择包含HTML和file目录的整个文件夹'}\n'
-                      '${AppLocalizationsSimple.of(context)?.doNotMoveFiles ?? '3. 不要单独移动HTML文件或file目录'}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.orange.shade900,
-                        fontWeight: FontWeight.w500,
-                        height: 1.5,
-                      ),
-                    ),
-                  ],
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _isImporting ? null : _selectExportFolder,
+                  icon: const Icon(Icons.folder_open, size: 18),
+                  label: Text(_l10n.flomoChooseSourceFolder),
                 ),
               ),
             ],
@@ -434,24 +481,18 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  Widget _buildImportOptionsCard(
-    bool isDarkMode,
-    Color cardColor,
-    Color textColor,
-  ) =>
+  Widget _buildOptionsCard(bool isDarkMode, Color cardColor, Color textColor) =>
       Card(
         elevation: 1,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: <Widget>[
               Text(
-                AppLocalizationsSimple.of(context)?.importOptions ?? '导入选项',
+                _l10n.importOptions,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -460,69 +501,33 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               ),
               const SizedBox(height: 16),
               _buildSwitchOption(
-                title:
-                    AppLocalizationsSimple.of(context)?.preserveTags ?? '保留标签',
-                subtitle:
-                    AppLocalizationsSimple.of(context)?.preserveTagsDesc ??
-                        '将 Flomo 中的 # 标签导入为笔记标签',
+                title: _l10n.preserveTags,
+                subtitle: _l10n.preserveTagsDesc,
                 value: _preserveTags,
-                onChanged: (value) {
-                  setState(() {
-                    _preserveTags = value;
-                  });
-                },
+                onChanged: (value) => _updateOptions(preserveTags: value),
                 isDarkMode: isDarkMode,
               ),
               const SizedBox(height: 12),
               _buildSwitchOption(
-                title:
-                    AppLocalizationsSimple.of(context)?.preserveTime ?? '保留时间',
-                subtitle:
-                    AppLocalizationsSimple.of(context)?.preserveTimeDesc ??
-                        '尽可能保留笔记的创建时间',
+                title: _l10n.preserveTime,
+                subtitle: _l10n.preserveTimeDesc,
                 value: _preserveTime,
-                onChanged: (value) {
-                  setState(() {
-                    _preserveTime = value;
-                  });
-                },
+                onChanged: (value) => _updateOptions(preserveTime: value),
                 isDarkMode: isDarkMode,
               ),
               const SizedBox(height: 12),
               _buildSwitchOption(
-                title: AppLocalizationsSimple.of(context)?.importAsNew ??
-                    '作为新笔记导入',
-                subtitle: AppLocalizationsSimple.of(context)?.importAsNewDesc ??
-                    '所有导入的笔记将作为新笔记添加',
-                value: _importAsNew,
-                onChanged: (value) {
-                  setState(() {
-                    _importAsNew = value;
-                  });
-                },
-                isDarkMode: isDarkMode,
-              ),
-              const SizedBox(height: 12),
-              _buildSwitchOption(
-                title:
-                    AppLocalizationsSimple.of(context)?.importImages ?? '导入图片',
-                subtitle:
-                    AppLocalizationsSimple.of(context)?.importImagesDesc ??
-                        '导入笔记中的图片附件（图片会被复制到本地存储）',
+                title: _l10n.importImages,
+                subtitle: _l10n.importImagesDesc,
                 value: _importImages,
-                onChanged: (value) {
-                  setState(() {
-                    _importImages = value;
-                  });
-                },
+                onChanged: (value) => _updateOptions(importImages: value),
                 isDarkMode: isDarkMode,
               ),
               const SizedBox(height: 16),
               const Divider(),
               const SizedBox(height: 8),
-              // 🔥 重复检测选项
               Row(
-                children: [
+                children: <Widget>[
                   Icon(
                     Icons.filter_alt_outlined,
                     color: isDarkMode
@@ -532,8 +537,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    AppLocalizationsSimple.of(context)?.smartDeduplication ??
-                        '智能去重',
+                    _l10n.smartDeduplication,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
@@ -542,144 +546,238 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              _buildSwitchOption(
-                title: AppLocalizationsSimple.of(context)?.detectDuplicates ??
-                    '检测重复笔记',
-                subtitle:
-                    AppLocalizationsSimple.of(context)?.detectDuplicatesDesc ??
-                        '基于内容和时间智能识别重复笔记',
-                value: _enableDuplicateCheck,
-                onChanged: (value) {
-                  setState(() {
-                    _enableDuplicateCheck = value;
-                  });
-                },
+              const SizedBox(height: 8),
+              Text(
+                _l10n.whenDuplicatesFound,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: textColor,
+                ),
+              ),
+              const SizedBox(height: 4),
+              _buildRadioOption(
+                title: _l10n.autoSkip,
+                subtitle: _l10n.autoSkipDesc,
+                value: DuplicateHandleMode.autoSkip,
+                onChanged: _updateDuplicateMode,
                 isDarkMode: isDarkMode,
               ),
-              if (_enableDuplicateCheck) ...[
-                const SizedBox(height: 12),
-                Text(
-                  AppLocalizationsSimple.of(context)?.whenDuplicatesFound ??
-                      '发现重复笔记时：',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: textColor,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _buildRadioOption(
-                  title: AppLocalizationsSimple.of(context)?.autoSkip ?? '自动跳过',
-                  subtitle: AppLocalizationsSimple.of(context)?.autoSkipDesc ??
-                      '静默跳过所有重复笔记',
-                  value: DuplicateHandleMode.autoSkip,
-                  groupValue: _duplicateMode,
-                  onChanged: (value) {
-                    setState(() {
-                      _duplicateMode = value!;
-                    });
-                  },
-                  isDarkMode: isDarkMode,
-                ),
-                _buildRadioOption(
-                  title: AppLocalizationsSimple.of(context)?.askMe ?? '询问我',
-                  subtitle: AppLocalizationsSimple.of(context)?.askMeDesc ??
-                      '让我选择要导入哪些重复笔记（推荐）',
-                  value: DuplicateHandleMode.askMe,
-                  groupValue: _duplicateMode,
-                  onChanged: (value) {
-                    setState(() {
-                      _duplicateMode = value!;
-                    });
-                  },
-                  isDarkMode: isDarkMode,
-                ),
-                _buildRadioOption(
-                  title:
-                      AppLocalizationsSimple.of(context)?.importAll ?? '全部导入',
-                  subtitle: AppLocalizationsSimple.of(context)?.importAllDesc ??
-                      '忽略重复检测，全部作为新笔记导入',
-                  value: DuplicateHandleMode.importAll,
-                  groupValue: _duplicateMode,
-                  onChanged: (value) {
-                    setState(() {
-                      _duplicateMode = value!;
-                    });
-                  },
-                  isDarkMode: isDarkMode,
-                ),
-              ],
+              _buildRadioOption(
+                title: _l10n.askMe,
+                subtitle: _l10n.askMeDesc,
+                value: DuplicateHandleMode.askMe,
+                onChanged: _updateDuplicateMode,
+                isDarkMode: isDarkMode,
+              ),
+              _buildRadioOption(
+                title: _l10n.importAll,
+                subtitle: _l10n.importAllDesc,
+                value: DuplicateHandleMode.importAll,
+                onChanged: _updateDuplicateMode,
+                isDarkMode: isDarkMode,
+              ),
             ],
           ),
         ),
       );
 
-  Widget _buildPreviewCard(bool isDarkMode, Color cardColor, Color textColor) =>
+  Widget _buildPreparingCard(
+    bool isDarkMode,
+    Color cardColor,
+    Color textColor,
+  ) =>
       Card(
+        elevation: 1,
+        color: cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: <Widget>[
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  _l10n.flomoPreparing,
+                  style: TextStyle(fontSize: 14, color: textColor),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _buildPreviewErrorCard(bool isDarkMode, Color cardColor) => Card(
         elevation: 1,
         color: cardColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: Colors.red.shade200),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.error_outline,
+                    color: Colors.red.shade600,
+                    size: 24,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _l10n.previewFileFailed,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.red.shade700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Text(
-                AppLocalizationsSimple.of(context)?.notePreview ?? '笔记预览（前5条）',
+                _prepareError ?? '',
                 style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
+                  fontSize: 13,
+                  color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+                  height: 1.5,
                 ),
               ),
-              const SizedBox(height: 16),
-              // 预览最多 5 条，直接排 Column（A-11：不再用嵌套 shrinkWrap 列表）
-              Column(
-                children: [
-                  for (final (index, note)
-                      in _previewNotes.take(5).indexed) ...[
-                    if (index > 0) const Divider(),
-                    _buildPreviewNoteItem(note, textColor),
-                  ],
-                ],
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _runPreview,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(_l10n.flomoRetryPreview),
+                ),
               ),
             ],
           ),
         ),
       );
 
-  Widget _buildPreviewNoteItem(Map<String, dynamic> note, Color textColor) {
-    final content = note['content'] as String;
-    final tags = note['tags'] as List<String>;
+  Widget _buildPreviewCard(bool isDarkMode, Color cardColor, Color textColor) {
+    final plan = _plan!;
+    final l10n = _l10n;
+    final previewDrafts = plan.drafts.take(5).toList();
+
+    return Card(
+      elevation: 1,
+      color: cardColor,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              l10n.notePreview,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _format(l10n.flomoPreviewSummary, <String, String>{
+                'count': '${plan.drafts.length}',
+              }),
+              style: TextStyle(fontSize: 14, color: textColor),
+            ),
+            if (plan.duplicates.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                _format(l10n.flomoDuplicateSummary, <String, String>{
+                  'count': '${plan.duplicates.length}',
+                }),
+                style: TextStyle(fontSize: 13, color: Colors.orange.shade800),
+              ),
+            ],
+            if (plan.drafts.isEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.noValidNotesInFile,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+            ],
+            if (plan.warnings.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                _format(l10n.flomoParseWarnings, <String, String>{
+                  'count': '${plan.warnings.length}',
+                }),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.orange.shade800,
+                ),
+              ),
+              _buildIssueList(
+                plan.warnings,
+                isDarkMode ? Colors.grey[400]! : Colors.grey[700]!,
+              ),
+            ],
+            if (previewDrafts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final (index, draft) in previewDrafts.indexed) ...<Widget>[
+                if (index > 0) const Divider(),
+                _buildDraftPreview(draft, textColor, isDarkMode),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDraftPreview(
+    FlomoImportDraft draft,
+    Color textColor,
+    bool isDarkMode,
+  ) {
+    final content = draft.content.trim();
+    final preview = content.isEmpty
+        ? _l10n.flomoImageOnlyDraft
+        : content.length > 100
+            ? '${content.substring(0, 100)}...'
+            : content;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            content.length > 100 ? '${content.substring(0, 100)}...' : content,
-            style: TextStyle(
-              fontSize: 14,
-              color: textColor,
-            ),
-          ),
-          if (tags.isNotEmpty) ...[
+        children: <Widget>[
+          Text(preview, style: TextStyle(fontSize: 14, color: textColor)),
+          if (draft.tags.isNotEmpty) ...[
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              children: tags
+              runSpacing: 4,
+              children: draft.tags
                   .map(
                     (tag) => Chip(
                       label: Text(
                         '#$tag',
                         style: const TextStyle(fontSize: 12),
                       ),
-                      backgroundColor:
-                          AppTheme.primaryColor.withValues(alpha: 0.1),
+                      backgroundColor: AppTheme.primaryColor.withValues(
+                        alpha: 0.1,
+                      ),
                       padding: EdgeInsets.zero,
                       labelPadding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
@@ -687,25 +785,246 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   .toList(),
             ),
           ],
+          if (draft.createdAt != null || draft.imagePaths.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              <String>[
+                if (draft.createdAt != null)
+                  DateFormat('yyyy-MM-dd HH:mm').format(draft.createdAt!),
+                if (draft.imagePaths.isNotEmpty)
+                  _format(_l10n.flomoDraftImages, <String, String>{
+                    'count': '${draft.imagePaths.length}',
+                  }),
+              ].join(' · '),
+              style: TextStyle(
+                fontSize: 12,
+                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
+  Widget _buildResultCard(bool isDarkMode, Color cardColor, Color textColor) {
+    final summary = _summary!;
+    final l10n = _l10n;
+    final failed = summary.outcome == FlomoImportOutcome.failed ||
+        (summary.importedNotes == 0 && summary.failedNotes > 0);
+    final allDuplicates = !failed && _isAllDuplicates(summary);
+    final partial = !failed &&
+        !allDuplicates &&
+        (summary.outcome == FlomoImportOutcome.partial ||
+            summary.failedNotes > 0);
+
+    final IconData icon;
+    final Color accent;
+    final String title;
+    if (failed) {
+      icon = Icons.error_outline;
+      accent = Colors.red.shade600;
+      title = l10n.flomoResultFailed;
+    } else if (allDuplicates) {
+      icon = Icons.filter_alt_outlined;
+      accent = Colors.blueGrey.shade500;
+      title = l10n.flomoResultAllDuplicates;
+    } else if (partial) {
+      icon = Icons.warning_amber_rounded;
+      accent = Colors.orange.shade700;
+      title = l10n.flomoResultPartial;
+    } else {
+      icon = Icons.check_circle_outline;
+      accent = Colors.green.shade600;
+      title = l10n.flomoResultCompleted;
+    }
+
+    final canRetry =
+        summary.failedNotes > 0 || summary.outcome == FlomoImportOutcome.failed;
+
+    return Card(
+      elevation: 1,
+      color: cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: accent.withValues(alpha: 0.4)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(icon, color: accent, size: 26),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (allDuplicates)
+              Text(
+                _format(l10n.flomoResultAllDuplicatesBody, <String, String>{
+                  'count': '${summary.skippedDuplicates}',
+                }),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+                  height: 1.5,
+                ),
+              )
+            else ...<Widget>[
+              if (summary.importedNotes > 0)
+                _buildStatRow(
+                  Icons.description_outlined,
+                  _format(l10n.flomoImportedNotes, <String, String>{
+                    'count': '${summary.importedNotes}',
+                  }),
+                  Colors.blue,
+                ),
+              if (summary.skippedDuplicates > 0) ...<Widget>[
+                if (summary.importedNotes > 0) const SizedBox(height: 6),
+                _buildStatRow(
+                  Icons.filter_alt_outlined,
+                  _format(l10n.flomoSkippedNotes, <String, String>{
+                    'count': '${summary.skippedDuplicates}',
+                  }),
+                  Colors.grey,
+                ),
+              ],
+              if (summary.failedNotes > 0) ...<Widget>[
+                if (summary.importedNotes > 0 || summary.skippedDuplicates > 0)
+                  const SizedBox(height: 6),
+                _buildStatRow(
+                  Icons.error_outline,
+                  _format(l10n.flomoFailedNotes, <String, String>{
+                    'count': '${summary.failedNotes}',
+                  }),
+                  Colors.red,
+                ),
+              ],
+              if (summary.savedImages > 0) ...<Widget>[
+                const SizedBox(height: 6),
+                _buildStatRow(
+                  Icons.image_outlined,
+                  _format(l10n.flomoSavedImages, <String, String>{
+                    'count': '${summary.savedImages}',
+                  }),
+                  Colors.green,
+                ),
+              ],
+              if (summary.missingImages > 0) ...<Widget>[
+                const SizedBox(height: 6),
+                _buildStatRow(
+                  Icons.image_not_supported_outlined,
+                  _format(l10n.flomoMissingImages, <String, String>{
+                    'count': '${summary.missingImages}',
+                  }),
+                  Colors.orange,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.flomoMissingImagesHint,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ],
+            if (summary.warnings.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              const Divider(),
+              Text(
+                l10n.flomoFailureDetails,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: textColor,
+                ),
+              ),
+              _buildIssueList(
+                summary.warnings,
+                isDarkMode ? Colors.grey[400]! : Colors.grey[700]!,
+              ),
+            ],
+            if (canRetry) ...<Widget>[
+              const SizedBox(height: 12),
+              Text(
+                l10n.flomoRetryHint,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _isImporting ? null : _retryImport,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(l10n.flomoRetryImport),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIssueList(List<FlomoImportIssue> issues, Color color) {
+    final visible = issues.take(10).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (final issue in visible)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '• ${issue.message}',
+              style: TextStyle(fontSize: 12, color: color, height: 1.4),
+            ),
+          ),
+        if (issues.length > visible.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _format(_l10n.flomoMoreIssues, <String, String>{
+                'count': '${issues.length - visible.length}',
+              }),
+              style: TextStyle(fontSize: 12, color: color),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildImportButton(bool isDarkMode) => ElevatedButton(
-        onPressed: _isImporting ? null : _startImport,
+        onPressed: (_isImporting || _isPreparing || _plan == null)
+            ? null
+            : _startImport,
         style: ElevatedButton.styleFrom(
           backgroundColor:
               isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
           padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
         child: _isImporting
             ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: [
+                children: <Widget>[
                   const SizedBox(
                     width: 20,
                     height: 20,
@@ -715,12 +1034,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.importing ?? '导入中...',
-                  ),
+                  Text(_l10n.importing),
                 ],
               )
-            : Text(AppLocalizationsSimple.of(context)?.startImport ?? '开始导入'),
+            : Text(_l10n.startImport),
       );
 
   Widget _buildSwitchOption({
@@ -731,11 +1048,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     required bool isDarkMode,
   }) =>
       Row(
-        children: [
+        children: <Widget>[
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+              children: <Widget>[
                 Text(
                   title,
                   style: const TextStyle(
@@ -756,39 +1073,41 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           ),
           Switch(
             value: value,
-            onChanged: onChanged,
+            onChanged: _isImporting ? null : onChanged,
             activeThumbColor: AppTheme.primaryColor,
           ),
         ],
       );
 
-  // 🔥 构建单选选项
-  Widget _buildRadioOption<T>({
+  Widget _buildRadioOption({
     required String title,
     required String subtitle,
-    required T value,
-    required T groupValue,
-    required ValueChanged<T?> onChanged,
+    required DuplicateHandleMode value,
+    required ValueChanged<DuplicateHandleMode> onChanged,
     required bool isDarkMode,
   }) =>
-      RadioGroup<T>(
-        groupValue: groupValue,
-        onChanged: onChanged,
+      RadioGroup<DuplicateHandleMode>(
+        groupValue: _duplicateMode,
+        onChanged: (selected) {
+          if (selected != null) {
+            onChanged(selected);
+          }
+        },
         child: InkWell(
-          onTap: () => onChanged(value),
+          onTap: _isImporting ? null : () => onChanged(value),
           borderRadius: BorderRadius.circular(8),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
-              children: [
-                Radio<T>(
+              children: <Widget>[
+                Radio<DuplicateHandleMode>(
                   value: value,
                   activeColor: AppTheme.primaryColor,
                 ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                    children: <Widget>[
                       Text(
                         title,
                         style: const TextStyle(
@@ -814,778 +1133,379 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  // 选择文件夹（新方法）
-  Future<void> _selectFolder() async {
-    try {
-      debugPrint('📂 [FlomoImport] 开始选择文件夹');
-      // Android/Desktop: 使用目录选择器
-      debugPrint('📂 [FlomoImport] 调用文件夹选择器');
-      final directoryPath = await FilePicker.platform.getDirectoryPath();
-
-      debugPrint('📂 [FlomoImport] 选择结果: ${directoryPath ?? "用户取消"}');
-
-      if (directoryPath == null) {
-        debugPrint('📂 [FlomoImport] 用户取消选择');
-        return;
-      }
-
-      debugPrint('📂 [FlomoImport] 选择的路径: $directoryPath');
-      final directory = Directory(directoryPath);
-
-      if (!await directory.exists()) {
-        if (mounted) {
-          SnackBarUtils.showError(
-            context,
-            AppLocalizationsSimple.of(context)?.dirNotExist ?? '目录不存在',
-          );
-        }
-        return;
-      }
-
-      // 在目录中查找HTML文件（支持递归查找）
-      debugPrint('🔍 [FlomoImport] 开始扫描文件夹: $directoryPath');
-
-      var files = <FileSystemEntity>[];
-      try {
-        files =
-            await directory.list(recursive: true, followLinks: false).toList();
-        debugPrint('🔍 [FlomoImport] 文件夹中共有 ${files.length} 个项目（包含子文件夹）');
-      } on Object catch (e) {
-        debugPrint('❌ [FlomoImport] 扫描文件夹失败: $e');
-        if (mounted) {
-          SnackBarUtils.showError(context, '扫描文件夹失败: $e');
-        }
-        return;
-      }
-
-      File? htmlFile;
-
-      for (final entity in files) {
-        debugPrint('🔍 [FlomoImport] 检查项目: ${entity.path}');
-        debugPrint(
-          '🔍 [FlomoImport] 项目类型: ${entity is File ? "文件" : entity is Directory ? "文件夹" : "未知"}',
-        );
-
-        if (entity is File) {
-          final fileName = path.basename(entity.path);
-          debugPrint('🔍 [FlomoImport] 文件名: $fileName');
-          debugPrint('🔍 [FlomoImport] 小写文件名: ${fileName.toLowerCase()}');
-          debugPrint(
-            '🔍 [FlomoImport] 是否以.html结尾: ${fileName.toLowerCase().endsWith('.html')}',
-          );
-          debugPrint(
-            '🔍 [FlomoImport] 是否以.htm结尾: ${fileName.toLowerCase().endsWith('.htm')}',
-          );
-
-          if (fileName.toLowerCase().endsWith('.html') ||
-              fileName.toLowerCase().endsWith('.htm')) {
-            htmlFile = entity;
-            debugPrint('✅ [FlomoImport] 找到HTML文件: $fileName');
-            debugPrint('✅ [FlomoImport] HTML文件完整路径: ${entity.path}');
-            break;
-          }
-        }
-      }
-
-      if (htmlFile == null) {
-        debugPrint('❌ [FlomoImport] 未找到HTML文件！');
-        debugPrint('❌ [FlomoImport] 扫描的文件列表:');
-        for (final entity in files) {
-          debugPrint(
-            '   - ${path.basename(entity.path)} (${entity is File ? "文件" : "文件夹"})',
-          );
-        }
-
-        if (mounted) {
-          // 提示用户可以直接选择HTML文件
-          unawaited(
-            showDialog(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: Text(
-                  AppLocalizationsSimple.of(context)?.htmlFileNotFoundTitle ??
-                      '未找到HTML文件',
-                ),
-                content: Text(
-                  AppLocalizationsSimple.of(context)?.htmlFileNotFoundMessage ??
-                      '在选择的文件夹中未找到HTML文件。\n\n'
-                          '这可能是Android文件访问权限问题。\n\n'
-                          '建议：请直接选择HTML文件而不是文件夹。',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(
-                      AppLocalizationsSimple.of(context)?.cancel ?? '取消',
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      _selectFile(); // 直接选择文件
-                    },
-                    child: Text(
-                      AppLocalizationsSimple.of(context)?.selectHtmlFile ??
-                          '选择HTML文件',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-        return;
-      }
-
-      debugPrint('✅ [FlomoImport] 成功选择HTML文件: ${htmlFile.path}');
-
-      setState(() {
-        _selectedDirPath = directoryPath;
-        _selectedFilePath = htmlFile!.path;
-        _selectedFileName = path.basename(htmlFile.path);
-        // 重置图片验证状态
-        _totalImageCount = 0;
-        _existingImageCount = 0;
-        _hasCheckedImages = false;
-      });
-
-      // 预览文件
-      await _previewFile(htmlFile);
-    } on Object catch (e) {
-      if (mounted) {
-        SnackBarUtils.showError(
-          context,
-          '${AppLocalizationsSimple.of(context)?.selectFolderFailed ?? '选择文件夹失败'}: $e',
-        );
-      }
-    }
-  }
-
-  // 选择文件（保留作为备用方案）
-  Future<void> _selectFile() async {
-    try {
-      // 🎯 iOS: 允许访问父文件夹（大厂标准做法）
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['html', 'htm'],
+  Widget _buildStatRow(IconData icon, String text, Color color) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 14))),
+        ],
       );
 
-      if (result == null || result.files.isEmpty) {
+  void _updateOptions({
+    bool? preserveTags,
+    bool? preserveTime,
+    bool? importImages,
+  }) {
+    if (_isImporting) {
+      return;
+    }
+    setState(() {
+      _preserveTags = preserveTags ?? _preserveTags;
+      _preserveTime = preserveTime ?? _preserveTime;
+      _importImages = importImages ?? _importImages;
+    });
+    // 选项只影响解析产出，改完必须重新生成计划，不能沿用旧 planId 提交。
+    if (_sourcePath != null) {
+      unawaited(_runPreview());
+    }
+  }
+
+  void _updateDuplicateMode(DuplicateHandleMode mode) {
+    if (_isImporting || _duplicateMode == mode) {
+      return;
+    }
+    setState(() {
+      _duplicateMode = mode;
+    });
+  }
+
+  void _clearSource() {
+    if (_isImporting) {
+      return;
+    }
+    _previewToken += 1;
+    setState(() {
+      _sourcePath = null;
+      _sourceFileName = null;
+      _isCacheCopy = false;
+      _plan = null;
+      _summary = null;
+      _prepareError = null;
+      _isPreparing = false;
+    });
+  }
+
+  Future<void> _applySource(String htmlPath, {bool cacheCopy = false}) async {
+    // 换源立即让在途预览失效，再清掉旧计划，避免等待期间提交上一份内容。
+    _previewToken += 1;
+    setState(() {
+      _sourcePath = htmlPath;
+      _sourceFileName = path.basename(htmlPath);
+      _isCacheCopy = cacheCopy;
+      _plan = null;
+      _summary = null;
+      _prepareError = null;
+      _isPreparing = false;
+    });
+    await _runPreview();
+  }
+
+  Future<void> _runPreview() async {
+    final sourcePath = _sourcePath;
+    if (sourcePath == null) {
+      return;
+    }
+
+    _previewToken += 1;
+    final token = _previewToken;
+    final prepare = widget.prepare;
+    if (prepare == null) {
+      setState(() {
+        _isPreparing = false;
+        _plan = null;
+        _prepareError = _l10n.flomoServiceUnavailable;
+      });
+      return;
+    }
+
+    setState(() {
+      _isPreparing = true;
+      _plan = null;
+      _summary = null;
+      _prepareError = null;
+    });
+
+    try {
+      final plan = await prepare(File(sourcePath), _options);
+      if (!mounted || token != _previewToken) {
         return;
       }
-
-      final file = File(result.files.first.path!);
-
-      if (!file.existsSync()) {
-        if (mounted) {
-          SnackBarUtils.showError(
-            context,
-            AppLocalizationsSimple.of(context)?.fileNotExist ?? '文件不存在',
-          );
-        }
+      setState(() {
+        _plan = plan;
+        _isPreparing = false;
+      });
+      if (plan.drafts.isEmpty) {
+        SnackBarUtils.showWarning(context, _l10n.noValidNotesInFile);
+      }
+    } on Object catch (error) {
+      if (!mounted || token != _previewToken) {
         return;
       }
-
       setState(() {
-        _selectedFilePath = file.path;
-        _selectedFileName = file.path.split(Platform.pathSeparator).last;
-        // 🔥 设置为文件所在目录，以便查找图片
-        _selectedDirPath = path.dirname(file.path);
-        // 重置图片验证状态
-        _totalImageCount = 0;
-        _existingImageCount = 0;
-        _hasCheckedImages = false;
+        _plan = null;
+        _isPreparing = false;
+        _prepareError = _describeError(error);
       });
-
-      // 预览文件
-      await _previewFile(file);
-    } on Object catch (e) {
-      if (mounted) {
-        SnackBarUtils.showError(
-          context,
-          '${AppLocalizationsSimple.of(context)?.selectFileFailed ?? '选择文件失败'}: $e',
-        );
-      }
     }
   }
 
-  // 预览文件
-  Future<void> _previewFile(File file) async {
+  Future<void> _selectExportFolder() async {
+    if (_isImporting) {
+      return;
+    }
+    final picked = await _pickDirectoryPath();
+    if (picked == null || !mounted) {
+      return;
+    }
+    final directory = Directory(picked);
+    if (!directory.existsSync()) {
+      if (!mounted) {
+        return;
+      }
+      SnackBarUtils.showError(context, _l10n.dirNotExist);
+      return;
+    }
+
+    List<File> htmlFiles;
     try {
-      final content = await file.readAsString();
-      final notes = _parseFlomoHtml(content);
-
-      // 验证图片文件是否存在
-      await _validateImages(file, notes);
-
-      setState(() {
-        _previewNoteCount = notes.length;
-        _previewNotes = notes;
-      });
-
-      if (notes.isEmpty) {
-        if (mounted) {
-          SnackBarUtils.showWarning(
-            context,
-            AppLocalizationsSimple.of(context)?.noValidNotesInFile ??
-                '文件中没有找到有效的笔记内容',
-          );
-        }
+      htmlFiles = _scanHtmlFiles(directory);
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
       }
-    } on Object catch (e) {
-      if (mounted) {
-        SnackBarUtils.showError(
-          context,
-          '${AppLocalizationsSimple.of(context)?.previewFileFailed ?? '预览文件失败'}: $e',
-        );
-      }
-    }
-  }
-
-  // 验证图片文件是否存在
-  Future<void> _validateImages(
-    File htmlFile,
-    List<Map<String, dynamic>> notes,
-  ) async {
-    try {
-      // 优先使用选择的目录路径，否则使用HTML文件所在目录
-      final baseDir = _selectedDirPath ?? path.dirname(htmlFile.path);
-      var totalImages = 0;
-      var existingImages = 0;
-
-      if (kDebugMode) {
-        debugPrint('📁 图片验证基础目录: $baseDir');
-      }
-
-      for (final noteData in notes) {
-        final imagePaths = noteData['imagePaths'] as List<String>? ?? [];
-        totalImages += imagePaths.length;
-
-        for (final relativeImagePath in imagePaths) {
-          final sourceImagePath = path.join(baseDir, relativeImagePath);
-          final sourceImageFile = File(sourceImagePath);
-
-          if (await sourceImageFile.exists()) {
-            existingImages++;
-            if (kDebugMode) {
-              debugPrint('✅ 图片文件存在: $sourceImagePath');
-            }
-          } else {
-            if (kDebugMode) {
-              debugPrint('⚠️ 图片文件不存在: $sourceImagePath');
-            }
-          }
-        }
-      }
-
-      setState(() {
-        _totalImageCount = totalImages;
-        _existingImageCount = existingImages;
-        _hasCheckedImages = true;
-      });
-
-      if (kDebugMode) {
-        debugPrint('📊 图片验证结果: 总计 $totalImages 张，找到 $existingImages 张');
-      }
-    } on Object catch (e) {
-      if (kDebugMode) {
-        debugPrint('❌ 验证图片失败: $e');
-      }
-    }
-  }
-
-  // 解析 Flomo HTML 文件
-  List<Map<String, dynamic>> _parseFlomoHtml(String htmlContent) {
-    final notes = <Map<String, dynamic>>[];
-
-    try {
-      final document = html_parser.parse(htmlContent);
-
-      // Flomo 导出的 HTML 结构：
-      // <div class="memo">
-      //   <div class="time">2025-10-27 11:22:09</div>
-      //   <div class="content"><p>内容</p></div>
-      //   <div class="files"><img src="file/2025-09-14/xxx.jpg" /></div>
-      // </div>
-
-      final memoElements = document.querySelectorAll('.memo');
-
-      if (memoElements.isEmpty) {
-        debugPrint('未找到 .memo 元素，尝试其他选择器');
-        return notes;
-      }
-
-      for (final memoElement in memoElements) {
-        // 提取时间
-        DateTime? createdAt;
-        if (_preserveTime) {
-          final timeElement = memoElement.querySelector('.time');
-          if (timeElement != null) {
-            final timeText = timeElement.text.trim();
-            try {
-              // Flomo 时间格式：2025-10-27 11:22:09
-              createdAt = DateTime.parse(timeText);
-            } on Object catch (e) {
-              debugPrint('解析时间失败: $timeText, 错误: $e');
-            }
-          }
-        }
-
-        // 提取内容
-        final contentElement = memoElement.querySelector('.content');
-        if (contentElement == null) {
-          continue;
-        }
-
-        // 获取所有 p 标签的文本，用换行连接
-        final paragraphs = contentElement.querySelectorAll('p');
-        final contentParts = <String>[];
-
-        for (final p in paragraphs) {
-          final text = p.text.trim();
-          if (text.isNotEmpty) {
-            contentParts.add(text);
-          }
-        }
-
-        if (contentParts.isEmpty) {
-          continue;
-        }
-
-        final content = contentParts.join('\n');
-
-        // 🖼️ 提取图片路径（相对于HTML文件的路径）
-        final imagePaths = <String>[];
-        if (_importImages) {
-          final filesElement = memoElement.querySelector('.files');
-          if (filesElement != null) {
-            final imgElements = filesElement.querySelectorAll('img');
-            for (final img in imgElements) {
-              final src = img.attributes['src'];
-              if (src != null && src.isNotEmpty) {
-                imagePaths.add(src);
-                if (kDebugMode) {
-                  debugPrint('找到图片: $src');
-                }
-              }
-            }
-          }
-        }
-
-        // 提取标签（以 # 开头的文本）
-        final tags = <String>[];
-        if (_preserveTags) {
-          // 匹配 #标签 或 #标签/子标签 格式
-          // 排除中文标点符号：，。！？；：、""''（）【】《》
-          final tagRegex = RegExp(r'#([^\s#，。！？；：、""' '（）【】《》.,!?;:()[]<>]+)');
-          final matches = tagRegex.allMatches(content);
-
-          if (kDebugMode) {
-            debugPrint(
-              '📝 笔记内容预览: ${content.substring(0, content.length > 50 ? 50 : content.length)}...',
-            );
-            debugPrint('🔍 找到 ${matches.length} 个标签匹配');
-          }
-
-          for (final match in matches) {
-            var tag = match.group(1);
-            if (tag != null) {
-              // 移除标签末尾可能的标点符号
-              tag = tag.replaceAll(
-                RegExp('[，。！？；：、""' r'（）【】《》.,!?;:()[]<>]+$'),
-                '',
-              );
-              if (tag.isNotEmpty && !tags.contains(tag)) {
-                tags.add(tag);
-                if (kDebugMode) {
-                  debugPrint('  ✅ 提取标签: #$tag');
-                }
-              }
-            }
-          }
-
-          if (kDebugMode && tags.isEmpty && content.contains('#')) {
-            debugPrint('  ⚠️ 内容包含#但未提取到标签');
-          }
-        }
-
-        // 从内容中移除标签行（如果整行只有标签）
-        var cleanContent = content;
-        if (_preserveTags && tags.isNotEmpty) {
-          // 如果某一行只包含标签，可以选择移除
-          final lines = cleanContent.split('\n');
-          final cleanLines = lines.where((line) {
-            final trimmed = line.trim();
-            // 保留不是纯标签的行
-            return !RegExp(r'^#[^\s#]+(\s+#[^\s#]+)*$').hasMatch(trimmed);
-          }).toList();
-
-          if (cleanLines.isNotEmpty) {
-            cleanContent = cleanLines.join('\n');
-          }
-        }
-
-        // 如果清理后内容为空，使用原内容
-        if (cleanContent.trim().isEmpty) {
-          cleanContent = content;
-        }
-
-        notes.add({
-          'content': cleanContent.trim(),
-          'tags': tags,
-          'createdAt': createdAt,
-          'imagePaths': imagePaths, // 添加图片路径列表
-        });
-      }
-    } on Object catch (e) {
-      debugPrint('解析 Flomo HTML 失败: $e');
-    }
-
-    return notes;
-  }
-
-  // 开始导入
-  Future<void> _startImport() async {
-    if (_selectedFilePath == null) {
       SnackBarUtils.showError(
         context,
-        AppLocalizationsSimple.of(context)?.pleaseSelectFileFirst ?? '请先选择文件',
+        '${_l10n.selectFolderFailed}: ${_describeError(error)}',
       );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    if (htmlFiles.isEmpty) {
+      await _showHtmlNotFoundDialog();
+      return;
+    }
+
+    final chosen = await _chooseHtmlFile(htmlFiles, root: picked);
+    if (chosen == null || !mounted) {
+      return;
+    }
+    await _applySource(chosen.path);
+  }
+
+  Future<void> _selectHtmlFile() async {
+    if (_isImporting) {
+      return;
+    }
+    String? picked;
+    try {
+      picked = await _pickHtmlPath();
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      SnackBarUtils.showError(
+        context,
+        '${_l10n.selectFileFailed}: ${_describeError(error)}',
+      );
+      return;
+    }
+    if (picked == null || !mounted) {
+      return;
+    }
+    final file = File(picked);
+    if (!file.existsSync()) {
+      if (!mounted) {
+        return;
+      }
+      SnackBarUtils.showError(context, _l10n.fileNotExist);
+      return;
+    }
+    final cacheCopy = await _looksLikeCacheCopy(picked);
+    if (!mounted) {
+      return;
+    }
+    await _applySource(picked, cacheCopy: cacheCopy);
+  }
+
+  Future<String?> _pickHtmlPath() async {
+    final picker = widget.pickHtmlFile;
+    if (picker != null) {
+      return picker();
+    }
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: <String>['html', 'htm'],
+    );
+    if (result == null || result.files.isEmpty) {
+      return null;
+    }
+    return result.files.first.path;
+  }
+
+  Future<String?> _pickDirectoryPath() async {
+    final picker = widget.pickExportDirectory;
+    if (picker != null) {
+      return picker();
+    }
+    return FilePicker.platform.getDirectoryPath();
+  }
+
+  /// 递归收集目录里的 HTML。
+  ///
+  /// 用同步遍历：导出目录通常只有几百个文件，同步列目录能把「选完目录立刻
+  /// 预览」的状态收敛在一帧内，避免异步链被打断后留下过期的准备态。
+  List<File> _scanHtmlFiles(Directory directory) {
+    final entities = directory.listSync(recursive: true, followLinks: false);
+    final htmlFiles = entities
+        .whereType<File>()
+        .where((file) => _isHtmlPath(file.path))
+        .toList();
+    htmlFiles.sort(
+      (a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()),
+    );
+    return htmlFiles;
+  }
+
+  Future<File?> _chooseHtmlFile(List<File> htmlFiles, {required String root}) {
+    if (htmlFiles.length == 1) {
+      return Future<File?>.value(htmlFiles.first);
+    }
+    final l10n = _l10n;
+    return showDialog<File>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.flomoChooseHtmlTitle),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: (htmlFiles.length * 56.0).clamp(112.0, 360.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                _format(l10n.flomoChooseHtmlMessage, <String, String>{
+                  'count': '${htmlFiles.length}',
+                }),
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: htmlFiles.length,
+                  itemBuilder: (context, index) {
+                    final file = htmlFiles[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.insert_drive_file, size: 20),
+                      title: Text(
+                        path.relative(file.path, from: root),
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                      onTap: () => Navigator.of(dialogContext).pop(file),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showHtmlNotFoundDialog() async {
+    final l10n = _l10n;
+    final selectFile = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.htmlFileNotFoundTitle),
+        content: Text(l10n.htmlFileNotFoundMessage),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.selectHtmlFile),
+          ),
+        ],
+      ),
+    );
+    if (mounted && (selectFile ?? false)) {
+      await _selectHtmlFile();
+    }
+  }
+
+  Future<bool> _looksLikeCacheCopy(String filePath) async {
+    final resolver = widget.resolveCacheRoot;
+    String? cacheRoot;
+    if (resolver != null) {
+      cacheRoot = await resolver();
+    } else {
+      try {
+        cacheRoot = (await getTemporaryDirectory()).path;
+      } on Object {
+        cacheRoot = null;
+      }
+    }
+    if (cacheRoot == null || cacheRoot.isEmpty) {
+      return false;
+    }
+    return path.isWithin(cacheRoot, filePath);
+  }
+
+  Future<void> _startImport() async {
+    if (_isImporting || _isPreparing) {
+      return;
+    }
+    final plan = _plan;
+    if (plan == null) {
+      SnackBarUtils.showError(context, _l10n.flomoPreviewFirst);
+      return;
+    }
+    if (widget.commit == null) {
+      SnackBarUtils.showError(context, _l10n.flomoServiceUnavailable);
       return;
     }
 
     setState(() {
       _isImporting = true;
+      _summary = null;
     });
-
     try {
-      final file = File(_selectedFilePath!);
-      final content = await file.readAsString();
-      if (!mounted) {
-        return;
-      }
-      final notes = _parseFlomoHtml(content);
-
-      if (notes.isEmpty) {
-        throw Exception(
-          AppLocalizationsSimple.of(context)?.noValidNotesInFile ??
-              '文件中没有找到有效的笔记内容',
-        );
-      }
-
-      // 🔥 重复检测
-      var notesToImport = notes;
-      final skippedDuplicates = <DuplicateInfo>[];
-
-      if (_enableDuplicateCheck &&
-          _duplicateMode != DuplicateHandleMode.importAll) {
-        if (kDebugMode) {
-          debugPrint('🔍 开始重复检测...');
-        }
-
-        // 获取现有笔记
-        if (!mounted) {
-          return;
-        }
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
-        final existingNotes = appProvider.notes;
-
-        // 检测重复
-        final duplicates = await _detectDuplicates(notes, existingNotes);
-
-        if (duplicates.isNotEmpty) {
-          if (_duplicateMode == DuplicateHandleMode.autoSkip) {
-            // 自动跳过所有重复
-            skippedDuplicates.addAll(duplicates);
-            final duplicateContents =
-                duplicates.map((d) => d.newNote['content'] as String).toSet();
-            notesToImport = notes
-                .where((n) => !duplicateContents.contains(n['content']))
-                .toList();
-
-            if (kDebugMode) {
-              debugPrint('⏭️ 自动跳过 ${duplicates.length} 条重复笔记');
-            }
-          } else if (_duplicateMode == DuplicateHandleMode.askMe) {
-            // 询问用户
-            final result = await _showDuplicateDialog(duplicates);
+      var skipped = <String>{};
+      var importAll = false;
+      switch (_duplicateMode) {
+        case DuplicateHandleMode.autoSkip:
+          skipped = plan.duplicates.map((item) => item.sourceKey).toSet();
+          break;
+        case DuplicateHandleMode.importAll:
+          importAll = true;
+          break;
+        case DuplicateHandleMode.askMe:
+          if (plan.duplicates.isNotEmpty) {
+            final decision = await _askDuplicates(plan);
             if (!mounted) {
               return;
             }
-
-            if (result == null) {
-              // 用户取消
-              throw Exception(
-                AppLocalizationsSimple.of(context)?.userCancelledImport ??
-                    '用户取消导入',
-              );
+            if (decision == null) {
+              SnackBarUtils.showInfo(context, _l10n.flomoImportCancelled);
+              return;
             }
-
-            // 处理用户选择
-            final toSkip = result.where((d) => !d.shouldImport).toList();
-            final toImport = result.where((d) => d.shouldImport).toList();
-
-            skippedDuplicates.addAll(toSkip);
-
-            // 过滤要导入的笔记
-            final skipContents =
-                toSkip.map((d) => d.newNote['content'] as String).toSet();
-            notesToImport = notes
-                .where((n) => !skipContents.contains(n['content']))
-                .toList();
-
-            if (kDebugMode) {
-              debugPrint(
-                '⏭️ 用户选择跳过 ${toSkip.length} 条，导入 ${toImport.length} 条重复笔记',
-              );
-            }
+            skipped = decision;
           }
-        }
+          break;
       }
-
-      // 获取HTML文件所在目录（用于定位图片文件）
-      // 优先使用选择的目录路径，否则使用HTML文件所在目录
-      final htmlDir = _selectedDirPath ?? path.dirname(_selectedFilePath!);
-
-      if (kDebugMode) {
-        debugPrint('📁 导入基础目录: $htmlDir');
-      }
-
-      // 获取应用图片存储目录
-      final appDir = await getApplicationDocumentsDirectory();
-      final imagesDir = Directory('${appDir.path}/images');
-      if (!await imagesDir.exists()) {
-        await imagesDir.create(recursive: true);
-      }
-
-      // 导入笔记
-      const uuid = Uuid();
-      var importedCount = 0;
-      var importedImageCount = 0;
-
-      for (final noteData in notesToImport) {
-        try {
-          final now = DateTime.now();
-          final createdAt = noteData['createdAt'] as DateTime? ?? now;
-          var noteContent = noteData['content'] as String;
-
-          // 🖼️ 处理图片
-          final imagePaths = noteData['imagePaths'] as List<String>? ?? [];
-          if (imagePaths.isNotEmpty && _importImages) {
-            final imageMarkdowns = <String>[];
-
-            for (final relativeImagePath in imagePaths) {
-              try {
-                // 构建源图片的完整路径
-                final sourceImagePath = path.join(htmlDir, relativeImagePath);
-                final sourceImageFile = File(sourceImagePath);
-
-                if (await sourceImageFile.exists()) {
-                  // 生成新的图片文件名
-                  final timestamp = DateTime.now().millisecondsSinceEpoch;
-                  final extension = path.extension(relativeImagePath);
-                  final newFileName =
-                      'flomo_${timestamp}_$importedImageCount$extension';
-                  final targetImagePath =
-                      path.join(imagesDir.path, newFileName);
-
-                  // 复制图片到应用目录
-                  await sourceImageFile.copy(targetImagePath);
-                  importedImageCount++;
-
-                  // 生成Markdown图片引用（使用相对路径，避免升级后路径失效）
-                  // ⚠️ 重要：不要使用绝对路径，因为iOS应用容器UUID会在每次安装时改变
-                  final mdCode = '![图片](images/$newFileName)';
-                  imageMarkdowns.add(mdCode);
-
-                  if (kDebugMode) {
-                    debugPrint('✅ 成功导入图片: $relativeImagePath -> $newFileName');
-                  }
-                } else {
-                  if (kDebugMode) {
-                    debugPrint('⚠️ 图片文件不存在: $sourceImagePath');
-                  }
-                }
-              } on Object catch (e) {
-                if (kDebugMode) {
-                  debugPrint('❌ 复制图片失败: $relativeImagePath, 错误: $e');
-                }
-              }
-            }
-
-            // 将图片Markdown添加到笔记内容末尾
-            if (imageMarkdowns.isNotEmpty) {
-              noteContent = '$noteContent\n\n${imageMarkdowns.join('\n')}';
-            }
-          }
-
-          final note = Note(
-            id: uuid.v4(),
-            content: noteContent,
-            createdAt: createdAt,
-            updatedAt: createdAt, // 使用原始创建时间作为更新时间，保持时间一致性
-            tags: noteData['tags'] as List<String>,
-          );
-
-          await _databaseService.saveNote(note);
-          importedCount++;
-        } on Object catch (e) {
-          if (kDebugMode) {
-            debugPrint('导入笔记失败: $e');
-          }
-        }
-      }
-
-      // 保存导入历史
-      await _preferencesService.saveImportHistory(
-        _selectedFileName ?? 'flomo_export.html',
-        importedCount,
-        'Flomo HTML',
-      );
-
-      // 🔥 刷新笔记列表（关键！否则主页看不到新笔记）
-      if (mounted) {
-        final appProvider = Provider.of<AppProvider>(context, listen: false);
-        // 导入后按当前窗口刷新：整库回填会把分页状态归零，
-        // 下一次滚动又从第 1 页追加，列表里留下重复段
-        await appProvider.refreshLoadedNotesWindow();
-
-        if (kDebugMode) {
-          debugPrint('✅ 已刷新笔记列表，主页将显示最新导入的笔记');
-        }
-      }
-
-      if (mounted) {
-        // 显示成功对话框
-        final missingImageCount = _totalImageCount - importedImageCount;
-        final skippedCount = skippedDuplicates.length;
-
-        await showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Row(
-              children: [
-                Icon(
-                  Icons.check_circle,
-                  color: Colors.green.shade600,
-                  size: 28,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  AppLocalizationsSimple.of(context)?.importSuccessful ??
-                      '导入成功',
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppLocalizationsSimple.of(context)?.importedFromFlomo ??
-                      '成功从 Flomo 导入：',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _buildStatRow(
-                  Icons.description,
-                  '$importedCount 条笔记',
-                  Colors.blue,
-                ),
-                if (_importImages && _totalImageCount > 0) ...[
-                  const SizedBox(height: 8),
-                  _buildStatRow(
-                    Icons.image,
-                    '$importedImageCount 张图片${_totalImageCount > 0 ? ' (共 $_totalImageCount 张)' : ''}',
-                    importedImageCount == _totalImageCount
-                        ? Colors.green
-                        : Colors.orange,
-                  ),
-                ],
-                // 🔥 重复笔记统计
-                if (skippedCount > 0) ...[
-                  const SizedBox(height: 8),
-                  _buildStatRow(
-                    Icons.filter_alt_outlined,
-                    '跳过重复 $skippedCount 条',
-                    Colors.grey,
-                  ),
-                ],
-                if (missingImageCount > 0) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade50,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: Colors.orange.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber,
-                          size: 18,
-                          color: Colors.orange.shade700,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '$missingImageCount 张图片未找到',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.orange.shade900,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                // 🔥 查看重复详情按钮
-                if (skippedCount > 0) ...[
-                  const SizedBox(height: 12),
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      _showSkippedDetailsDialog(skippedDuplicates);
-                    },
-                    icon: const Icon(Icons.info_outline, size: 16),
-                    label: Text(
-                      AppLocalizationsSimple.of(context)
-                              ?.viewSkippedDuplicates ??
-                          '查看跳过的重复笔记',
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, 30),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  Navigator.pop(context); // 返回到上一页
-                },
-                child:
-                    Text(AppLocalizationsSimple.of(context)?.confirm ?? '确定'),
-              ),
-            ],
-          ),
-        );
-      }
-    } on Object catch (e) {
-      if (mounted) {
-        SnackBarUtils.showError(
-          context,
-          '${AppLocalizationsSimple.of(context)?.importFailed ?? '导入失败'}: $e',
-        );
-      }
+      await _commitPlan(plan, skippedSourceKeys: skipped, importAll: importAll);
     } finally {
       if (mounted) {
         setState(() {
@@ -1595,197 +1515,129 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     }
   }
 
-  // 构建统计行组件
-  Widget _buildStatRow(IconData icon, String text, Color color) => Row(
-        children: [
-          Icon(icon, size: 20, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
-        ],
+  Future<void> _retryImport() async {
+    if (_isImporting) {
+      return;
+    }
+    final plan = _plan;
+    if (plan == null || widget.commit == null) {
+      return;
+    }
+    setState(() {
+      _isImporting = true;
+      _summary = null;
+    });
+    try {
+      await _commitPlan(
+        plan,
+        skippedSourceKeys: _lastSkippedKeys,
+        importAll: _lastImportAll,
       );
-
-  // 🔥 计算笔记内容哈希（用于重复检测）
-  String _calculateContentHash(String content) {
-    // 标准化内容：去除首尾空格、统一换行符
-    final normalized = content.trim().replaceAll('\r\n', '\n');
-    final bytes = utf8.encode(normalized);
-    final hash = md5.convert(bytes);
-    return hash.toString();
-  }
-
-  // 🔥 检测重复笔记
-  Future<List<DuplicateInfo>> _detectDuplicates(
-    List<Map<String, dynamic>> notesToImport,
-    List<Note> existingNotes,
-  ) async {
-    final duplicates = <DuplicateInfo>[];
-
-    for (final noteData in notesToImport) {
-      final content = noteData['content'] as String;
-      final createdAt = noteData['createdAt'] as DateTime?;
-      final contentHash = _calculateContentHash(content);
-
-      for (final existingNote in existingNotes) {
-        final existingHash = _calculateContentHash(existingNote.content);
-
-        // 检测内容是否相同
-        if (contentHash == existingHash) {
-          DuplicateType type;
-
-          // 检测时间是否也相同
-          if (createdAt != null &&
-              existingNote.createdAt.difference(createdAt).abs().inSeconds <
-                  60) {
-            // 时间差小于1分钟，认为是精确匹配
-            type = DuplicateType.exact;
-          } else {
-            // 仅内容相同
-            type = DuplicateType.contentOnly;
-          }
-
-          duplicates.add(
-            DuplicateInfo(
-              newNote: noteData,
-              existingNote: existingNote,
-              type: type,
-            ),
-          );
-
-          break; // 找到重复就跳出内层循环
-        }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+        });
       }
     }
+  }
 
-    if (kDebugMode) {
-      debugPrint('🔍 重复检测结果: 发现 ${duplicates.length} 条重复笔记');
-      for (final dup in duplicates) {
-        final content = dup.newNote['content'].toString();
-        final preview =
-            content.length > 20 ? '${content.substring(0, 20)}...' : content;
-        debugPrint(
-          '  - ${dup.type == DuplicateType.exact ? '精确匹配' : '仅内容相同'}: $preview',
+  Future<void> _commitPlan(
+    FlomoImportPlan plan, {
+    required Set<String> skippedSourceKeys,
+    required bool importAll,
+  }) async {
+    final commit = widget.commit;
+    if (commit == null) {
+      return;
+    }
+    _lastSkippedKeys = skippedSourceKeys;
+    _lastImportAll = importAll;
+
+    try {
+      final summary = await commit(
+        plan,
+        skippedSourceKeys: skippedSourceKeys,
+        importAll: importAll,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _summary = summary;
+      });
+      // 只有真正写入了笔记才刷新首页与记历史：全部重复时不动列表、不产生记录。
+      if (summary.importedNotes > 0) {
+        await _recordCommittedNotes(summary.importedNotes);
+      }
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _summary = FlomoImportSummary.failed(
+          warnings: <FlomoImportIssue>[FlomoImportIssue(_describeError(error))],
         );
-      }
+      });
     }
-
-    return duplicates;
   }
 
-  // 🔥 显示重复笔记确认对话框
-  Future<List<DuplicateInfo>?> _showDuplicateDialog(
-    List<DuplicateInfo> duplicates,
-  ) async {
+  Future<void> _recordCommittedNotes(int importedNotes) async {
+    try {
+      await _writeImportHistory(importedNotes);
+    } on Object catch (error) {
+      debugPrint('保存 flomo 导入历史失败: $error');
+    }
+    if (!mounted) {
+      return;
+    }
+    try {
+      final provider = Provider.of<AppProvider>(context, listen: false);
+      await provider.refreshLoadedNotesWindow();
+    } on Object catch (error) {
+      debugPrint('刷新 flomo 导入结果失败: $error');
+    }
+  }
+
+  Future<void> _writeImportHistory(int importedNotes) {
+    final writer = widget.saveImportHistory;
+    if (writer != null) {
+      return writer(
+        _sourceFileName ?? 'flomo_export.html',
+        importedNotes,
+        'Flomo HTML',
+      );
+    }
+    return _preferencesService.saveImportHistory(
+      _sourceFileName ?? 'flomo_export.html',
+      importedNotes,
+      'Flomo HTML',
+    );
+  }
+
+  Future<Set<String>?> _askDuplicates(FlomoImportPlan plan) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
-    return showDialog<List<DuplicateInfo>>(
+    return showDialog<Set<String>>(
       context: context,
-      builder: (context) => _DuplicateConfirmDialog(
-        duplicates: duplicates,
-        isDarkMode: isDarkMode,
-      ),
+      builder: (dialogContext) =>
+          _DuplicateConfirmDialog(plan: plan, isDarkMode: isDarkMode),
     );
   }
 
-  // 🔥 显示跳过的重复笔记详情
-  void _showSkippedDetailsDialog(List<DuplicateInfo> skipped) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.info_outline, color: AppTheme.primaryColor),
-            const SizedBox(width: 8),
-            Text(
-              AppLocalizationsSimple.of(context)?.skippedDuplicates ??
-                  '跳过的重复笔记',
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          // A-11：给列表有限高度（内部滚动），不再用 shrinkWrap 全量测量
-          height: (skipped.length * 72.0).clamp(72.0, 320.0),
-          child: ListView.separated(
-            itemCount: skipped.length,
-            separatorBuilder: (context, index) => const Divider(),
-            itemBuilder: (context, index) {
-              final dup = skipped[index];
-              final content = dup.newNote['content'] as String;
-              final newTime = dup.newNote['createdAt'] as DateTime?;
-
-              return ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: dup.type == DuplicateType.exact
-                        ? Colors.red.shade100
-                        : Colors.orange.shade100,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    dup.type == DuplicateType.exact
-                        ? Icons.check_circle_outline
-                        : Icons.content_copy,
-                    color: dup.type == DuplicateType.exact
-                        ? Colors.red.shade700
-                        : Colors.orange.shade700,
-                    size: 20,
-                  ),
-                ),
-                title: Text(
-                  content.length > 40
-                      ? '${content.substring(0, 40)}...'
-                      : content,
-                  style: const TextStyle(fontSize: 14),
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 4),
-                    Text(
-                      dup.type == DuplicateType.exact ? '精确匹配' : '内容相同',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: dup.type == DuplicateType.exact
-                            ? Colors.red.shade700
-                            : Colors.orange.shade700,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (newTime != null)
-                      Text(
-                        '时间: ${DateFormat('yyyy-MM-dd HH:mm').format(newTime)}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                      ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizationsSimple.of(context)?.close ?? '关闭'),
-          ),
-        ],
-      ),
-    );
-  }
+  bool _isAllDuplicates(FlomoImportSummary summary) =>
+      summary.importedNotes == 0 &&
+      summary.failedNotes == 0 &&
+      summary.skippedDuplicates > 0;
 }
 
-// 🔥 重复笔记确认对话框
+/// 重复笔记确认对话框。
+///
+/// 默认全部勾选为「导入」，取消勾选的按 [FlomoDuplicateCandidate.sourceKey]
+/// 组成跳过集合返回；直接关闭对话框返回 null，表示本次不导入。
 class _DuplicateConfirmDialog extends StatefulWidget {
-  const _DuplicateConfirmDialog({
-    required this.duplicates,
-    required this.isDarkMode,
-  });
-  final List<DuplicateInfo> duplicates;
+  const _DuplicateConfirmDialog({required this.plan, required this.isDarkMode});
+
+  final FlomoImportPlan plan;
   final bool isDarkMode;
 
   @override
@@ -1794,41 +1646,56 @@ class _DuplicateConfirmDialog extends StatefulWidget {
 }
 
 class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
-  late List<DuplicateInfo> _duplicates;
-  bool _selectAll = false;
+  final Set<String> _selected = <String>{};
+  late final Map<String, FlomoImportDraft> _draftsByKey;
 
   @override
   void initState() {
     super.initState();
-    _duplicates = List.from(widget.duplicates);
+    _draftsByKey = <String, FlomoImportDraft>{
+      for (final draft in widget.plan.drafts) draft.sourceKey: draft,
+    };
+    for (final candidate in widget.plan.duplicates) {
+      _selected.add(candidate.sourceKey);
+    }
   }
+
+  AppLocalizationsSimple get _l10n =>
+      AppLocalizationsSimple.of(context) ??
+      AppLocalizationsSimple(const Locale('zh'));
+
+  Set<String> get _skippedKeys => widget.plan.duplicates
+      .map((candidate) => candidate.sourceKey)
+      .where((key) => !_selected.contains(key))
+      .toSet();
 
   @override
   Widget build(BuildContext context) {
-    final exactCount =
-        _duplicates.where((d) => d.type == DuplicateType.exact).length;
-    final contentOnlyCount =
-        _duplicates.where((d) => d.type == DuplicateType.contentOnly).length;
-    final selectedCount = _duplicates.where((d) => d.shouldImport).length;
+    final duplicates = widget.plan.duplicates;
+    final exactCount = duplicates
+        .where((item) => item.kind == FlomoDuplicateKind.exact)
+        .length;
+    final contentOnlyCount = duplicates.length - exactCount;
+    final allSelected = _selected.length == duplicates.length;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          // 标题栏
+        children: <Widget>[
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: widget.isDarkMode
                   ? AppTheme.primaryColor.withValues(alpha: 0.1)
                   : Colors.orange.shade50,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
             ),
             child: Row(
-              children: [
+              children: <Widget>[
                 Icon(
                   Icons.warning_amber_rounded,
                   color: Colors.orange.shade700,
@@ -1838,21 +1705,22 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '发现重复笔记',
-                        style: TextStyle(
+                    children: <Widget>[
+                      Text(
+                        _l10n.flomoDuplicatesTitle,
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '共 ${_duplicates.length} 条 (精确: $exactCount, 内容相同: $contentOnlyCount)',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.grey[600],
-                        ),
+                        _format(_l10n.flomoDuplicatesCount, <String, String>{
+                          'count': '${duplicates.length}',
+                          'exact': '$exactCount',
+                          'same': '$contentOnlyCount',
+                        }),
+                        style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                       ),
                     ],
                   ),
@@ -1860,42 +1728,37 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
               ],
             ),
           ),
-
-          // 说明文字
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: Row(
-              children: [
+              children: <Widget>[
                 Icon(Icons.info_outline, size: 16, color: Colors.blue[700]),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '选中的笔记将被导入，未选中的将跳过',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey[600],
-                    ),
+                    _l10n.flomoDuplicateHint,
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                   ),
                 ),
               ],
             ),
           ),
-
-          // 全选按钮
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: CheckboxListTile(
-              value: _selectAll,
+              value: allSelected,
               onChanged: (value) {
                 setState(() {
-                  _selectAll = value ?? false;
-                  for (final dup in _duplicates) {
-                    dup.shouldImport = _selectAll;
+                  _selected.clear();
+                  if (value ?? false) {
+                    for (final candidate in duplicates) {
+                      _selected.add(candidate.sourceKey);
+                    }
                   }
                 });
               },
               title: Text(
-                _selectAll ? '取消全选' : '全选',
+                allSelected ? _l10n.flomoDeselectAll : _l10n.flomoSelectAll,
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -1905,49 +1768,56 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
               activeColor: AppTheme.primaryColor,
             ),
           ),
-
           const Divider(height: 1),
-
-          // 重复笔记列表（Flexible 已提供有限高度，A-11 去掉 shrinkWrap）
           Flexible(
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: _duplicates.length,
+              itemCount: duplicates.length,
               separatorBuilder: (context, index) =>
                   const Divider(height: 1, indent: 60),
               itemBuilder: (context, index) {
-                final dup = _duplicates[index];
-                final newContent = dup.newNote['content'] as String;
-                final newTime = dup.newNote['createdAt'] as DateTime?;
+                final candidate = duplicates[index];
+                final draft = _draftsByKey[candidate.sourceKey];
+                final createdAt = draft?.createdAt;
+                final content = draft?.content.trim() ?? '';
+                final preview = content.isEmpty
+                    ? _l10n.flomoImageOnlyDraft
+                    : content.length > 30
+                        ? '${content.substring(0, 30)}...'
+                        : content;
+                final isExact = candidate.kind == FlomoDuplicateKind.exact;
 
                 return CheckboxListTile(
-                  value: dup.shouldImport,
+                  value: _selected.contains(candidate.sourceKey),
                   onChanged: (value) {
                     setState(() {
-                      dup.shouldImport = value ?? false;
-                      _selectAll = _duplicates.every((d) => d.shouldImport);
+                      if (value ?? false) {
+                        _selected.add(candidate.sourceKey);
+                      } else {
+                        _selected.remove(candidate.sourceKey);
+                      }
                     });
                   },
                   controlAffinity: ListTileControlAffinity.leading,
                   activeColor: AppTheme.primaryColor,
                   title: Row(
-                    children: [
+                    children: <Widget>[
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: dup.type == DuplicateType.exact
+                          color: isExact
                               ? Colors.red.shade100
                               : Colors.orange.shade100,
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          dup.type == DuplicateType.exact ? '精确匹配' : '内容相同',
+                          isExact ? _l10n.exactMatch : _l10n.contentOnly,
                           style: TextStyle(
                             fontSize: 11,
-                            color: dup.type == DuplicateType.exact
+                            color: isExact
                                 ? Colors.red.shade700
                                 : Colors.orange.shade700,
                             fontWeight: FontWeight.w600,
@@ -1957,9 +1827,7 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          newContent.length > 30
-                              ? '${newContent.substring(0, 30)}...'
-                              : newContent,
+                          preview,
                           style: const TextStyle(fontSize: 14),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1967,64 +1835,57 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                       ),
                     ],
                   ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 4),
-                      if (newTime != null)
-                        Text(
-                          '待导入: ${DateFormat('yyyy-MM-dd HH:mm').format(newTime)}',
-                          style:
-                              TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  subtitle: createdAt == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '${_l10n.toImport}: '
+                            '${DateFormat('yyyy-MM-dd HH:mm').format(createdAt)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
                         ),
-                      Text(
-                        '已存在: ${DateFormat('yyyy-MM-dd HH:mm').format(dup.existingNote.createdAt)}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                    ],
-                  ),
-                  isThreeLine: true,
                 );
               },
             ),
           ),
-
           const Divider(height: 1),
-
-          // 底部按钮
           Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
-              children: [
+              children: <Widget>[
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () {
-                      // 全部跳过
-                      for (final dup in _duplicates) {
-                        dup.shouldImport = false;
-                      }
-                      Navigator.pop(context, _duplicates);
+                      Navigator.of(context).pop(
+                        Set<String>.of(
+                          duplicates.map((item) => item.sourceKey),
+                        ),
+                      );
                     },
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
-                    child: Text(
-                      AppLocalizationsSimple.of(context)?.skipAll ?? '全部跳过',
-                    ),
+                    child: Text(_l10n.skipAll),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(context, _duplicates);
-                    },
+                    onPressed: () => Navigator.of(context).pop(_skippedKeys),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     child: Text(
-                      selectedCount > 0 ? '导入选中 ($selectedCount)' : '确定',
+                      _selected.isEmpty
+                          ? _l10n.confirm
+                          : _format(_l10n.flomoImportSelected, <String, String>{
+                              'count': '${_selected.length}',
+                            }),
                     ),
                   ),
                 ),
@@ -2035,4 +1896,26 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
       ),
     );
   }
+}
+
+bool _isHtmlPath(String filePath) {
+  final lower = filePath.toLowerCase();
+  return lower.endsWith('.html') || lower.endsWith('.htm');
+}
+
+String _format(String template, Map<String, String> values) {
+  var result = template;
+  values.forEach((key, value) {
+    result = result.replaceAll('{$key}', value);
+  });
+  return result;
+}
+
+String _describeError(Object error) {
+  final text = error.toString();
+  const prefix = 'Exception: ';
+  if (text.startsWith(prefix)) {
+    return text.substring(prefix.length);
+  }
+  return text;
 }

@@ -1811,6 +1811,143 @@ class Translations {
     'skipAll': {'zh': '全部跳过', 'en': 'Skip All'},
     'toImport': {'zh': '待导入', 'en': 'To Import'},
     'existing': {'zh': '已存在', 'en': 'Existing'},
+    'close': {'zh': '关闭', 'en': 'Close'},
+
+    // ===== Flomo 导入（FLOMO-03 页面改造） =====
+    'flomoChooseHtmlTitle': {
+      'zh': '选择要导入的 HTML 文件',
+      'en': 'Choose the HTML file to import',
+    },
+    'flomoChooseHtmlMessage': {
+      'zh': '导出目录里有 {count} 个 HTML 文件，请选择要导入的那一个。',
+      'en':
+          'The export folder contains {count} HTML files. Choose the one to import.',
+    },
+    'flomoPreparing': {
+      'zh': '正在解析并检查重复…',
+      'en': 'Parsing and checking duplicates…',
+    },
+    'flomoPreviewFirst': {
+      'zh': '请先完成预览再导入',
+      'en': 'Preview the file before importing',
+    },
+    'flomoPreviewSummary': {
+      'zh': '共 {count} 条可导入笔记',
+      'en': '{count} notes ready to import',
+    },
+    'flomoSourceDraftCount': {
+      'zh': '预计导入 {count} 条笔记',
+      'en': '{count} notes to import',
+    },
+    'flomoDuplicateSummary': {
+      'zh': '其中 {count} 条与已有笔记重复',
+      'en': '{count} of them duplicate existing notes',
+    },
+    'flomoAttachmentSource': {
+      'zh': '附件目录：{path}',
+      'en': 'Attachment folder: {path}',
+    },
+    'flomoAttachmentSourceUnreliable': {
+      'zh': '附件目录（缓存副本，可能不可用）：{path}',
+      'en': 'Attachment folder (cached copy, may be unavailable): {path}',
+    },
+    'flomoCachedCopyTitle': {
+      'zh': '只取得 HTML 缓存副本',
+      'en': 'Only the cached HTML copy was picked',
+    },
+    'flomoCachedCopyMessage': {
+      'zh':
+          '文件选择器只返回了 HTML 的缓存副本，旁边的 file 目录不会被一起带过来，图片可能无法导入。请补选解压后的来源目录，按原始 HTML 及其同级 file 目录读取附件。',
+      'en':
+          'The file picker returned only a cached copy of the HTML. The neighbouring file folder is not included, so images may be missing. Choose the unzipped source folder so attachments are read from the original HTML and its sibling file folder.',
+    },
+    'flomoChooseSourceFolder': {
+      'zh': '补选来源目录',
+      'en': 'Choose source folder',
+    },
+    'flomoChangeFile': {'zh': '更换文件', 'en': 'Change file'},
+    'flomoChangeFolder': {
+      'zh': '更换导出目录',
+      'en': 'Change export folder',
+    },
+    'flomoParseWarnings': {
+      'zh': '解析提示（{count} 条）',
+      'en': 'Parser notes ({count})',
+    },
+    'flomoRetryPreview': {'zh': '重新预览', 'en': 'Preview again'},
+    'flomoImageOnlyDraft': {
+      'zh': '（纯图片笔记）',
+      'en': '(image-only note)',
+    },
+    'flomoDraftImages': {
+      'zh': '{count} 张图片',
+      'en': '{count} image(s)',
+    },
+    'flomoMoreIssues': {
+      'zh': '还有 {count} 条未显示',
+      'en': '{count} more not shown',
+    },
+    'flomoResultCompleted': {'zh': '导入完成', 'en': 'Import completed'},
+    'flomoResultPartial': {'zh': '部分完成', 'en': 'Partially completed'},
+    'flomoResultFailed': {'zh': '导入失败', 'en': 'Import failed'},
+    'flomoResultAllDuplicates': {'zh': '没有新增笔记', 'en': 'No new notes'},
+    'flomoResultAllDuplicatesBody': {
+      'zh': '本次全部为重复笔记，已跳过 {count} 条，没有写入任何内容。',
+      'en':
+          'Every note was a duplicate. {count} skipped and nothing was written.',
+    },
+    'flomoImportedNotes': {'zh': '新增 {count} 条', 'en': '{count} added'},
+    'flomoSkippedNotes': {
+      'zh': '跳过重复 {count} 条',
+      'en': '{count} skipped as duplicates',
+    },
+    'flomoFailedNotes': {'zh': '失败 {count} 条', 'en': '{count} failed'},
+    'flomoSavedImages': {
+      'zh': '保存图片 {count} 张',
+      'en': '{count} images saved',
+    },
+    'flomoMissingImages': {
+      'zh': '缺图 {count} 张',
+      'en': '{count} images missing',
+    },
+    'flomoMissingImagesHint': {
+      'zh': '缺图只统计本次实际导入的笔记；被跳过的重复笔记不计入。',
+      'en':
+          'Missing images only count notes imported in this run; skipped duplicates are excluded.',
+    },
+    'flomoFailureDetails': {'zh': '失败详情', 'en': 'Failure details'},
+    'flomoRetryImport': {
+      'zh': '重试失败的笔记',
+      'en': 'Retry failed notes',
+    },
+    'flomoRetryHint': {
+      'zh': '选项与来源保持不变，重试只提交尚未成功的笔记。',
+      'en':
+          'Options and source stay as they are; retry submits only what has not succeeded.',
+    },
+    'flomoImportCancelled': {'zh': '已取消导入', 'en': 'Import cancelled'},
+    'flomoServiceUnavailable': {
+      'zh': '导入服务尚未接入，暂时无法解析或写入笔记。',
+      'en':
+          'The import service is not connected yet, so notes cannot be parsed or written.',
+    },
+    'flomoDuplicatesTitle': {'zh': '发现重复笔记', 'en': 'Duplicates found'},
+    'flomoDuplicatesCount': {
+      'zh': '共 {count} 条（精确：{exact}，内容相同：{same}）',
+      'en': '{count} in total (exact: {exact}, same content: {same})',
+    },
+    'flomoDuplicateHint': {
+      'zh': '默认全部导入，取消勾选的笔记将跳过；关闭对话框表示本次不导入。',
+      'en':
+          'All are selected to import by default. Unchecked notes are skipped; closing the dialog cancels this import.',
+    },
+    'flomoSelectAll': {'zh': '全选', 'en': 'Select all'},
+    'flomoDeselectAll': {'zh': '取消全选', 'en': 'Clear selection'},
+    'exactMatch': {'zh': '精确匹配', 'en': 'Exact match'},
+    'flomoImportSelected': {
+      'zh': '导入选中（{count}）',
+      'en': 'Import selected ({count})',
+    },
     'tryOtherKeywords': {
       'zh': '尝试使用其他关键词搜索',
       'en': 'Try other keywords',
