@@ -131,6 +131,19 @@ void main() {
 
   Future<List<Note>> allNotes() => service.getNotes();
 
+  test('same-batch duplicate counts images once for the inserted note',
+      () async {
+    final relative = await _makeSourceImage(tempDir, 'file/a.jpg');
+    final draft =
+        _draft(key: 'duplicate-img', content: 'body', imagePaths: [relative]);
+    final importer = buildService(drafts: [draft, draft]);
+    final result = await importer.commit(
+        plan: await prepareWith(importer, 'a.html'), skippedSourceKeys: {});
+    expect(result.importedNotes, 1);
+    expect(result.skippedDuplicates, 1);
+    expect(result.savedImages, 1);
+  });
+
   group('prepare 全库查重', () {
     test('首屏窗口之外的笔记也能查到重复', () async {
       // 60 条已有笔记，目标那条排在最末（首页一屏只有 50 条）。

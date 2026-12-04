@@ -440,9 +440,15 @@ class FlomoImportService {
     final skippedDuplicates = skipped + skippedExisting;
     // 只结算真正落库的那几条。事务内被跳过（已存在 / 批内重复）的笔记没有
     // 引用本次的附件，把它们的图算进来，「已保存图片」就会比磁盘上实际多。
-    final savedImages = prepared
-        .where((note) => insertedIds.contains(note.localId))
-        .fold<int>(0, (sum, note) => sum + note.savedImageCount);
+    final savedImageCounts = <String, int>{};
+    for (final note in prepared) {
+      if (insertedIds.contains(note.localId)) {
+        // 同批相同 ID 只有第一条实际插入，附件也只结算那一条。
+        savedImageCounts.putIfAbsent(note.localId, () => note.savedImageCount);
+      }
+    }
+    final savedImages =
+        savedImageCounts.values.fold<int>(0, (sum, count) => sum + count);
     // 跳过不算失败：库里已经有这条，本来就不该再写一份。结论只看真正失败的
     // 条数——「一条跳过 + 一条失败」必须报失败，不能因为 imported 为 0 就说完成。
     final FlomoImportOutcome outcome;
