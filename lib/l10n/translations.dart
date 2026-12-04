@@ -1925,6 +1925,15 @@ class Translations {
       'en':
           'Options and source stay as they are; retry submits only what has not succeeded.',
     },
+    'flomoRetryScope': {
+      'zh': '本次只提交 {count} 条未成功的笔记',
+      'en': 'This retry submits only the {count} failed note(s)',
+    },
+    'flomoRetryUnknownScope': {
+      'zh': '已有笔记写入成功，但失败的是哪几条无法确认。为避免重复导入，请重新预览后再导入。',
+      'en':
+          'Some notes were written but the failed ones cannot be identified. Preview again before importing to avoid duplicates.',
+    },
     'flomoImportCancelled': {'zh': '已取消导入', 'en': 'Import cancelled'},
     'flomoServiceUnavailable': {
       'zh': '导入服务尚未接入，暂时无法解析或写入笔记。',

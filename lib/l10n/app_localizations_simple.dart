@@ -1847,6 +1847,12 @@ class AppLocalizationsSimple {
         'flomoRetryHint',
         fallback: '选项与来源保持不变，重试只提交尚未成功的笔记。',
       );
+  String get flomoRetryScope =>
+      _t('flomoRetryScope', fallback: '本次只提交 {count} 条未成功的笔记');
+  String get flomoRetryUnknownScope => _t(
+        'flomoRetryUnknownScope',
+        fallback: '已有笔记写入成功，但失败的是哪几条无法确认。为避免重复导入，请重新预览后再导入。',
+      );
   String get flomoImportCancelled =>
       _t('flomoImportCancelled', fallback: '已取消导入');
   String get flomoServiceUnavailable => _t(

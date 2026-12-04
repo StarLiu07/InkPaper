@@ -144,7 +144,9 @@ Future<void> _pumpScreen(
           pickHtmlFile: pickHtmlFile,
           pickExportDirectory: pickExportDirectory,
           saveImportHistory: saveImportHistory,
-          resolveCacheRoot: resolveCacheRoot,
+          // 默认不碰 path_provider 平台通道：测试里的真实通道在满负载时会拖慢
+          // 「选完文件→出预览」的时序。需要缓存副本场景的用例自己传 resolver。
+          resolveCacheRoot: resolveCacheRoot ?? () async => null,
         ),
       ),
     ),
@@ -961,5 +963,369 @@ void main() {
     expect(prepares.last.path, sourceHtml);
     expect(find.text('只取得 HTML 缓存副本'), findsNothing);
     expect(find.textContaining('附件目录：$exportDir'), findsOneWidget);
+  });
+
+  testWidgets('C-17 全部导入部分成功后，重试只提交失败记录', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+
+    final plan = _plan(drafts: <FlomoImportDraft>[_draft(0), _draft(1)]);
+    final commits = <_CommitCall>[];
+    final submitted = <List<String>>[];
+    final history = <_HistoryCall>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      prepare: (File file, FlomoImportOptions options) async => plan,
+      commit: (
+        FlomoImportPlan committed, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        _recordCommit(commits, committed, skippedSourceKeys, importAll);
+        submitted.add(
+          committed.drafts.map((draft) => draft.sourceKey).toList(),
+        );
+        if (submitted.length == 1) {
+          return _summary(
+            outcome: FlomoImportOutcome.partial,
+            imported: 1,
+            failed: 1,
+            warnings: <FlomoImportIssue>[
+              const FlomoImportIssue('第 2 条：写库失败', sourceKey: 'key-1'),
+            ],
+          );
+        }
+        return _summary(imported: 1);
+      },
+      pickHtmlFile: () async => htmlPath,
+      saveImportHistory: (String source, int count, String format) async {
+        history.add((source: source, count: count, format: format));
+      },
+    );
+
+    await _pickHtmlFile(tester);
+    await _tapText(tester, '全部导入');
+    await _tapText(tester, '开始导入');
+    await _settle(tester);
+
+    expect(find.text('部分完成'), findsOneWidget);
+    expect(find.text('本次只提交 1 条未成功的笔记'), findsOneWidget);
+
+    await _tapText(tester, '重试失败的笔记');
+    await _settle(tester);
+
+    expect(
+      submitted,
+      <List<String>>[
+        <String>['key-0', 'key-1'],
+        <String>['key-1'],
+      ],
+    );
+    // 重试仍是「全部导入」，但计划里只剩失败的那一条。
+    expect(commits.last.importAll, isTrue);
+    expect(commits.last.skipped, isEmpty);
+    expect(find.text('导入完成'), findsOneWidget);
+    // 历史按本次实际写入数记：首轮 1 条，重试 1 条。
+    expect(history.map((call) => call.count).toList(), <int>[1, 1]);
+    expect(provider.refreshCount, 2);
+  });
+
+  testWidgets('C-18 连续两次部分失败：每次重试继续缩小范围', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+
+    final plan = _plan(
+      drafts: <FlomoImportDraft>[_draft(0), _draft(1), _draft(2)],
+    );
+    final submitted = <List<String>>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      prepare: (File file, FlomoImportOptions options) async => plan,
+      commit: (
+        FlomoImportPlan committed, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        submitted.add(
+          committed.drafts.map((draft) => draft.sourceKey).toList(),
+        );
+        switch (submitted.length) {
+          case 1:
+            return _summary(
+              outcome: FlomoImportOutcome.partial,
+              imported: 1,
+              failed: 2,
+              warnings: <FlomoImportIssue>[
+                const FlomoImportIssue('乙失败', sourceKey: 'key-1'),
+                const FlomoImportIssue('丙失败', sourceKey: 'key-2'),
+              ],
+            );
+          case 2:
+            return _summary(
+              outcome: FlomoImportOutcome.partial,
+              imported: 1,
+              failed: 1,
+              warnings: <FlomoImportIssue>[
+                const FlomoImportIssue('丙仍然失败', sourceKey: 'key-2'),
+              ],
+            );
+          default:
+            return _summary(imported: 1);
+        }
+      },
+      pickHtmlFile: () async => htmlPath,
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _pickHtmlFile(tester);
+    await _tapText(tester, '开始导入');
+    await _settle(tester);
+
+    await _tapText(tester, '重试失败的笔记');
+    await _settle(tester);
+    expect(find.text('本次只提交 1 条未成功的笔记'), findsOneWidget);
+
+    await _tapText(tester, '重试失败的笔记');
+    await _settle(tester);
+
+    expect(
+      submitted,
+      <List<String>>[
+        <String>['key-0', 'key-1', 'key-2'],
+        <String>['key-1', 'key-2'],
+        <String>['key-2'],
+      ],
+    );
+    expect(find.text('导入完成'), findsOneWidget);
+    expect(find.text('重试失败的笔记'), findsNothing);
+  });
+
+  testWidgets('C-19 完全回滚时，重试仍覆盖本次全部记录', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+
+    final plan = _plan(drafts: <FlomoImportDraft>[_draft(0), _draft(1)]);
+    final submitted = <List<String>>[];
+    final history = <_HistoryCall>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      prepare: (File file, FlomoImportOptions options) async => plan,
+      commit: (
+        FlomoImportPlan committed, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        submitted.add(
+          committed.drafts.map((draft) => draft.sourceKey).toList(),
+        );
+        if (submitted.length == 1) {
+          throw Exception('事务回滚：一条都没有写入');
+        }
+        return _summary(imported: 2);
+      },
+      pickHtmlFile: () async => htmlPath,
+      saveImportHistory: (String source, int count, String format) async {
+        history.add((source: source, count: count, format: format));
+      },
+    );
+
+    await _pickHtmlFile(tester);
+    await _tapText(tester, '开始导入');
+    await _settle(tester);
+
+    expect(find.text('导入失败'), findsOneWidget);
+    // 一条都没落地：整批重试是安全的。
+    await _tapText(tester, '重试失败的笔记');
+    await _settle(tester);
+
+    expect(
+      submitted,
+      <List<String>>[
+        <String>['key-0', 'key-1'],
+        <String>['key-0', 'key-1'],
+      ],
+    );
+    expect(find.text('导入完成'), findsOneWidget);
+    // 首轮抛错不记历史，重试写入 2 条才记一次。
+    expect(history.map((call) => call.count).toList(), <int>[2]);
+    expect(provider.refreshCount, 1);
+  });
+
+  testWidgets('C-20 用户跳过的重复记录不会在重试时被提交', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+
+    final plan = _plan(
+      drafts: <FlomoImportDraft>[
+        _draft(0, content: '笔记甲'),
+        _draft(1, content: '笔记乙'),
+        _draft(2, content: '笔记丙'),
+      ],
+      duplicates: <FlomoDuplicateCandidate>[
+        const FlomoDuplicateCandidate(
+          sourceKey: 'key-0',
+          existingNoteId: 'note-0',
+          kind: FlomoDuplicateKind.exact,
+        ),
+      ],
+    );
+    final commits = <_CommitCall>[];
+    final submitted = <List<String>>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      prepare: (File file, FlomoImportOptions options) async => plan,
+      commit: (
+        FlomoImportPlan committed, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        _recordCommit(commits, committed, skippedSourceKeys, importAll);
+        submitted.add(
+          committed.drafts.map((draft) => draft.sourceKey).toList(),
+        );
+        if (submitted.length == 1) {
+          return _summary(
+            outcome: FlomoImportOutcome.partial,
+            imported: 1,
+            failed: 1,
+            warnings: <FlomoImportIssue>[
+              const FlomoImportIssue('丙失败', sourceKey: 'key-2'),
+            ],
+          );
+        }
+        return _summary(imported: 1);
+      },
+      pickHtmlFile: () async => htmlPath,
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _pickHtmlFile(tester);
+    await _tapText(tester, '开始导入');
+    expect(find.text('发现重复笔记'), findsOneWidget);
+    // 取消甲的勾选：它应始终被跳过。
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('笔记甲'),
+      ),
+    );
+    await tester.pump();
+    // 对话框只列重复记录，取消甲后选中数为 0，按钮回落到「确认」，其余非重复记录照常导入。
+    await _tapText(tester, '确认');
+    await _settle(tester);
+
+    expect(commits.single.skipped, <String>{'key-0'});
+
+    await _tapText(tester, '重试失败的笔记');
+    await _settle(tester);
+
+    // 首轮把甲放进跳过集合；重试的计划里已经不再包含甲。
+    expect(
+      submitted,
+      <List<String>>[
+        <String>['key-0', 'key-1', 'key-2'],
+        <String>['key-2'],
+      ],
+    );
+    expect(submitted.last.contains('key-0'), isFalse);
+  });
+
+  testWidgets('C-21 目录选择器抛错：提示失败并保持页面可操作', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+
+    final prepares = <_PrepareCall>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      prepare: (File file, FlomoImportOptions options) async {
+        prepares.add((path: file.path, options: options));
+        return _plan(drafts: <FlomoImportDraft>[_draft(0)]);
+      },
+      commit: (
+        FlomoImportPlan committed, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        return _summary(imported: 1);
+      },
+      pickHtmlFile: () async => htmlPath,
+      pickExportDirectory: () async => throw Exception('SAF 授权通道已断开'),
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await tester.tap(find.text('选择 Flomo 导出文件夹'));
+    await _flush(tester);
+    await tester.pump();
+
+    expect(find.textContaining('选择文件夹失败'), findsOneWidget);
+    expect(find.textContaining('SAF 授权通道已断开'), findsOneWidget);
+
+    // 页面没有卡在准备态：仍能选文件并拿到预览。
+    await _pickHtmlFile(tester);
+    expect(prepares.single.path, htmlPath);
+    expect(find.text('共 1 条可导入笔记'), findsOneWidget);
+    expect(
+      tester
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, '开始导入'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('C-22 部分成功但失败范围对不上号：不做整批重试，只提示重新预览', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+
+    final plan = _plan(
+      drafts: <FlomoImportDraft>[_draft(0), _draft(1), _draft(2)],
+    );
+    final commits = <_CommitCall>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      prepare: (File file, FlomoImportOptions options) async => plan,
+      commit: (
+        FlomoImportPlan committed, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        _recordCommit(commits, committed, skippedSourceKeys, importAll);
+        // 写入了 1 条、失败 2 条，但只有一条疑似失败带了 sourceKey：
+        // 服务没有把失败范围逐条对齐，页面不能猜。
+        return _summary(
+          outcome: FlomoImportOutcome.partial,
+          imported: 1,
+          failed: 2,
+          warnings: <FlomoImportIssue>[
+            const FlomoImportIssue('乙失败', sourceKey: 'key-1'),
+            const FlomoImportIssue('批量写入异常'),
+          ],
+        );
+      },
+      pickHtmlFile: () async => htmlPath,
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _pickHtmlFile(tester);
+    await _tapText(tester, '开始导入');
+    await _settle(tester);
+
+    expect(find.text('部分完成'), findsOneWidget);
+    expect(find.text('重试失败的笔记'), findsNothing);
+    expect(find.textContaining('失败的是哪几条无法确认'), findsOneWidget);
+    expect(commits, hasLength(1));
   });
 }

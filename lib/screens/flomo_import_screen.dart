@@ -131,9 +131,14 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
   DuplicateHandleMode _duplicateMode = DuplicateHandleMode.askMe;
 
-  // 上一次提交使用的决策：失败重试时沿用，不重复弹询问框。
-  Set<String> _lastSkippedKeys = <String>{};
-  bool _lastImportAll = false;
+  // 下一次重试允许提交的范围。
+  //
+  // 部分成功后不能再把整批交给服务：服务会为已写入的记录重新生成 UUID，产生
+  // 重复笔记。失败范围能逐条确认时只提交这些 sourceKey；确认不了就禁止重试。
+  _RetryTarget? _retryTarget;
+
+  // 有笔记已写入、但失败范围无法逐条确认：不提供重试，改为明确提示。
+  bool _retryBlocked = false;
 
   AppLocalizationsSimple get _l10n =>
       AppLocalizationsSimple.of(context) ??
@@ -839,8 +844,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       title = l10n.flomoResultCompleted;
     }
 
-    final canRetry =
-        summary.failedNotes > 0 || summary.outcome == FlomoImportOutcome.failed;
+    final retryTarget = _retryTarget;
 
     return Card(
       elevation: 1,
@@ -958,10 +962,12 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 isDarkMode ? Colors.grey[400]! : Colors.grey[700]!,
               ),
             ],
-            if (canRetry) ...<Widget>[
+            if (retryTarget != null) ...<Widget>[
               const SizedBox(height: 12),
               Text(
-                l10n.flomoRetryHint,
+                _format(l10n.flomoRetryScope, <String, String>{
+                  'count': '${retryTarget.sourceKeys.length}',
+                }),
                 style: TextStyle(
                   fontSize: 12,
                   color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
@@ -975,6 +981,16 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   onPressed: _isImporting ? null : _retryImport,
                   icon: const Icon(Icons.refresh, size: 18),
                   label: Text(l10n.flomoRetryImport),
+                ),
+              ),
+            ] else if (_retryBlocked) ...<Widget>[
+              const SizedBox(height: 12),
+              Text(
+                l10n.flomoRetryUnknownScope,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.orange.shade800,
+                  height: 1.4,
                 ),
               ),
             ],
@@ -1183,6 +1199,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _summary = null;
       _prepareError = null;
       _isPreparing = false;
+      _retryTarget = null;
+      _retryBlocked = false;
     });
   }
 
@@ -1197,6 +1215,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _summary = null;
       _prepareError = null;
       _isPreparing = false;
+      _retryTarget = null;
+      _retryBlocked = false;
     });
     await _runPreview();
   }
@@ -1224,6 +1244,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _plan = null;
       _summary = null;
       _prepareError = null;
+      _retryTarget = null;
+      _retryBlocked = false;
     });
 
     try {
@@ -1254,7 +1276,21 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     if (_isImporting) {
       return;
     }
-    final picked = await _pickDirectoryPath();
+    // 文件选择器本身可能抛错（权限、SAF 断开、平台通道异常）。这一步必须在
+    // try 内，否则会成为未处理异常，页面停在半途。
+    String? picked;
+    try {
+      picked = await _pickDirectoryPath();
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      SnackBarUtils.showError(
+        context,
+        '${_l10n.selectFolderFailed}: ${_describeError(error)}',
+      );
+      return;
+    }
     if (picked == null || !mounted) {
       return;
     }
@@ -1480,6 +1516,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     setState(() {
       _isImporting = true;
       _summary = null;
+      _retryTarget = null;
+      _retryBlocked = false;
     });
     try {
       var skipped = <String>{};
@@ -1505,7 +1543,13 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           }
           break;
       }
-      await _commitPlan(plan, skippedSourceKeys: skipped, importAll: importAll);
+      await _commitPlan(
+        _SubmitScope(
+          plan: plan,
+          skippedSourceKeys: skipped,
+          importAll: importAll,
+        ),
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -1519,19 +1563,30 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     if (_isImporting) {
       return;
     }
+    final target = _retryTarget;
     final plan = _plan;
-    if (plan == null || widget.commit == null) {
+    if (target == null || plan == null || widget.commit == null) {
+      return;
+    }
+    // 只把仍可确认失败的记录交给服务：已写入的记录不进计划，服务就不会为它们
+    // 再生成 UUID。来源、选项、导入范围沿用上一次。
+    final narrowed = _narrowPlan(plan, target.sourceKeys);
+    if (narrowed.drafts.isEmpty) {
       return;
     }
     setState(() {
       _isImporting = true;
       _summary = null;
+      _retryTarget = null;
+      _retryBlocked = false;
     });
     try {
       await _commitPlan(
-        plan,
-        skippedSourceKeys: _lastSkippedKeys,
-        importAll: _lastImportAll,
+        _SubmitScope(
+          plan: narrowed,
+          skippedSourceKeys: const <String>{},
+          importAll: target.importAll,
+        ),
       );
     } finally {
       if (mounted) {
@@ -1542,31 +1597,44 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     }
   }
 
-  Future<void> _commitPlan(
-    FlomoImportPlan plan, {
-    required Set<String> skippedSourceKeys,
-    required bool importAll,
-  }) async {
+  /// 按 [keys] 收窄计划，保留来源、选项与同一份解析结果。
+  FlomoImportPlan _narrowPlan(FlomoImportPlan plan, Set<String> keys) {
+    return FlomoImportPlan(
+      planId: plan.planId,
+      drafts:
+          plan.drafts.where((draft) => keys.contains(draft.sourceKey)).toList(),
+      duplicates: plan.duplicates
+          .where((duplicate) => keys.contains(duplicate.sourceKey))
+          .toList(),
+      warnings: plan.warnings,
+      options: plan.options,
+      htmlPath: plan.htmlPath,
+    );
+  }
+
+  Future<void> _commitPlan(_SubmitScope scope) async {
     final commit = widget.commit;
     if (commit == null) {
       return;
     }
-    _lastSkippedKeys = skippedSourceKeys;
-    _lastImportAll = importAll;
 
     try {
       final summary = await commit(
-        plan,
-        skippedSourceKeys: skippedSourceKeys,
-        importAll: importAll,
+        scope.plan,
+        skippedSourceKeys: scope.skippedSourceKeys,
+        importAll: scope.importAll,
       );
       if (!mounted) {
         return;
       }
+      final target = _resolveRetryTarget(summary, scope);
       setState(() {
         _summary = summary;
+        _retryTarget = target;
+        _retryBlocked = _isRetryBlocked(summary, target);
       });
       // 只有真正写入了笔记才刷新首页与记历史：全部重复时不动列表、不产生记录。
+      // 重试计划已排除上轮成功的记录，这里记的是本次实际写入数。
       if (summary.importedNotes > 0) {
         await _recordCommittedNotes(summary.importedNotes);
       }
@@ -1574,13 +1642,62 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       if (!mounted) {
         return;
       }
+      // 整批抛错说明一条都没落地：允许重试本次尝试的全部记录。
       setState(() {
         _summary = FlomoImportSummary.failed(
           warnings: <FlomoImportIssue>[FlomoImportIssue(_describeError(error))],
         );
+        _retryTarget = scope.attemptedKeys.isEmpty
+            ? null
+            : _RetryTarget(
+                sourceKeys: scope.attemptedKeys,
+                importAll: scope.importAll,
+              );
+        _retryBlocked = false;
       });
     }
   }
+
+  /// 从一次提交结果里算出下一次能安全重试的范围。
+  ///
+  /// 逐条失败靠 [FlomoImportSummary.warnings] 里的 sourceKey 确认：只有失败条数
+  /// 与带 key 的失败记录一一对应时，才算范围明确。范围明确就只重试这些记录；
+  /// 一条都没写入（整体回滚）时重试本次全部尝试；已经写入了笔记却对不上号，
+  /// 就不再提供重试，避免整批重交产生重复。
+  _RetryTarget? _resolveRetryTarget(
+    FlomoImportSummary summary,
+    _SubmitScope scope,
+  ) {
+    if (summary.failedNotes <= 0 &&
+        summary.outcome != FlomoImportOutcome.failed) {
+      return null;
+    }
+    final attempted = scope.attemptedKeys;
+    if (attempted.isEmpty) {
+      return null;
+    }
+    final failedKeys = <String>{
+      for (final issue in summary.warnings)
+        if (issue.sourceKey != null && attempted.contains(issue.sourceKey))
+          issue.sourceKey!,
+    };
+    if (failedKeys.isNotEmpty && failedKeys.length == summary.failedNotes) {
+      return _RetryTarget(
+        sourceKeys: failedKeys,
+        importAll: scope.importAll,
+      );
+    }
+    if (summary.importedNotes == 0) {
+      return _RetryTarget(sourceKeys: attempted, importAll: scope.importAll);
+    }
+    return null;
+  }
+
+  /// 已经部分写入、又无法确认失败范围：不能整批重交。
+  bool _isRetryBlocked(FlomoImportSummary summary, _RetryTarget? target) =>
+      target == null &&
+      summary.importedNotes > 0 &&
+      (summary.failedNotes > 0 || summary.outcome == FlomoImportOutcome.failed);
 
   Future<void> _recordCommittedNotes(int importedNotes) async {
     try {
@@ -1628,6 +1745,37 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       summary.importedNotes == 0 &&
       summary.failedNotes == 0 &&
       summary.skippedDuplicates > 0;
+}
+
+/// 一次实际提交的范围：计划 + 重复决策。
+///
+/// 重试时计划会被收窄，[skippedSourceKeys] 与 [importAll] 仍表达用户的原始决定，
+/// [attemptedKeys] 因此始终等于「这一轮真的交给服务的记录」。
+class _SubmitScope {
+  const _SubmitScope({
+    required this.plan,
+    required this.skippedSourceKeys,
+    required this.importAll,
+  });
+
+  final FlomoImportPlan plan;
+  final Set<String> skippedSourceKeys;
+  final bool importAll;
+
+  Set<String> get attemptedKeys => <String>{
+        for (final draft in plan.drafts)
+          if (!skippedSourceKeys.contains(draft.sourceKey)) draft.sourceKey,
+      };
+}
+
+/// 下一次允许重试的记录范围。
+class _RetryTarget {
+  const _RetryTarget({required this.sourceKeys, required this.importAll});
+
+  final Set<String> sourceKeys;
+
+  /// 沿用上一次的「全部导入」决定，避免把已选择导入的重复记录降级为跳过。
+  final bool importAll;
 }
 
 /// 重复笔记确认对话框。
