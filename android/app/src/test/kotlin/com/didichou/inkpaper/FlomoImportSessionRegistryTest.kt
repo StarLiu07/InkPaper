@@ -145,6 +145,20 @@ class FlomoImportSessionRegistryTest {
     }
 
     @Test
+    fun `isLive tracks release and close`() {
+        val recorder = Recorder()
+        val session = recorder.registry.register(sessionId(), "content://tree")!!
+        assertTrue(recorder.registry.isLive(session))
+
+        recorder.registry.release(session.id)
+        assertFalse("释放后不能再交付快照", recorder.registry.isLive(session))
+
+        val other = recorder.registry.register(sessionId(), "content://tree")!!
+        recorder.registry.close()
+        assertFalse("销毁后不能再交付快照", recorder.registry.isLive(other))
+    }
+
+    @Test
     fun `security failures during copy are classified as permission loss`() {
         assertEquals(
             FlomoImportErrors.CODE_PERMISSION,

@@ -128,57 +128,47 @@ class FlomoDirectoryImporter(
             return
         }
 
-        registry.beginOp(session)
-        val queued = submitCopy {
-            var failure: Throwable? = null
-            var root: File? = null
-            try {
-                root = createSnapshotDir(session.id)
+        val delivery = FlomoImportCopyDelivery(
+            registry = registry,
+            execute = { task -> submitCopy(task) },
+            post = { task -> mainHandler.post { task() } },
+        )
+        delivery.run(
+            session = session,
+            copy = {
+                val root = createSnapshotDir(session.id)
                 FlomoDirectoryCopier.copy(
                     ResolverTree(context, treeUri),
                     DocumentsContract.getTreeDocumentId(treeUri),
                     root,
                 )
-            } catch (e: Exception) {
-                failure = e
-            }
-
-            val error = failure
-            if (error != null) {
-                // 失败不保留半份快照：当场登记释放，endOp 收尾时统一删除。
-                registry.release(session.id)
-            } else if (root != null) {
-                registry.attachSnapshot(session, root)
-            }
-            val cleaned = registry.endOp(session)
-            val deliveredRoot = root
-            mainHandler.post {
-                when {
-                    error != null -> pending.error(
-                        FlomoImportErrors.codeFor(error),
-                        error.message ?: "读取来源目录失败",
-                        null,
-                    )
-                    cleaned || deliveredRoot == null -> pending.error(
-                        FlomoImportErrors.CODE_SESSION,
-                        "来源会话已释放，请重新选择目录",
-                        null,
-                    )
-                    else -> pending.success(
-                        mapOf(
-                            "sessionId" to session.id,
-                            "localRootPath" to deliveredRoot.absolutePath,
-                            "persisted" to persisted,
-                        ),
-                    )
-                }
-            }
-        }
-        if (!queued) {
-            registry.endOp(session)
-            registry.release(session.id)
-            pending.error(FlomoImportErrors.CODE_SESSION, "导入页已关闭，请重新进入", null)
-        }
+                root
+            },
+            publish = { root -> registry.attachSnapshot(session, root) },
+            onFailure = { error ->
+                pending.error(
+                    FlomoImportErrors.codeFor(error),
+                    error.message ?: "读取来源目录失败",
+                    null,
+                )
+            },
+            onSuccess = { root ->
+                pending.success(
+                    mapOf(
+                        "sessionId" to session.id,
+                        "localRootPath" to root.absolutePath,
+                        "persisted" to persisted,
+                    ),
+                )
+            },
+            onReleased = {
+                pending.error(
+                    FlomoImportErrors.CODE_SESSION,
+                    "来源会话已释放，请重新选择目录",
+                    null,
+                )
+            },
+        )
     }
 
     /** 从同一个已授权树重新生成快照，成功后替换旧快照。 */
@@ -188,54 +178,49 @@ class FlomoDirectoryImporter(
             result.error(FlomoImportErrors.CODE_SESSION, "来源会话已释放，请重新选择目录", null)
             return
         }
-        registry.beginOp(session)
-        val queued = submitCopy {
-            var failure: Throwable? = null
-            var root: File? = null
-            try {
-                root = createSnapshotDir(session.id)
+        val delivery = FlomoImportCopyDelivery(
+            registry = registry,
+            execute = { task -> submitCopy(task) },
+            post = { task -> mainHandler.post { task() } },
+        )
+        delivery.run(
+            session = session,
+            copy = {
+                val root = createSnapshotDir(session.id)
                 FlomoDirectoryCopier.copy(
                     ResolverTree(context, session.payload),
                     DocumentsContract.getTreeDocumentId(session.payload),
                     root,
                 )
-            } catch (e: Exception) {
-                failure = e
-            }
-
-            val error = failure
-            val refreshed = root
-            if (error == null && refreshed != null) {
+                root
+            },
+            publish = { root ->
                 // 旧快照在新快照完整生成后才删，刷新失败时它仍然可读。
-                registry.swapSnapshot(session, refreshed)?.deleteRecursively()
-            }
-            val cleaned = registry.endOp(session)
-            mainHandler.post {
-                when {
-                    error != null -> result.error(
-                        FlomoImportErrors.codeFor(error),
-                        error.message ?: "刷新来源目录失败",
-                        null,
-                    )
-                    cleaned || refreshed == null -> result.error(
-                        FlomoImportErrors.CODE_SESSION,
-                        "来源会话已释放，请重新选择目录",
-                        null,
-                    )
-                    else -> result.success(
-                        mapOf(
-                            "sessionId" to session.id,
-                            "localRootPath" to refreshed.absolutePath,
-                        ),
-                    )
-                }
-            }
-        }
-        if (!queued) {
-            registry.endOp(session)
-            registry.release(session.id)
-            result.error(FlomoImportErrors.CODE_SESSION, "导入页已关闭，请重新进入", null)
-        }
+                registry.swapSnapshot(session, root)?.deleteRecursively()
+            },
+            onFailure = { error ->
+                result.error(
+                    FlomoImportErrors.codeFor(error),
+                    error.message ?: "刷新来源目录失败",
+                    null,
+                )
+            },
+            onSuccess = { root ->
+                result.success(
+                    mapOf(
+                        "sessionId" to session.id,
+                        "localRootPath" to root.absolutePath,
+                    ),
+                )
+            },
+            onReleased = {
+                result.error(
+                    FlomoImportErrors.CODE_SESSION,
+                    "来源会话已释放，请重新选择目录",
+                    null,
+                )
+            },
+        )
     }
 
     /** 释放会话暂存目录与持久授权。重复释放安全。 */

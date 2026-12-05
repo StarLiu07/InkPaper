@@ -92,6 +92,15 @@ internal class FlomoSessionRegistry<T>(
         if (closed || id == null) null else sessions[id]
     }
 
+    /**
+     * 会话是否仍然有效：没被释放、没被关闭，且还在账本里。
+     *
+     * 结果回调排队期间可能已经发生释放或销毁，交付前要用它再确认一次。
+     */
+    fun isLive(session: Session<T>): Boolean = synchronized(this) {
+        !closed && sessions[session.id] === session
+    }
+
     fun attachSnapshot(session: Session<T>, snapshot: File) {
         synchronized(session) { session.snapshot = snapshot }
     }
