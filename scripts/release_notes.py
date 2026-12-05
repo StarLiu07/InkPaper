@@ -5,7 +5,7 @@
 所有版本合并成一份（分类归拢、逐行去重），适合攒了多版一起发的场景——
 否则应用内「检查更新」的弹窗只能看到最新一个版本的改动，中间版本的内容全被吞掉。
 
-每个 Release 提供夸克网盘、Gitee 与 GitHub 下载入口。
+每个 Release 提供夸克网盘与 GitHub 下载入口。
 """
 
 import argparse
@@ -13,7 +13,6 @@ import re
 import sys
 from pathlib import Path
 
-GITEE_REPO = "https://gitee.com/liudengxing233/ink-paper"
 GITHUB_REPO = "https://github.com/liudengxing/InkPaper"
 QUARK_SHARE = "https://pan.quark.cn/s/b6295fc61570"
 
@@ -35,13 +34,7 @@ def download_block(version: str) -> str:
             "| 源 | 地址 |",
             "| --- | --- |",
             f"| 网盘（默认） | [夸克网盘]({QUARK_SHARE}) |",
-            f"| Gitee 备选 | [发行版 {tag}]({GITEE_REPO}/releases/tag/{tag}) |",
             f"| GitHub 备选 | [完整安装包与 AAB]({GITHUB_REPO}/releases/tag/{tag}) |",
-            "",
-            "APK 直链（Gitee）：",
-            f"`{GITEE_REPO}/releases/download/{tag}/InkPaper-{tag}-android.apk`",
-            "",
-            "Gitee 附件超过平台限制时提供 ARM64 包；32 位设备请从 GitHub 或网盘下载完整包。",
         ]
     )
 
