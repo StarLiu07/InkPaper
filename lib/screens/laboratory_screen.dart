@@ -4,7 +4,6 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// 实验室
 /// 收纳实验性或面向进阶用户的功能入口
@@ -84,23 +83,6 @@ class LaboratoryScreen extends StatelessWidget {
                 l10n?.notionSyncDescription ?? '将笔记同步到 Notion，支持双向同步和自动同步',
             onTap: () {
               context.push('/settings/notion-settings');
-            },
-          ),
-
-          // Obsidian 同步
-
-          MenuRow(
-            icon: Icons.description_rounded,
-            title: l10n?.obsidianSync ?? 'Obsidian 数据同步',
-            subtitle: l10n?.obsidianSyncDescription ??
-                '通过第三方插件连接 Obsidian，具体同步方向、冲突处理和每日笔记能力以插件配置为准',
-            onTap: () async {
-              final url = Uri.parse(
-                'https://github.com/RyoJerryYu/obsidian-memos-sync',
-              );
-              if (await canLaunchUrl(url)) {
-                await launchUrl(url, mode: LaunchMode.externalApplication);
-              }
             },
           ),
         ],

@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.156] - 2026-12-05
+
+### Improved
+
+- **Flomo import**: Preserves rich text and image-only notes, with retries after adding missing images.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
+### Removed
+
+- **Obsidian sync entry**: Removed the unconnected sync entry to avoid confusion.
+
+---
+
 ## [1.1.154] - 2026-12-03
 
 ### Added

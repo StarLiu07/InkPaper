@@ -123,3 +123,22 @@ Keep these in sync when behavior changes:
 ## Security
 
 Do not commit credentials, local configuration, private keys, certificates, user exports, or backup files. If a secret is exposed, revoke it and rotate the credential.
+
+## Release channel completion
+
+A GitHub Release alone does not complete a release. Keep the bundled fonts; the
+1.1.155 downloadable-font experiment was cancelled and that version is skipped.
+
+- GitHub hosts the full ARM/ARM64 APK and signed AAB.
+- Quark hosts the same full APK in the existing shared release folder. Use the
+  official Quark Drive tool, authorize the account when needed, upload only the
+  versioned release APK, and inspect the existing public share after upload.
+  Keep account grants, tokens, local tool state, and upload logs outside Git.
+- Gitee mirrors the source, tag, and release notes. Its asset upload is a separate
+  required step: use scripts/gitee_release.py with --dist and --assets. If the
+  full APK exceeds Gitee's attachment limit, build a signed ARM64-only APK from
+  the same release commit and keep the expected versioned asset filename.
+- Check package version, signing certificate, ABIs, and bundled font files before
+  uploading. After upload, verify file names and sizes through the public share
+  and an anonymous Gitee APK request. Do not call a release complete merely
+  because its release page or CI mirror job exists.
