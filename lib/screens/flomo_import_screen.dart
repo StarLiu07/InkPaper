@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/flomo_import_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/flomo_import_directory_service.dart';
 import 'package:inkpaper/services/flomo_import_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
@@ -82,6 +84,7 @@ class FlomoImportScreen extends StatefulWidget {
     this.pickExportDirectory,
     this.saveImportHistory,
     this.resolveCacheRoot,
+    this.directoryService,
   });
 
   /// 默认使用本地服务，测试可提供独立数据库和附件目录。
@@ -105,6 +108,11 @@ class FlomoImportScreen extends StatefulWidget {
   /// 缓存根目录解析。默认走 path_provider，测试可注入。
   final FlomoCacheRootResolver? resolveCacheRoot;
 
+  /// 目录会话服务。Android 默认用系统文档树授权与会话，测试可注入假实现。
+  ///
+  /// 注入后即使跑在桌面也会走会话流程，页面回归因此不依赖平台判断。
+  final FlomoDirectorySessionService? directoryService;
+
   @override
   State<FlomoImportScreen> createState() => _FlomoImportScreenState();
 }
@@ -113,6 +121,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   final PreferencesService _preferencesService = PreferencesService();
   late final FlomoImportService _service =
       widget.service ?? FlomoImportService();
+  late final FlomoDirectorySessionService _directoryService =
+      widget.directoryService ?? FlomoImportDirectoryService();
+
+  bool get _usesDirectorySessions =>
+      widget.directoryService != null || Platform.isAndroid;
 
   Future<FlomoImportPlan> _prepareFile(
     File file,
@@ -123,9 +136,26 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   bool _isPreparing = false;
   bool _isImporting = false;
 
+  /// 正在从系统授权目录复制暂存副本（含重试前的刷新）。
+  bool _isStagingSource = false;
+
   String? _sourcePath;
   String? _sourceFileName;
   bool _isCacheCopy = false;
+
+  /// 目录会话：会话 ID、暂存根目录、所选 HTML 相对根目录的位置。
+  ///
+  /// 非会话来源（单文件选择）这三个都为空。刷新后 root 会换成新快照，
+  /// 相对路径不变，重试按它重新定位同一份 HTML。
+  String? _sessionId;
+  String? _sessionRootPath;
+  String? _sourceRelativePath;
+
+  /// 首次预览时所选 HTML 的内容摘要，刷新后据此确认源没有变。
+  String? _sourceHtmlDigest;
+
+  /// 换源/清空时推进，迟到的目录选择结果据此丢弃。
+  int _sourceEpoch = 0;
 
   FlomoImportPlan? _plan;
   FlomoImportSummary? _summary;
@@ -151,6 +181,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   // 有笔记已写入、但失败范围无法逐条确认：不提供重试，改为明确提示。
   bool _retryBlocked = false;
 
+  /// 重试被主动叫停的原因（刷新后 HTML 变了/不见了）。显示后不再提供重试。
+  String? _retryBlockMessage;
+
   AppLocalizationsSimple get _l10n =>
       AppLocalizationsSimple.of(context) ??
       AppLocalizationsSimple(const Locale('zh'));
@@ -168,6 +201,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   void dispose() {
     // 让仍在等待的预览结果失效。
     _previewToken += 1;
+    _sourceEpoch += 1;
+    // 离开页面就把来源快照释放掉：已写库的图片在正式图片目录里，与快照无关。
+    unawaited(_releaseSession(_sessionId));
+    _sessionId = null;
     super.dispose();
   }
 
@@ -197,6 +234,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           if (_isCacheCopy) ...[
             const SizedBox(height: 16),
             _buildCacheCopyCard(isDarkMode, cardColor),
+          ],
+          if (_isStagingSource) ...[
+            const SizedBox(height: 16),
+            _buildStagingCard(isDarkMode, cardColor, textColor),
           ],
           if (_sourcePath != null) ...[
             const SizedBox(height: 16),
@@ -377,6 +418,16 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                                 color: textColor,
                               ),
                             ),
+                            if (_sessionId != null)
+                              Text(
+                                _l10n.flomoSourceStagedCopy,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDarkMode
+                                      ? AppTheme.primaryLightColor
+                                      : AppTheme.primaryColor,
+                                ),
+                              ),
                             if (_plan != null)
                               Text(
                                 _format(
@@ -394,23 +445,41 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                               ),
                             const SizedBox(height: 4),
                             Text(
-                              _format(
-                                _isCacheCopy
-                                    ? _l10n.flomoAttachmentSourceUnreliable
-                                    : _l10n.flomoAttachmentSource,
-                                <String, String>{
-                                  'path': _attachmentDirectory ?? '',
-                                },
-                              ),
+                              _sessionRootPath != null
+                                  ? _format(
+                                      _l10n.flomoStagedPathDiagnostic,
+                                      <String, String>{
+                                        'path': _sessionRootPath!,
+                                      },
+                                    )
+                                  : _format(
+                                      _isCacheCopy
+                                          ? _l10n
+                                              .flomoAttachmentSourceUnreliable
+                                          : _l10n.flomoAttachmentSource,
+                                      <String, String>{
+                                        'path': _attachmentDirectory ?? '',
+                                      },
+                                    ),
                               style: TextStyle(
                                 fontSize: 12,
-                                color: _isCacheCopy
+                                color: _isCacheCopy && _sessionRootPath == null
                                     ? Colors.orange.shade800
                                     : isDarkMode
                                         ? Colors.grey[400]
                                         : Colors.grey[600],
                               ),
                             ),
+                            if (_sourceRelativePath != null)
+                              Text(
+                                _sourceRelativePath!,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDarkMode
+                                      ? Colors.grey[500]
+                                      : Colors.grey[500],
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -490,6 +559,55 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   onPressed: _isImporting ? null : _selectExportFolder,
                   icon: const Icon(Icons.folder_open, size: 18),
                   label: Text(_l10n.flomoChooseSourceFolder),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  /// 目录复制期间的最后状态：暂存完成之前不提供预览，也不允许再次选目录。
+  Widget _buildStagingCard(
+    bool isDarkMode,
+    Color cardColor,
+    Color textColor,
+  ) =>
+      Card(
+        elevation: 1,
+        color: cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: <Widget>[
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: isDarkMode
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      _l10n.flomoStagingSource,
+                      style: TextStyle(fontSize: 14, color: textColor),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _l10n.flomoStagingHint,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -994,10 +1112,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   label: Text(l10n.flomoRetryImport),
                 ),
               ),
-            ] else if (_retryBlocked) ...<Widget>[
+            ] else if (_retryBlockMessage != null || _retryBlocked) ...<Widget>[
               const SizedBox(height: 12),
               Text(
-                l10n.flomoRetryUnknownScope,
+                _retryBlockMessage ?? l10n.flomoRetryUnknownScope,
                 style: TextStyle(
                   fontSize: 12,
                   color: Colors.orange.shade800,
@@ -1202,33 +1320,49 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       return;
     }
     _previewToken += 1;
+    _sourceEpoch += 1;
+    final session = _sessionId;
     setState(() {
       _sourcePath = null;
       _sourceFileName = null;
       _isCacheCopy = false;
+      _sessionId = null;
+      _sessionRootPath = null;
+      _sourceRelativePath = null;
+      _sourceHtmlDigest = null;
       _plan = null;
       _summary = null;
       _prepareError = null;
       _isPreparing = false;
       _retryTarget = null;
       _retryBlocked = false;
+      _retryBlockMessage = null;
     });
+    unawaited(_releaseSession(session));
   }
 
   Future<void> _applySource(String htmlPath, {bool cacheCopy = false}) async {
     // 换源立即让在途预览失效，再清掉旧计划，避免等待期间提交上一份内容。
     _previewToken += 1;
+    _sourceEpoch += 1;
+    final previousSession = _sessionId;
     setState(() {
       _sourcePath = htmlPath;
       _sourceFileName = path.basename(htmlPath);
       _isCacheCopy = cacheCopy;
+      _sessionId = null;
+      _sessionRootPath = null;
+      _sourceRelativePath = null;
+      _sourceHtmlDigest = null;
       _plan = null;
       _summary = null;
       _prepareError = null;
       _isPreparing = false;
       _retryTarget = null;
       _retryBlocked = false;
+      _retryBlockMessage = null;
     });
+    unawaited(_releaseSession(previousSession));
     await _runPreview();
   }
 
@@ -1249,6 +1383,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _prepareError = null;
       _retryTarget = null;
       _retryBlocked = false;
+      _retryBlockMessage = null;
     });
 
     try {
@@ -1276,7 +1411,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   }
 
   Future<void> _selectExportFolder() async {
-    if (_isImporting) {
+    if (_isImporting || _isPreparing || _isStagingSource) {
+      return;
+    }
+    if (_usesDirectorySessions) {
+      await _pickDirectorySession();
       return;
     }
     // 文件选择器本身可能抛错（权限、SAF 断开、平台通道异常）。这一步必须在
@@ -1334,8 +1473,163 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     await _applySource(chosen.path);
   }
 
+  /// 走系统文档树授权：选目录 → 后台复制整棵树 → 在快照里找 HTML → 预览。
+  ///
+  /// 复制期间页面只显示准备状态，不把半成品当来源；重复点击在入口就被挡住，
+  /// 迟到的结果按 [_sourceEpoch] 丢弃并释放，离开页面时也会释放。
+  Future<void> _pickDirectorySession() async {
+    final service = _directoryService;
+    final epoch = ++_sourceEpoch;
+    setState(() {
+      _isStagingSource = true;
+      _prepareError = null;
+    });
+
+    FlomoDirectoryPick? pick;
+    List<File> htmlFiles;
+    try {
+      pick = await service.pickDirectory();
+      if (pick == null) {
+        return;
+      }
+      htmlFiles = await service.findHtmlFiles(pick.localRootPath);
+    } on FlomoDirectoryException catch (error) {
+      if (pick != null) {
+        unawaited(service.releaseDirectory(pick.sessionId));
+      }
+      if (!mounted || epoch != _sourceEpoch) {
+        return;
+      }
+      await _handleDirectoryFailure(error);
+      return;
+    } on Object catch (error) {
+      if (pick != null) {
+        unawaited(service.releaseDirectory(pick.sessionId));
+      }
+      if (!mounted || epoch != _sourceEpoch) {
+        return;
+      }
+      SnackBarUtils.showError(
+        context,
+        '${_l10n.flomoDirectoryReadFailed}: ${_describeError(error)}',
+      );
+      return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isStagingSource = false;
+        });
+      }
+    }
+
+    if (!mounted || epoch != _sourceEpoch) {
+      unawaited(service.releaseDirectory(pick.sessionId));
+      return;
+    }
+
+    final chosen = await _chooseHtmlFile(htmlFiles, root: pick.localRootPath);
+    if (chosen == null || !mounted || epoch != _sourceEpoch) {
+      unawaited(service.releaseDirectory(pick.sessionId));
+      return;
+    }
+    await _applySessionSource(pick, chosen);
+  }
+
+  /// 把会话快照作为来源：记录相对位置与 HTML 摘要，再预览。
+  Future<void> _applySessionSource(
+    FlomoDirectoryPick pick,
+    File htmlFile,
+  ) async {
+    String digest;
+    try {
+      digest = await _digestFile(htmlFile.path);
+    } on Object catch (error) {
+      await _directoryService.releaseDirectory(pick.sessionId);
+      if (!mounted) {
+        return;
+      }
+      SnackBarUtils.showError(
+        context,
+        '${_l10n.flomoDirectoryReadFailed}: ${_describeError(error)}',
+      );
+      return;
+    }
+    if (!mounted) {
+      await _directoryService.releaseDirectory(pick.sessionId);
+      return;
+    }
+
+    final previousSession = _sessionId;
+    _previewToken += 1;
+    setState(() {
+      _sessionId = pick.sessionId;
+      _sessionRootPath = pick.localRootPath;
+      _sourceRelativePath = path.relative(
+        htmlFile.path,
+        from: pick.localRootPath,
+      );
+      _sourceHtmlDigest = digest;
+      _sourcePath = htmlFile.path;
+      _sourceFileName = path.basename(htmlFile.path);
+      _isCacheCopy = false;
+      _plan = null;
+      _summary = null;
+      _prepareError = null;
+      _isPreparing = false;
+      _retryTarget = null;
+      _retryBlocked = false;
+      _retryBlockMessage = null;
+    });
+    if (previousSession != null && previousSession != pick.sessionId) {
+      unawaited(_releaseSession(previousSession));
+    }
+    await _runPreview();
+  }
+
+  /// 目录类失败按类别给反馈：取消不提示，其余说清楚下一步。
+  Future<void> _handleDirectoryFailure(FlomoDirectoryException error) async {
+    switch (error.failure) {
+      case FlomoDirectoryFailure.notFoundHtml:
+        await _showHtmlNotFoundDialog();
+        return;
+      case FlomoDirectoryFailure.permission:
+        SnackBarUtils.showError(context, _l10n.flomoDirectoryPermissionLost);
+        return;
+      case FlomoDirectoryFailure.busy:
+        SnackBarUtils.showInfo(context, _l10n.flomoDirectoryBusy);
+        return;
+      case FlomoDirectoryFailure.unavailable:
+        SnackBarUtils.showError(context, _l10n.flomoDirectoryUnavailable);
+        return;
+      case FlomoDirectoryFailure.session:
+      case FlomoDirectoryFailure.read:
+        SnackBarUtils.showError(
+          context,
+          '${_l10n.flomoDirectoryReadFailed}: ${error.message}',
+        );
+        return;
+    }
+  }
+
+  /// 释放一个会话；失败不打扰用户，原生端下次启动会清理残留。
+  Future<void> _releaseSession(String? sessionId) async {
+    if (sessionId == null) {
+      return;
+    }
+    try {
+      await _directoryService.releaseDirectory(sessionId);
+    } on Object catch (error) {
+      debugPrint('释放 flomo 来源会话失败: $error');
+    }
+  }
+
+  static Future<String> _digestFile(String filePath) async {
+    final bytes = await File(filePath).readAsBytes();
+    return sha256.convert(bytes).toString();
+  }
+
   Future<void> _selectHtmlFile() async {
-    if (_isImporting) {
+    if (_isImporting || _isStagingSource) {
       return;
     }
     String? picked;
@@ -1503,7 +1797,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   }
 
   Future<void> _startImport() async {
-    if (_isImporting || _isPreparing) {
+    if (_isImporting || _isPreparing || _isStagingSource) {
       return;
     }
     final plan = _plan;
@@ -1517,6 +1811,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _summary = null;
       _retryTarget = null;
       _retryBlocked = false;
+      _retryBlockMessage = null;
     });
     try {
       var skipped = <String>{};
@@ -1559,7 +1854,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   }
 
   Future<void> _retryImport() async {
-    if (_isImporting) {
+    if (_isImporting || _isStagingSource) {
       return;
     }
     final target = _retryTarget;
@@ -1567,9 +1862,23 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     if (target == null || plan == null) {
       return;
     }
+    // 会话来源：先从原授权树刷新快照。原目录可能刚补了图，但用户也可能改过
+    // HTML——内容变了就不再自动重试，避免把新内容混进旧计划的失败记录里。
+    var htmlPath = plan.htmlPath;
+    if (_sessionId != null && _sourceRelativePath != null) {
+      final refreshed = await _refreshSnapshotForRetry();
+      if (refreshed == null) {
+        return;
+      }
+      htmlPath = refreshed;
+    }
     // 只把仍可确认失败的记录交给服务：已写入的记录不进计划，服务就不会为它们
     // 再生成 UUID。来源、选项、导入范围沿用上一次。
-    final narrowed = _narrowPlan(plan, target.sourceKeys);
+    final narrowed = _narrowPlan(
+      plan,
+      target.sourceKeys,
+      htmlPath: htmlPath,
+    );
     if (narrowed.drafts.isEmpty) {
       return;
     }
@@ -1578,6 +1887,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _summary = null;
       _retryTarget = null;
       _retryBlocked = false;
+      _retryBlockMessage = null;
     });
     try {
       await _commitPlan(
@@ -1596,8 +1906,104 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     }
   }
 
+  /// 从原授权树刷新快照，并把来源切到新根目录。
+  ///
+  /// 返回刷新后同一份 HTML 的路径；返回 null 表示已给出提示、本次不能提交。
+  /// 内容摘要与首次预览不同时停在这里：同一份计划的 sourceKey 是按旧正文算的，
+  /// 继续提交只会写进用户没确认过的内容。
+  Future<String?> _refreshSnapshotForRetry() async {
+    final sessionId = _sessionId;
+    final relative = _sourceRelativePath;
+    if (sessionId == null || relative == null) {
+      return null;
+    }
+    setState(() {
+      _isStagingSource = true;
+      _retryBlockMessage = null;
+    });
+    try {
+      final refreshed = await _directoryService.refreshDirectory(sessionId);
+      final htmlFile = File(path.join(refreshed.localRootPath, relative));
+      if (!await htmlFile.exists()) {
+        if (!mounted) {
+          return null;
+        }
+        _stopRetryWith(_l10n.flomoRetryHtmlMissing);
+        unawaited(_releaseSession(refreshed.sessionId));
+        return null;
+      }
+      final digest = await _digestFile(htmlFile.path);
+      if (digest != _sourceHtmlDigest) {
+        if (!mounted) {
+          return null;
+        }
+        _stopRetryWith(_l10n.flomoRetryHtmlChanged);
+        return null;
+      }
+      if (!mounted) {
+        return null;
+      }
+      final previousRoot = _sessionRootPath;
+      setState(() {
+        _sessionRootPath = refreshed.localRootPath;
+        _sourcePath = htmlFile.path;
+      });
+      // 原生端刷新成功后会删旧快照；同路径替换（测试替身）时不需要额外动作。
+      if (previousRoot != null && previousRoot != refreshed.localRootPath) {
+        debugPrint('来源快照已刷新: $previousRoot -> ${refreshed.localRootPath}');
+      }
+      return htmlFile.path;
+    } on FlomoDirectoryException catch (error) {
+      if (!mounted) {
+        return null;
+      }
+      switch (error.failure) {
+        case FlomoDirectoryFailure.permission:
+        case FlomoDirectoryFailure.session:
+          _stopRetryWith(_l10n.flomoDirectoryPermissionLost);
+          return null;
+        default:
+          SnackBarUtils.showError(
+            context,
+            '${_l10n.flomoRetryRefreshFailed}: ${error.message}',
+          );
+          return null;
+      }
+    } on Object catch (error) {
+      if (!mounted) {
+        return null;
+      }
+      SnackBarUtils.showError(
+        context,
+        '${_l10n.flomoRetryRefreshFailed}: ${_describeError(error)}',
+      );
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isStagingSource = false;
+        });
+      }
+    }
+  }
+
+  /// 停止自动重试：隐藏重试入口并留下原因，用户需要重新预览。
+  void _stopRetryWith(String message) {
+    setState(() {
+      _retryTarget = null;
+      _retryBlocked = false;
+      _retryBlockMessage = message;
+    });
+  }
+
   /// 按 [keys] 收窄计划，保留来源、选项与同一份解析结果。
-  FlomoImportPlan _narrowPlan(FlomoImportPlan plan, Set<String> keys) {
+  ///
+  /// [htmlPath] 用于把重试计划指向刷新后的快照，草稿仍只取失败记录。
+  FlomoImportPlan _narrowPlan(
+    FlomoImportPlan plan,
+    Set<String> keys, {
+    String? htmlPath,
+  }) {
     return FlomoImportPlan(
       planId: plan.planId,
       drafts:
@@ -1607,7 +2013,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           .toList(),
       warnings: plan.warnings,
       options: plan.options,
-      htmlPath: plan.htmlPath,
+      htmlPath: htmlPath ?? plan.htmlPath,
     );
   }
 
@@ -1638,6 +2044,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         _summary = summary;
         _retryTarget = target;
         _retryBlocked = _isRetryBlocked(summary, target);
+        _retryBlockMessage = null;
       });
       // 只有真正写入了笔记才刷新首页与记历史：全部重复时不动列表、不产生记录。
       // 重试计划已排除上轮成功的记录，这里记的是本次实际写入数。
@@ -1660,6 +2067,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 importAll: scope.importAll,
               );
         _retryBlocked = false;
+        _retryBlockMessage = null;
       });
     }
   }

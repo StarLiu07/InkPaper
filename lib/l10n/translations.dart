@@ -1934,6 +1934,55 @@ class Translations {
       'en':
           'Some notes were written but the failed ones cannot be identified. Preview again before importing to avoid duplicates.',
     },
+    'flomoStagingSource': {
+      'zh': '正在准备导入副本…',
+      'en': 'Preparing an import copy…',
+    },
+    'flomoStagingHint': {
+      'zh': '正在从系统授权的目录复制 HTML 与附件，复制完成后才开始预览。',
+      'en':
+          'Copying HTML and attachments from the authorized folder. Preview starts once the copy finishes.',
+    },
+    'flomoSourceStagedCopy': {
+      'zh': '已准备的导入副本',
+      'en': 'Prepared import copy',
+    },
+    'flomoStagedPathDiagnostic': {
+      'zh': '暂存位置：{path}（仅本次会话可见）',
+      'en': 'Staged at: {path} (this session only)',
+    },
+    'flomoDirectoryPermissionLost': {
+      'zh': '来源目录授权已失效，请重新选择导出目录。',
+      'en':
+          'Access to the source folder has expired. Choose the export folder again.',
+    },
+    'flomoDirectoryReadFailed': {
+      'zh': '读取来源目录失败',
+      'en': 'Failed to read the source folder',
+    },
+    'flomoDirectoryUnavailable': {
+      'zh': '当前环境不支持目录授权读取，请改用选择单个 HTML 文件。',
+      'en':
+          'This device cannot read an authorized folder. Choose a single HTML file instead.',
+    },
+    'flomoDirectoryBusy': {
+      'zh': '上一次目录选择还没结束，请稍候。',
+      'en': 'The previous folder selection is still running.',
+    },
+    'flomoRetryRefreshFailed': {
+      'zh': '刷新来源快照失败，本次没有提交任何笔记',
+      'en': 'Refreshing the source snapshot failed; nothing was imported',
+    },
+    'flomoRetryHtmlChanged': {
+      'zh': '源 HTML 内容已变化，已停止自动重试。请重新预览后再导入。',
+      'en':
+          'The source HTML changed, so the automatic retry stopped. Preview again before importing.',
+    },
+    'flomoRetryHtmlMissing': {
+      'zh': '刷新后的快照里找不到原来选择的 HTML，请重新选择来源。',
+      'en':
+          'The selected HTML is missing after refreshing. Choose the source again.',
+    },
     'flomoImportCancelled': {'zh': '已取消导入', 'en': 'Import cancelled'},
     'flomoServiceUnavailable': {
       'zh': '导入服务尚未接入，暂时无法解析或写入笔记。',

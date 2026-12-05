@@ -93,6 +93,15 @@ class MainActivity: FlutterActivity() {
     private val saveBackupRequest = 0x4950
     private var pendingBackupSave: Pair<File, MethodChannel.Result>? = null
 
+    /**
+     * flomo 导入的文档树会话。
+     *
+     * SAF 目录只有拿到授权树 URI 才读得动，这里只负责把通道和 Activity 结果接
+     * 过去，复制、刷新与释放都在 [FlomoDirectoryImporter] 里。
+     */
+    private var flomoImportChannel: MethodChannel? = null
+    private var flomoDirectoryImporter: FlomoDirectoryImporter? = null
+
     private data class SharedUriItem(
         val uri: Uri,
         val isImage: Boolean
@@ -226,6 +235,30 @@ class MainActivity: FlutterActivity() {
             }
         }
         
+        // flomo 导入：Android 的目录选择给的是 SAF 文档树，转普通路径读不到，
+        // 必须按授权树复制到私有暂存区。这里只接通道与 Activity 结果，具体
+        // 会话管理在 FlomoDirectoryImporter 里。
+        val directoryImporter = FlomoDirectoryImporter(this, mainHandler)
+        flomoDirectoryImporter = directoryImporter
+        flomoImportChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            FlomoDirectoryImporter.CHANNEL_NAME,
+        )
+        flomoImportChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickDirectory" -> directoryImporter.pickDirectory(this, result)
+                "refreshDirectory" -> directoryImporter.refreshDirectory(
+                    call.argument<String>("sessionId"),
+                    result,
+                )
+                "releaseDirectory" -> directoryImporter.releaseDirectory(
+                    call.argument<String>("sessionId"),
+                    result,
+                )
+                else -> result.notImplemented()
+            }
+        }
+
         // 🔥 处理从通知点击进入的情况
         handleIntent(intent)
 
@@ -259,6 +292,11 @@ class MainActivity: FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // flomo 目录选择：独立请求码，不能影响下面的备份保存。
+        if (requestCode == FlomoDirectoryImporter.REQUEST_PICK_DIRECTORY) {
+            flomoDirectoryImporter?.handleActivityResult(resultCode, data)
+            return
+        }
         if (requestCode != saveBackupRequest) return
         val (source, result) = pendingBackupSave ?: return
         pendingBackupSave = null
@@ -287,6 +325,17 @@ class MainActivity: FlutterActivity() {
         setIntent(intent)
         // 🔥 处理应用在后台时点击通知
         handleIntent(intent)
+    }
+
+    override fun onDestroy() {
+        // 真正退出时释放导入会话的暂存目录；旋转重建不释放，会话由引擎继续持有。
+        if (isFinishing) {
+            flomoImportChannel?.setMethodCallHandler(null)
+            flomoImportChannel = null
+            flomoDirectoryImporter?.dispose()
+            flomoDirectoryImporter = null
+        }
+        super.onDestroy()
     }
     
     /** 应用内更新的下载目录：私有 cache 下，系统清理缓存时会一起回收。 */

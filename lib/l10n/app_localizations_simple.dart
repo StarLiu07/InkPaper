@@ -1853,6 +1853,44 @@ class AppLocalizationsSimple {
         'flomoRetryUnknownScope',
         fallback: '已有笔记写入成功，但失败的是哪几条无法确认。为避免重复导入，请重新预览后再导入。',
       );
+  String get flomoStagingSource =>
+      _t('flomoStagingSource', fallback: '正在准备导入副本…');
+  String get flomoStagingHint => _t(
+        'flomoStagingHint',
+        fallback: '正在从系统授权的目录复制 HTML 与附件，复制完成后才开始预览。',
+      );
+  String get flomoSourceStagedCopy =>
+      _t('flomoSourceStagedCopy', fallback: '已准备的导入副本');
+  String get flomoStagedPathDiagnostic => _t(
+        'flomoStagedPathDiagnostic',
+        fallback: '暂存位置：{path}（仅本次会话可见）',
+      );
+  String get flomoDirectoryPermissionLost => _t(
+        'flomoDirectoryPermissionLost',
+        fallback: '来源目录授权已失效，请重新选择导出目录。',
+      );
+  String get flomoDirectoryReadFailed =>
+      _t('flomoDirectoryReadFailed', fallback: '读取来源目录失败');
+  String get flomoDirectoryUnavailable => _t(
+        'flomoDirectoryUnavailable',
+        fallback: '当前环境不支持目录授权读取，请改用选择单个 HTML 文件。',
+      );
+  String get flomoDirectoryBusy => _t(
+        'flomoDirectoryBusy',
+        fallback: '上一次目录选择还没结束，请稍候。',
+      );
+  String get flomoRetryRefreshFailed => _t(
+        'flomoRetryRefreshFailed',
+        fallback: '刷新来源快照失败，本次没有提交任何笔记',
+      );
+  String get flomoRetryHtmlChanged => _t(
+        'flomoRetryHtmlChanged',
+        fallback: '源 HTML 内容已变化，已停止自动重试。请重新预览后再导入。',
+      );
+  String get flomoRetryHtmlMissing => _t(
+        'flomoRetryHtmlMissing',
+        fallback: '刷新后的快照里找不到原来选择的 HTML，请重新选择来源。',
+      );
   String get flomoImportCancelled =>
       _t('flomoImportCancelled', fallback: '已取消导入');
   String get flomoServiceUnavailable => _t(
