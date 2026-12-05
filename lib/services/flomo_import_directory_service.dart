@@ -91,6 +91,17 @@ class FlomoImportDirectoryService implements FlomoDirectorySessionService {
 
   static const String channelName = 'com.didichou.inkpaper/flomo_import';
 
+  /// 与原生 `FlomoImportErrors` 一一对应的错误码。
+  ///
+  /// 原生会把读取途中的权限异常（SecurityException）归到 [codePermission]
+  /// （授权被回收），其它 I/O 失败归到 [codeRead]；页面据此决定是重新授权
+  /// 还是原地重试。
+  static const String codePick = 'SAF_PICK';
+  static const String codePermission = 'SAF_PERMISSION';
+  static const String codeRead = 'SAF_READ';
+  static const String codeBusy = 'SAF_BUSY';
+  static const String codeSession = 'SAF_SESSION';
+
   final MethodChannel _channel;
 
   @override
@@ -225,25 +236,25 @@ class FlomoImportDirectoryService implements FlomoDirectorySessionService {
     final code = error.code;
     final message = error.message ?? '目录操作失败';
     switch (code) {
-      case 'SAF_PERMISSION':
+      case codePermission:
         return FlomoDirectoryException(
           FlomoDirectoryFailure.permission,
           message,
           code: code,
         );
-      case 'SAF_BUSY':
+      case codeBusy:
         return FlomoDirectoryException(
           FlomoDirectoryFailure.busy,
           message,
           code: code,
         );
-      case 'SAF_SESSION':
+      case codeSession:
         return FlomoDirectoryException(
           FlomoDirectoryFailure.session,
           message,
           code: code,
         );
-      case 'SAF_PICK':
+      case codePick:
       case 'MISSING_PLUGIN':
         return FlomoDirectoryException(
           FlomoDirectoryFailure.unavailable,

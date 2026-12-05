@@ -328,7 +328,9 @@ class MainActivity: FlutterActivity() {
     }
 
     override fun onDestroy() {
-        // 真正退出时释放导入会话的暂存目录；旋转重建不释放，会话由引擎继续持有。
+        // 只在 Activity 真的收尾（isFinishing）时释放导入会话：旋转重建时引擎和
+        // 页面都还在，会话要留给同一个页面继续用。
+        // dispose() 内部按忙碌状态延后删除，不会删掉正在复制或刷新的快照。
         if (isFinishing) {
             flomoImportChannel?.setMethodCallHandler(null)
             flomoImportChannel = null

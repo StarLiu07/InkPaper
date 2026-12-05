@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * flomo 导入的 Android 目录会话。
@@ -29,6 +30,9 @@ import java.util.concurrent.Executors
  * - `releaseDirectory` 只删本会话的暂存目录，不碰正式附件与用户原目录。
  *
  * 复制在单线程后台执行，所有 [MethodChannel.Result] 都回主线程且至多完成一次。
+ * 会话的占用与清理由 [FlomoSessionRegistry] 记账：复制或刷新没结束时请求释放
+ * （页面退出、Activity 销毁）只会登记，等任务收尾再删，不会边写边删；被释放的
+ * 会话也不会再把快照路径交回去。
  */
 class FlomoDirectoryImporter(
     private val context: Context,
@@ -42,30 +46,11 @@ class FlomoDirectoryImporter(
 
         /** 暂存根目录，位于应用私有 filesDir 下，不受系统清缓存影响。 */
         private const val STAGING_DIR = "flomo_import"
-
-        private const val COPY_BUFFER = 64 * 1024
-
-        private const val CODE_PICK = "SAF_PICK"
-        private const val CODE_PERMISSION = "SAF_PERMISSION"
-        private const val CODE_READ = "SAF_READ"
-        private const val CODE_BUSY = "SAF_BUSY"
-        private const val CODE_SESSION = "SAF_SESSION"
     }
 
-    /** 一个来源选择对应的会话。 */
-    private class Session(
-        val id: String,
-        val treeUri: Uri,
-    ) {
-        var snapshotRoot: File? = null
-
-        /** 正在执行的复制/刷新数量，释放要等它归零。 */
-        var busy = 0
-
-        var releasePending = false
+    private val registry = FlomoSessionRegistry<Uri> { session ->
+        cleanupSession(session)
     }
-
-    private val sessions = mutableMapOf<String, Session>()
 
     private var pendingPick: MethodChannel.Result? = null
 
@@ -83,8 +68,12 @@ class FlomoDirectoryImporter(
 
     /** 选择目录并生成快照。用户取消返回 null。 */
     fun pickDirectory(activity: Activity, result: MethodChannel.Result) {
+        if (registry.isClosed) {
+            result.error(FlomoImportErrors.CODE_SESSION, "导入页已关闭，请重新进入", null)
+            return
+        }
         if (pendingPick != null) {
-            result.error(CODE_BUSY, "目录选择尚未结束", null)
+            result.error(FlomoImportErrors.CODE_BUSY, "目录选择尚未结束", null)
             return
         }
         val treeSelected = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -99,7 +88,11 @@ class FlomoDirectoryImporter(
             activity.startActivityForResult(treeSelected, REQUEST_PICK_DIRECTORY)
         } catch (e: Exception) {
             pendingPick = null
-            result.error(CODE_PICK, e.message ?: "无法打开系统目录选择器", null)
+            result.error(
+                FlomoImportErrors.CODE_PICK,
+                e.message ?: "无法打开系统目录选择器",
+                null,
+            )
         }
     }
 
@@ -127,123 +120,174 @@ class FlomoDirectoryImporter(
             // 个别提供方不允许持久授权：本次复制仍可用，刷新时会明确报错。
         }
 
-        val session = Session(UUID.randomUUID().toString(), treeUri)
-        synchronized(sessions) { sessions[session.id] = session }
-        beginOp(session)
-        copyExecutor.execute {
+        val session = registry.register(UUID.randomUUID().toString(), treeUri)
+        if (session == null) {
+            // Activity 已销毁：不再建立会话，授权也不留。
+            releasePermission(treeUri, persisted)
+            pending.error(FlomoImportErrors.CODE_SESSION, "导入页已关闭，请重新进入", null)
+            return
+        }
+
+        registry.beginOp(session)
+        val queued = submitCopy {
+            var failure: Throwable? = null
+            var root: File? = null
             try {
-                val root = createSnapshotDir(session.id)
+                root = createSnapshotDir(session.id)
                 FlomoDirectoryCopier.copy(
                     ResolverTree(context, treeUri),
                     DocumentsContract.getTreeDocumentId(treeUri),
                     root,
                 )
-                synchronized(session) { session.snapshotRoot = root }
-                mainHandler.post {
-                    pending.success(
+            } catch (e: Exception) {
+                failure = e
+            }
+
+            val error = failure
+            if (error != null) {
+                // 失败不保留半份快照：当场登记释放，endOp 收尾时统一删除。
+                registry.release(session.id)
+            } else if (root != null) {
+                registry.attachSnapshot(session, root)
+            }
+            val cleaned = registry.endOp(session)
+            val deliveredRoot = root
+            mainHandler.post {
+                when {
+                    error != null -> pending.error(
+                        FlomoImportErrors.codeFor(error),
+                        error.message ?: "读取来源目录失败",
+                        null,
+                    )
+                    cleaned || deliveredRoot == null -> pending.error(
+                        FlomoImportErrors.CODE_SESSION,
+                        "来源会话已释放，请重新选择目录",
+                        null,
+                    )
+                    else -> pending.success(
                         mapOf(
                             "sessionId" to session.id,
-                            "localRootPath" to root.absolutePath,
+                            "localRootPath" to deliveredRoot.absolutePath,
                             "persisted" to persisted,
                         ),
                     )
                 }
-            } catch (e: Exception) {
-                removeSession(session.id)
-                releasePermission(treeUri, persisted)
-                mainHandler.post {
-                    pending.error(CODE_READ, e.message ?: "读取来源目录失败", null)
-                }
-            } finally {
-                endOp(session)
             }
+        }
+        if (!queued) {
+            registry.endOp(session)
+            registry.release(session.id)
+            pending.error(FlomoImportErrors.CODE_SESSION, "导入页已关闭，请重新进入", null)
         }
     }
 
     /** 从同一个已授权树重新生成快照，成功后替换旧快照。 */
     fun refreshDirectory(sessionId: String?, result: MethodChannel.Result) {
-        val session = synchronized(sessions) { sessions[sessionId] }
-        if (sessionId.isNullOrEmpty() || session == null) {
-            result.error(CODE_SESSION, "来源会话已释放，请重新选择目录", null)
+        val session = registry.find(sessionId)
+        if (session == null) {
+            result.error(FlomoImportErrors.CODE_SESSION, "来源会话已释放，请重新选择目录", null)
             return
         }
-        beginOp(session)
-        copyExecutor.execute {
+        registry.beginOp(session)
+        val queued = submitCopy {
+            var failure: Throwable? = null
+            var root: File? = null
             try {
-                val root = createSnapshotDir(session.id)
+                root = createSnapshotDir(session.id)
                 FlomoDirectoryCopier.copy(
-                    ResolverTree(context, session.treeUri),
-                    DocumentsContract.getTreeDocumentId(session.treeUri),
+                    ResolverTree(context, session.payload),
+                    DocumentsContract.getTreeDocumentId(session.payload),
                     root,
                 )
-                val previous = synchronized(session) {
-                    val old = session.snapshotRoot
-                    session.snapshotRoot = root
-                    old
-                }
+            } catch (e: Exception) {
+                failure = e
+            }
+
+            val error = failure
+            val refreshed = root
+            if (error == null && refreshed != null) {
                 // 旧快照在新快照完整生成后才删，刷新失败时它仍然可读。
-                previous?.deleteRecursively()
-                mainHandler.post {
-                    result.success(
+                registry.swapSnapshot(session, refreshed)?.deleteRecursively()
+            }
+            val cleaned = registry.endOp(session)
+            mainHandler.post {
+                when {
+                    error != null -> result.error(
+                        FlomoImportErrors.codeFor(error),
+                        error.message ?: "刷新来源目录失败",
+                        null,
+                    )
+                    cleaned || refreshed == null -> result.error(
+                        FlomoImportErrors.CODE_SESSION,
+                        "来源会话已释放，请重新选择目录",
+                        null,
+                    )
+                    else -> result.success(
                         mapOf(
                             "sessionId" to session.id,
-                            "localRootPath" to root.absolutePath,
+                            "localRootPath" to refreshed.absolutePath,
                         ),
                     )
                 }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    result.error(CODE_READ, e.message ?: "刷新来源目录失败", null)
-                }
-            } finally {
-                endOp(session)
             }
+        }
+        if (!queued) {
+            registry.endOp(session)
+            registry.release(session.id)
+            result.error(FlomoImportErrors.CODE_SESSION, "导入页已关闭，请重新进入", null)
         }
     }
 
     /** 释放会话暂存目录与持久授权。重复释放安全。 */
     fun releaseDirectory(sessionId: String?, result: MethodChannel.Result) {
-        releaseSession(sessionId)
+        registry.release(sessionId)
         result.success(true)
     }
 
-    /** Activity 真正销毁（非旋转重建）时清掉所有会话。 */
+    /**
+     * Activity 真正销毁（`isFinishing`）时调用。
+     *
+     * 规则和页面释放完全一致：复制/刷新还在跑就只登记，等任务结束再删；空闲
+     * 会话立即清理。关闭之后不再接受新会话与新刷新请求。
+     */
     fun dispose() {
         pendingPick?.let { pending ->
             pendingPick = null
             mainHandler.post {
-                pending.error(CODE_PICK, "页面已关闭，目录选择被取消", null)
+                pending.error(
+                    FlomoImportErrors.CODE_PICK,
+                    "页面已关闭，目录选择被取消",
+                    null,
+                )
             }
         }
-        val all = synchronized(sessions) {
-            val snapshot = sessions.values.toList()
-            sessions.clear()
-            snapshot
-        }
-        all.forEach { releaseSessionFiles(it) }
+        registry.close()
         copyExecutor.shutdown()
     }
 
-    private fun releaseSession(sessionId: String?) {
-        if (sessionId.isNullOrEmpty()) {
-            return
+    /** 清理一个会话：快照目录、会话目录与持久授权。至多执行一次。 */
+    private fun cleanupSession(session: FlomoSessionRegistry.Session<Uri>) {
+        try {
+            session.snapshot?.deleteRecursively()
+            session.snapshot = null
+            stagingRoot().resolve(session.id)?.deleteRecursively()
+        } catch (e: Exception) {
+            // 删除失败不影响页面，残留目录会在下次启动统一清理。
         }
-        val session = synchronized(sessions) { sessions.remove(sessionId) } ?: return
-        synchronized(session) {
-            if (session.busy > 0) {
-                // 复制/刷新还在跑：等它结束后再删，避免删掉正在写入的目录。
-                session.releasePending = true
-                return
-            }
-        }
-        releaseSessionFiles(session)
+        releasePermission(session.payload, persisted = true)
     }
 
-    private fun releaseSessionFiles(session: Session) {
-        session.snapshotRoot?.deleteRecursively()
-        session.snapshotRoot = null
-        stagingRoot().resolve(session.id)?.deleteRecursively()
-        releasePermission(session.treeUri, persisted = true)
+    private fun submitCopy(task: () -> Unit): Boolean {
+        if (registry.isClosed) {
+            return false
+        }
+        return try {
+            copyExecutor.execute(task)
+            true
+        } catch (_: RejectedExecutionException) {
+            // 销毁后 executor 已 shutdown：任务排不上，直接按关闭处理。
+            false
+        }
     }
 
     private fun releasePermission(treeUri: Uri, persisted: Boolean) {
@@ -257,27 +301,6 @@ class FlomoDirectoryImporter(
             )
         } catch (_: Exception) {
             // 授权已被系统回收或提供方不支持持久授权，忽略。
-        }
-    }
-
-    private fun removeSession(sessionId: String) {
-        val session = synchronized(sessions) { sessions.remove(sessionId) } ?: return
-        session.snapshotRoot?.deleteRecursively()
-        session.snapshotRoot = null
-        stagingRoot().resolve(session.id)?.deleteRecursively()
-    }
-
-    private fun beginOp(session: Session) {
-        synchronized(session) { session.busy += 1 }
-    }
-
-    private fun endOp(session: Session) {
-        val shouldRelease = synchronized(session) {
-            session.busy -= 1
-            session.busy <= 0 && session.releasePending
-        }
-        if (shouldRelease) {
-            releaseSessionFiles(session)
         }
     }
 

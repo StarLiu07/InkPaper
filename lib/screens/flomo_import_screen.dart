@@ -154,6 +154,15 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   /// 首次预览时所选 HTML 的内容摘要，刷新后据此确认源没有变。
   String? _sourceHtmlDigest;
 
+  /// 仍在读取来源快照的操作数（预览、提交、刷新、摘要）。
+  ///
+  /// 页面退出、换源或清空来源时不一定没有人在读文件：commit 可能还在复制附件。
+  /// 归零之前只记下待释放的会话，等最后一个使用者结束再真正删除。
+  int _sourceUsers = 0;
+
+  /// 使用者已经走完、但当时仍有操作在读快照，延后释放的会话。
+  final Set<String> _pendingSessionReleases = <String>{};
+
   /// 换源/清空时推进，迟到的目录选择结果据此丢弃。
   int _sourceEpoch = 0;
 
@@ -202,7 +211,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     // 让仍在等待的预览结果失效。
     _previewToken += 1;
     _sourceEpoch += 1;
-    // 离开页面就把来源快照释放掉：已写库的图片在正式图片目录里，与快照无关。
+    // 离开页面就交还来源。若还有操作在读快照（例如 commit 正在复制附件），
+    // 释放会延后到最后一个使用者结束，避免删除仍被打开的文件。
     unawaited(_releaseSession(_sessionId));
     _sessionId = null;
     super.dispose();
@@ -217,54 +227,66 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_l10n.flomoNoteImport, style: TextStyle(color: textColor)),
-        elevation: 0,
-        backgroundColor: cardColor,
-        iconTheme: IconThemeData(color: isDarkMode ? Colors.white : null),
-      ),
-      backgroundColor: backgroundColor,
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          _buildInfoCard(isDarkMode, cardColor, textColor),
-          const SizedBox(height: 16),
-          _buildSourceCard(isDarkMode, cardColor, textColor),
-          if (_isCacheCopy) ...[
+    return PopScope(
+      // 导入（含重试提交）期间不允许返回：commit 还在读来源快照，提前销毁页面
+      // 会让服务读到已被释放的文件。空闲时照常返回与清理。
+      canPop: !_isImporting,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          return;
+        }
+        SnackBarUtils.showInfo(context, _l10n.flomoImportLeaveBlocked);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title:
+              Text(_l10n.flomoNoteImport, style: TextStyle(color: textColor)),
+          elevation: 0,
+          backgroundColor: cardColor,
+          iconTheme: IconThemeData(color: isDarkMode ? Colors.white : null),
+        ),
+        backgroundColor: backgroundColor,
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            _buildInfoCard(isDarkMode, cardColor, textColor),
             const SizedBox(height: 16),
-            _buildCacheCopyCard(isDarkMode, cardColor),
+            _buildSourceCard(isDarkMode, cardColor, textColor),
+            if (_isCacheCopy) ...[
+              const SizedBox(height: 16),
+              _buildCacheCopyCard(isDarkMode, cardColor),
+            ],
+            if (_isStagingSource) ...[
+              const SizedBox(height: 16),
+              _buildStagingCard(isDarkMode, cardColor, textColor),
+            ],
+            if (_sourcePath != null) ...[
+              const SizedBox(height: 16),
+              _buildOptionsCard(isDarkMode, cardColor, textColor),
+            ],
+            if (_sourcePath != null && _isPreparing) ...[
+              const SizedBox(height: 16),
+              _buildPreparingCard(isDarkMode, cardColor, textColor),
+            ],
+            if (_prepareError != null) ...[
+              const SizedBox(height: 16),
+              _buildPreviewErrorCard(isDarkMode, cardColor),
+            ],
+            if (_plan != null && !_isPreparing) ...[
+              const SizedBox(height: 16),
+              _buildPreviewCard(isDarkMode, cardColor, textColor),
+            ],
+            if (_summary != null) ...[
+              const SizedBox(height: 16),
+              _buildResultCard(isDarkMode, cardColor, textColor),
+            ],
+            if (_sourcePath != null && _summary == null) ...[
+              const SizedBox(height: 16),
+              _buildImportButton(isDarkMode),
+            ],
+            const SizedBox(height: 24),
           ],
-          if (_isStagingSource) ...[
-            const SizedBox(height: 16),
-            _buildStagingCard(isDarkMode, cardColor, textColor),
-          ],
-          if (_sourcePath != null) ...[
-            const SizedBox(height: 16),
-            _buildOptionsCard(isDarkMode, cardColor, textColor),
-          ],
-          if (_sourcePath != null && _isPreparing) ...[
-            const SizedBox(height: 16),
-            _buildPreparingCard(isDarkMode, cardColor, textColor),
-          ],
-          if (_prepareError != null) ...[
-            const SizedBox(height: 16),
-            _buildPreviewErrorCard(isDarkMode, cardColor),
-          ],
-          if (_plan != null && !_isPreparing) ...[
-            const SizedBox(height: 16),
-            _buildPreviewCard(isDarkMode, cardColor, textColor),
-          ],
-          if (_summary != null) ...[
-            const SizedBox(height: 16),
-            _buildResultCard(isDarkMode, cardColor, textColor),
-          ],
-          if (_sourcePath != null && _summary == null) ...[
-            const SizedBox(height: 16),
-            _buildImportButton(isDarkMode),
-          ],
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
     );
   }
@@ -1387,6 +1409,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     });
 
     try {
+      // 预览要读来源里的 HTML：读到之前快照不能删。
+      _beginSourceUse();
       final plan = await prepare(File(sourcePath), _options);
       if (!mounted || token != _previewToken) {
         return;
@@ -1407,6 +1431,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         _isPreparing = false;
         _prepareError = _describeError(error);
       });
+    } finally {
+      _endSourceUse();
     }
   }
 
@@ -1541,10 +1567,12 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     File htmlFile,
   ) async {
     String digest;
+    // 摘要要读暂存里的 HTML：读完之前这个新会话不能被释放。
+    _beginSourceUse();
     try {
       digest = await _digestFile(htmlFile.path);
     } on Object catch (error) {
-      await _directoryService.releaseDirectory(pick.sessionId);
+      unawaited(_releaseSession(pick.sessionId));
       if (!mounted) {
         return;
       }
@@ -1553,9 +1581,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         '${_l10n.flomoDirectoryReadFailed}: ${_describeError(error)}',
       );
       return;
+    } finally {
+      _endSourceUse();
     }
     if (!mounted) {
-      await _directoryService.releaseDirectory(pick.sessionId);
+      unawaited(_releaseSession(pick.sessionId));
       return;
     }
 
@@ -1611,11 +1641,52 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     }
   }
 
+  /// 标记一个操作开始读取来源快照。
+  void _beginSourceUse() {
+    _sourceUsers += 1;
+  }
+
+  /// 操作结束。最后一个使用者退出时才真正删除延后释放的会话。
+  void _endSourceUse() {
+    if (_sourceUsers > 0) {
+      _sourceUsers -= 1;
+    }
+    if (_sourceUsers == 0) {
+      _drainPendingSessionReleases();
+    }
+  }
+
   /// 释放一个会话；失败不打扰用户，原生端下次启动会清理残留。
+  ///
+  /// 还有操作在读快照时只登记，等最后一个使用者结束再删：换源、清空来源和
+  /// 页面销毁都可能发生在预览或提交途中，提前删除会让在途操作读到空文件。
   Future<void> _releaseSession(String? sessionId) async {
     if (sessionId == null) {
       return;
     }
+    if (_sourceUsers > 0) {
+      _pendingSessionReleases.add(sessionId);
+      return;
+    }
+    await _releaseSessionNow(sessionId);
+  }
+
+  void _drainPendingSessionReleases() {
+    if (_sourceUsers > 0 || _pendingSessionReleases.isEmpty) {
+      return;
+    }
+    final pending = List<String>.of(_pendingSessionReleases);
+    _pendingSessionReleases.clear();
+    for (final sessionId in pending) {
+      // 当前来源仍在使用，不能因为别的操作结束就把它删掉。
+      if (sessionId == _sessionId) {
+        continue;
+      }
+      unawaited(_releaseSessionNow(sessionId));
+    }
+  }
+
+  Future<void> _releaseSessionNow(String sessionId) async {
     try {
       await _directoryService.releaseDirectory(sessionId);
     } on Object catch (error) {
@@ -1921,6 +1992,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       _isStagingSource = true;
       _retryBlockMessage = null;
     });
+    // 刷新会重建快照并重读 HTML：这期间不能让别人把会话删掉。
+    _beginSourceUse();
     try {
       final refreshed = await _directoryService.refreshDirectory(sessionId);
       final htmlFile = File(path.join(refreshed.localRootPath, relative));
@@ -1984,6 +2057,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           _isStagingSource = false;
         });
       }
+      _endSourceUse();
     }
   }
 
@@ -2031,6 +2105,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             );
 
     try {
+      // commit 要读来源附件：这段时间快照必须保持可读，页面销毁也不例外。
+      _beginSourceUse();
       final summary = await commit(
         scope.plan,
         skippedSourceKeys: scope.skippedSourceKeys,
@@ -2069,6 +2145,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         _retryBlocked = false;
         _retryBlockMessage = null;
       });
+    } finally {
+      _endSourceUse();
     }
   }
 

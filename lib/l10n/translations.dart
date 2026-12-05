@@ -1952,9 +1952,9 @@ class Translations {
       'en': 'Staged at: {path} (this session only)',
     },
     'flomoDirectoryPermissionLost': {
-      'zh': '来源目录授权已失效，请重新选择导出目录。',
+      'zh': '来源目录授权已失效，请重新选择并授权导出目录。',
       'en':
-          'Access to the source folder has expired. Choose the export folder again.',
+          'Access to the source folder has expired. Choose the export folder again and grant access.',
     },
     'flomoDirectoryReadFailed': {
       'zh': '读取来源目录失败',
@@ -1984,6 +1984,10 @@ class Translations {
           'The selected HTML is missing after refreshing. Choose the source again.',
     },
     'flomoImportCancelled': {'zh': '已取消导入', 'en': 'Import cancelled'},
+    'flomoImportLeaveBlocked': {
+      'zh': '导入进行中，完成后才能离开页面。',
+      'en': 'Import in progress. You can leave once it finishes.',
+    },
     'flomoServiceUnavailable': {
       'zh': '导入服务尚未接入，暂时无法解析或写入笔记。',
       'en':

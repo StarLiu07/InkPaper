@@ -744,4 +744,264 @@ void main() {
 
     expect(service.released, contains('session-late'));
   });
+
+  testWidgets('D-11 导入期间系统返回被阻止，快照不提前释放', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+    final export = exportTree('lifecycle-pop');
+    final service = _FakeDirectoryService(export);
+    final pending = Completer<FlomoImportSummary>();
+    var commitStarted = false;
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      directoryService: service,
+      prepare: (File file, FlomoImportOptions options) async =>
+          _plan(htmlPath: file.path, drafts: <FlomoImportDraft>[_draft(0)]),
+      commit: (
+        FlomoImportPlan plan, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) {
+        commitStarted = true;
+        return pending.future;
+      },
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    // 把页面再压一层路由，这样「返回」能真实触发转场与 dispose。
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    final screen = tester.widget<FlomoImportScreen>(
+      find.byType(FlomoImportScreen),
+    );
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute<void>(builder: (_) => screen),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+
+    await _chooseFolder(tester);
+    await _waitFor(tester, find.text('已准备的导入副本'));
+    await _tapText(tester, '开始导入');
+    await _waitUntil(tester, () => commitStarted);
+
+    // Flutter 的 maybePop 在被 PopScope 拦下时也返回 true（表示「已处理」），
+    // 所以判断依据是页面还在、快照没释放，而不是返回值。
+    await navigator.maybePop();
+    await _settle(tester);
+
+    expect(find.byType(FlomoImportScreen), findsOneWidget);
+    final context = tester.element(find.byType(FlomoImportScreen));
+    expect(ModalRoute.of(context)!.isCurrent, isTrue, reason: '导入进行中不允许离开页面');
+    expect(service.released, isEmpty, reason: 'commit 仍在读快照时不得释放');
+    expect(find.textContaining('导入进行中'), findsOneWidget);
+
+    pending.complete(_summary(imported: 1));
+    await _waitFor(tester, find.text('导入完成'));
+    expect(service.released, isEmpty);
+
+    // 导入结束后返回应该照旧可用，并在离开时释放一次。
+    await navigator.maybePop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+
+    // 推入的那层已返回：连离屏计数在内只剩首页这一份。
+    expect(
+      find.byType(FlomoImportScreen, skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(service.released, <String>['session-1']);
+  });
+
+  testWidgets('D-12 页面被强制销毁后，commit 仍能读完来源，结束只释放一次', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+    final export = exportTree('lifecycle-dispose');
+    final service = _FakeDirectoryService(export);
+    final gate = Completer<void>();
+    final releaseWhileReading = <String>[];
+    String? readAttachment;
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      directoryService: service,
+      prepare: (File file, FlomoImportOptions options) async =>
+          _plan(htmlPath: file.path, drafts: <FlomoImportDraft>[_draft(0)]),
+      commit: (
+        FlomoImportPlan plan, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        await gate.future;
+        final htmlPath = plan.htmlPath!;
+        readAttachment = await File(
+          p.join(p.dirname(htmlPath), 'file', 'a.jpg'),
+        ).readAsString();
+        releaseWhileReading.addAll(service.released);
+        return _summary(imported: 1);
+      },
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _chooseFolder(tester);
+    await _waitFor(tester, find.text('已准备的导入副本'));
+    await _tapText(tester, '开始导入');
+    await _settle(tester);
+
+    // 外部导航直接换根：页面销毁，但在途 commit 还没读完附件。
+    await tester.pumpWidget(const SizedBox());
+    await _settle(tester);
+    expect(service.released, isEmpty, reason: '销毁时仍有人在读快照，不能立刻删');
+
+    gate.complete();
+    await _waitUntil(tester, () => readAttachment != null);
+    await _waitUntil(tester, () => service.released.isNotEmpty);
+
+    expect(readAttachment, 'jpg-a', reason: '附件必须在快照有效期内读完');
+    expect(releaseWhileReading, isEmpty);
+    expect(service.released, <String>['session-1'], reason: '结束后只释放一次');
+  });
+
+  testWidgets('D-13 预览期间清空来源：快照等到预览结束才释放', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+    final export = exportTree('lifecycle-preview');
+    final service = _FakeDirectoryService(export);
+    final prepareGate = Completer<FlomoImportPlan>();
+    var prepareStarted = false;
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      directoryService: service,
+      prepare: (File file, FlomoImportOptions options) {
+        prepareStarted = true;
+        return prepareGate.future;
+      },
+      commit: (
+        FlomoImportPlan plan, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async =>
+          _summary(imported: 1),
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _chooseFolder(tester);
+    await _waitUntil(tester, () => prepareStarted);
+
+    // 预览还在读 HTML 时清空来源：不能立刻删掉手里的快照。
+    await tester.tap(find.byIcon(Icons.close));
+    await _settle(tester);
+
+    expect(service.released, isEmpty);
+
+    prepareGate.complete(
+      _plan(
+        htmlPath: p.join(export.path, 'flomo.html'),
+        drafts: <FlomoImportDraft>[_draft(0)],
+      ),
+    );
+    await _waitUntil(tester, () => service.released.isNotEmpty);
+    await _settle(tester);
+
+    expect(service.released, <String>['session-1']);
+    // 迟到的预览结果不会把来源重新挂回页面。
+    expect(find.text('已准备的导入副本'), findsNothing);
+  });
+
+  testWidgets('D-14 授权失效：停止自动重试并提示重新授权', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+    final snapshot = exportTree('permission-snapshot');
+    final service = _FakeDirectoryService(snapshot)
+      ..refreshFailure = const FlomoDirectoryException(
+        FlomoDirectoryFailure.permission,
+        '授权已回收',
+      );
+    final commits = <_CommitCall>[];
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      directoryService: service,
+      prepare: (File file, FlomoImportOptions options) async => _plan(
+        htmlPath: file.path,
+        drafts: <FlomoImportDraft>[_draft(0), _draft(1)],
+      ),
+      commit: (
+        FlomoImportPlan plan, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async {
+        commits.add(
+          (
+            planId: plan.planId,
+            htmlPath: plan.htmlPath,
+            keys: plan.drafts.map((draft) => draft.sourceKey).toList(),
+            skipped: Set<String>.of(skippedSourceKeys),
+            importAll: importAll,
+          ),
+        );
+        return _summary(
+          outcome: FlomoImportOutcome.partial,
+          imported: 1,
+          failed: 1,
+          warnings: <FlomoImportIssue>[
+            const FlomoImportIssue('乙：缺图', sourceKey: 'key-1'),
+          ],
+        );
+      },
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _chooseFolder(tester);
+    await _waitFor(tester, find.text('已准备的导入副本'));
+    await _tapText(tester, '开始导入');
+    await _waitFor(tester, find.text('部分完成'));
+
+    await _tapText(tester, '重试失败的笔记');
+    await _waitFor(tester, find.textContaining('授权已失效'));
+
+    expect(commits, hasLength(1), reason: '授权失效后不得再提交');
+    expect(find.text('重试失败的笔记'), findsNothing);
+  });
+
+  testWidgets('D-15 选择目录时授权失效：提示重新授权，不残留来源', (tester) async {
+    final provider = _PassiveProvider();
+    addTearDown(provider.dispose);
+    final export = exportTree('pick-permission');
+    final service = _FakeDirectoryService(export)
+      ..pickFailure = const FlomoDirectoryException(
+        FlomoDirectoryFailure.permission,
+        'SecurityException: 没有读权限',
+      );
+
+    await _pumpScreen(
+      tester,
+      provider: provider,
+      directoryService: service,
+      prepare: (File file, FlomoImportOptions options) async =>
+          _plan(htmlPath: file.path, drafts: <FlomoImportDraft>[_draft(0)]),
+      commit: (
+        FlomoImportPlan plan, {
+        required Set<String> skippedSourceKeys,
+        required bool importAll,
+      }) async =>
+          _summary(imported: 1),
+      saveImportHistory: (String source, int count, String format) async {},
+    );
+
+    await _chooseFolder(tester);
+    await _waitFor(tester, find.textContaining('授权已失效'));
+
+    expect(find.text('选择 Flomo 导出文件夹'), findsOneWidget);
+    expect(find.text('已准备的导入副本'), findsNothing);
+  });
 }

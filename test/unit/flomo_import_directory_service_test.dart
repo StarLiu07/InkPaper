@@ -236,4 +236,56 @@ void main() {
       ),
     );
   });
+
+  test('FD-13 原生错误码与 Dart 映射一致', () async {
+    // 这五个字符串是原生 FlomoImportErrors 的契约，Kotlin 侧同名单测锁定同一组值。
+    expect(FlomoImportDirectoryService.codePick, 'SAF_PICK');
+    expect(FlomoImportDirectoryService.codePermission, 'SAF_PERMISSION');
+    expect(FlomoImportDirectoryService.codeRead, 'SAF_READ');
+    expect(FlomoImportDirectoryService.codeBusy, 'SAF_BUSY');
+    expect(FlomoImportDirectoryService.codeSession, 'SAF_SESSION');
+
+    final cases = <String, FlomoDirectoryFailure>{
+      FlomoImportDirectoryService.codePermission:
+          FlomoDirectoryFailure.permission,
+      FlomoImportDirectoryService.codeRead: FlomoDirectoryFailure.read,
+      FlomoImportDirectoryService.codeBusy: FlomoDirectoryFailure.busy,
+      FlomoImportDirectoryService.codeSession: FlomoDirectoryFailure.session,
+      FlomoImportDirectoryService.codePick: FlomoDirectoryFailure.unavailable,
+    };
+    for (final entry in cases.entries) {
+      install((call) async {
+        throw PlatformException(code: entry.key, message: '来自原生');
+      });
+      await expectLater(
+        FlomoImportDirectoryService().pickDirectory(),
+        throwsA(
+          isA<FlomoDirectoryException>()
+              .having((e) => e.failure, 'failure', entry.value)
+              .having((e) => e.code, 'code', entry.key),
+        ),
+        reason: '${entry.key} 应映射到 ${entry.value}',
+      );
+    }
+  });
+
+  test('FD-14 刷新时授权失效映射成 permission', () async {
+    install((call) async {
+      throw PlatformException(
+        code: FlomoImportDirectoryService.codePermission,
+        message: 'SecurityException: 授权已回收',
+      );
+    });
+
+    await expectLater(
+      FlomoImportDirectoryService().refreshDirectory('sess-1'),
+      throwsA(
+        isA<FlomoDirectoryException>().having(
+          (e) => e.failure,
+          'failure',
+          FlomoDirectoryFailure.permission,
+        ),
+      ),
+    );
+  });
 }

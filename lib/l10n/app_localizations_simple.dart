@@ -1867,7 +1867,7 @@ class AppLocalizationsSimple {
       );
   String get flomoDirectoryPermissionLost => _t(
         'flomoDirectoryPermissionLost',
-        fallback: '来源目录授权已失效，请重新选择导出目录。',
+        fallback: '来源目录授权已失效，请重新选择并授权导出目录。',
       );
   String get flomoDirectoryReadFailed =>
       _t('flomoDirectoryReadFailed', fallback: '读取来源目录失败');
@@ -1893,6 +1893,10 @@ class AppLocalizationsSimple {
       );
   String get flomoImportCancelled =>
       _t('flomoImportCancelled', fallback: '已取消导入');
+  String get flomoImportLeaveBlocked => _t(
+        'flomoImportLeaveBlocked',
+        fallback: '导入进行中，完成后才能离开页面。',
+      );
   String get flomoServiceUnavailable => _t(
         'flomoServiceUnavailable',
         fallback: '导入服务尚未接入，暂时无法解析或写入笔记。',

@@ -162,4 +162,29 @@ class FlomoDirectoryCopierTest {
         assertTrue("层级过深应报错而不是无限递归", failed)
         assertFalse(target.exists())
     }
+
+    @Test
+    fun `permission loss during copy surfaces as SecurityException`() {
+        val target = tempTarget()
+        val tree = object : FlomoDocumentTree {
+            override fun listChildren(documentId: String) = listOf(
+                FlomoDocumentEntry("html", "flomo.html", false),
+            )
+
+            override fun openInput(documentId: String): InputStream {
+                throw SecurityException("Permission Denial: reading document")
+            }
+        }
+
+        var permissionDenied = false
+        try {
+            FlomoDirectoryCopier.copy(tree, "root", target)
+        } catch (e: SecurityException) {
+            // 复制层原样抛出权限异常，由 importer 的 FlomoImportErrors 归类。
+            permissionDenied = FlomoImportErrors.codeFor(e) == FlomoImportErrors.CODE_PERMISSION
+        }
+
+        assertTrue("权限异常不能被吞掉或改写成普通读取失败", permissionDenied)
+        assertFalse("失败后不留半份快照", target.exists())
+    }
 }

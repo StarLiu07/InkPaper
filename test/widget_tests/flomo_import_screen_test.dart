@@ -160,11 +160,21 @@ Future<void> _pumpScreen(
 }
 
 Future<void> _settle(WidgetTester tester) async {
-  await tester.pumpAndSettle(
-    const Duration(milliseconds: 50),
-    EnginePhase.sendSemanticsUpdate,
-    const Duration(seconds: 5),
-  );
+  // 真实服务的文件/数据库 IO 会拖慢「操作 → 出结果」的时序，而 pumpAndSettle
+  // 用的是假时钟，先跑满超时就会误判。这里按真实时间推进，直到连续三拍既没有
+  // 待处理帧、也没有在跑的动画。
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  var idleRounds = 0;
+  while (idleRounds < 3 && DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
+    final busy = tester.binding.hasScheduledFrame ||
+        tester.binding.transientCallbackCount > 0;
+    idleRounds = busy ? 0 : idleRounds + 1;
+  }
 }
 
 Future<void> _tapText(WidgetTester tester, String text) async {
