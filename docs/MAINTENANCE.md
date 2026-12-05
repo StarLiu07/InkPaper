@@ -142,3 +142,20 @@ A GitHub Release alone does not complete a release. Keep the bundled fonts; the
   uploading. After upload, verify file names and sizes through the public share
   and an anonymous Gitee APK request. Do not call a release complete merely
   because its release page or CI mirror job exists.
+
+### Gitee attachment quota
+
+The repository attachment quota is separate from the single-file size limit.
+The 1.1.156 upload returned a 1 GB repository quota error even for its ARM64 APK.
+Before removing old assets, list the exact files, confirm their GitHub copies
+exist, and obtain approval for those files. Delete only the approved attachment
+IDs through the release attachment endpoint; retain release pages and tags.
+Re-upload the current APK, then download its public URL without credentials and
+compare the complete SHA-256 and byte count with the verified local package.
+
+The 1.1.156 release also completed the first upload with the official Quark Drive
+tool. The full GitHub APK was uploaded into the existing shared folder and was
+visible through the unchanged application download link with matching size.
+Public release notes list Quark and GitHub only; mirror verification stays in
+maintenance records. This one-time cleanup does not authorize deleting future
+historical assets automatically.
