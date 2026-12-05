@@ -2,15 +2,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:inkpaper/utils/attachment_maintenance.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// 服务端附件的本地只读缓存索引。
+/// 笔记附件的本地只读索引。
 ///
 /// 正文里始终保留服务端路径（`/file/attachments/...`），渲染时按同一套
 /// sha1 命名规则（[localFileNameForAttachment]）去 `<documents>/images/`
 /// 找本地副本：有本地文件就读本地，没有才走网络。
 ///
-/// 这样正文与服务器保持一致，同步不会把本地路径覆盖回去，多端也安全。
+/// flomo 导入写入的 `images/...` 相对路径也在同一目录直接读取，`pathFor`、
+/// 缩略图与全屏查看器因此共用同一个正式文件，无需改写已导入的正文。
 class AttachmentCache {
   AttachmentCache._();
 
@@ -54,11 +56,22 @@ class AttachmentCache {
     }
   }
 
-  /// 同步查询远程附件的本地副本；没有预热或不认识这个路径时返回 null。
+  /// 查询远程附件副本或导入笔记的 images/ 相对路径；目录未预热时返回 null。
   File? fileFor(String remotePath) {
     final dir = _imagesDirPath;
     if (dir == null || remotePath.isEmpty) {
       return null;
+    }
+    // flomo 导入的正文保留相对路径，文件已复制进正式 images 目录。
+    // 本地新增文件不使用远程附件的负缓存，导入完成后可立即命中。
+    if (remotePath.startsWith('images/')) {
+      final root = p.normalize(dir);
+      final localPath = p.normalize(p.join(root, remotePath.substring(7)));
+      if (!p.isWithin(root, localPath)) {
+        return null;
+      }
+      final file = File(localPath);
+      return file.existsSync() ? file : null;
     }
     if (!isRemoteAttachmentPath(remotePath)) {
       return null;
