@@ -288,4 +288,33 @@ class FlomoImportCopyDeliveryTest {
         assertTrue("没排上任务时不应留下快照", harness.cleaned.contains(session.id))
         assertTrue(harness.queue.isEmpty())
     }
+
+    @Test
+    fun `failed refresh preserves the old snapshot and allows another attempt`() {
+        val harness = Harness()
+        val session = harness.registry.register(UUID.randomUUID().toString(), "tree")!!
+        val old = snapshotDir()
+        harness.registry.attachSnapshot(session, old)
+        harness.delivery.run(
+            session = session,
+            releaseOnFailure = false,
+            copy = { throw IOException("refresh interrupted") },
+            publish = { harness.registry.swapSnapshot(session, it)?.deleteRecursively() },
+            onFailure = { harness.outcome.failureCount += 1 },
+            onSuccess = { harness.outcome.successCount += 1 },
+            onReleased = { harness.outcome.releasedCount += 1 },
+        )
+        harness.deliverNow()
+        assertEquals(1, harness.outcome.failureCount)
+        assertEquals(1, harness.outcome.callbacks)
+        assertTrue("failed refresh must retain its source session", harness.registry.isLive(session))
+        assertTrue("failed refresh must leave the old snapshot readable", old.exists())
+        assertTrue(harness.cleaned.isEmpty())
+        harness.runRefresh(session)
+        harness.deliverNow()
+        assertEquals(1, harness.outcome.successCount)
+        assertFalse(old.exists())
+        harness.registry.release(session.id)
+        assertEquals(listOf(session.id), harness.cleaned)
+    }
 }

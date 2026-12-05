@@ -25,7 +25,8 @@ internal class FlomoImportCopyDelivery<T>(
      * 执行复制并交付结果，返回任务是否排上了后台执行。
      *
      * [copy] 在后台生成快照，[publish] 在复制成功后（仍是后台线程）把快照登记到
-     * 会话；任一步抛错都按失败交付，并释放这半份快照。
+     * 会话；任一步抛错都按失败交付。新选择失败时释放会话；刷新失败时保留旧快照，
+     * 由复制器清理未完成的新快照。
      */
     fun run(
         session: FlomoSessionRegistry.Session<T>,
@@ -34,6 +35,7 @@ internal class FlomoImportCopyDelivery<T>(
         onFailure: (Throwable) -> Unit,
         onSuccess: (File) -> Unit,
         onReleased: () -> Unit,
+        releaseOnFailure: Boolean = true,
     ): Boolean {
         registry.beginOp(session)
         val queued = execute {
@@ -48,7 +50,7 @@ internal class FlomoImportCopyDelivery<T>(
             }
 
             val error = failure
-            if (error != null) {
+            if (error != null && releaseOnFailure) {
                 // 失败不留半份快照：当场登记释放，endOp 收尾时统一删除。
                 registry.release(session.id)
             }

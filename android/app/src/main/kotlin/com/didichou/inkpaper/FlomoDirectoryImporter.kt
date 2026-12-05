@@ -185,6 +185,7 @@ class FlomoDirectoryImporter(
         )
         delivery.run(
             session = session,
+            releaseOnFailure = false,
             copy = {
                 val root = createSnapshotDir(session.id)
                 FlomoDirectoryCopier.copy(
