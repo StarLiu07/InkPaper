@@ -16,7 +16,7 @@ const String _apkName = 'InkPaper-v1.1.77-android.apk';
 const String _giteeApk =
     'https://gitee.com/liudengxing233/ink-paper/releases/download/v1.1.77/$_apkName';
 const String _githubApk =
-    'https://github.com/liudengxing/InkPaper/releases/download/v1.1.77/$_apkName';
+    'https://github.com/StarLiu07/InkPaper/releases/download/v1.1.77/$_apkName';
 
 UpdateCheckResult _result({
   String current = '1.1.76',
@@ -24,14 +24,16 @@ UpdateCheckResult _result({
   String notes = '### 新增\n- 开屏检查更新',
   int? size = 52428800,
   bool withApk = true,
-  String source = 'gitee',
+  String source = 'github',
 }) {
   final isGitee = source == 'gitee';
   return UpdateCheckResult(
     currentVersion: current,
     latestVersion: latest,
     releasePageUrl: Uri.parse(
-      'https://gitee.com/liudengxing233/ink-paper/releases/tag/v$latest',
+      isGitee
+          ? 'https://gitee.com/liudengxing233/ink-paper/releases/tag/v$latest'
+          : 'https://github.com/StarLiu07/InkPaper/releases/tag/v$latest',
     ),
     releaseName: 'InkPaper v$latest',
     releaseNotes: notes,
@@ -98,9 +100,9 @@ void main() {
 
       expect(find.textContaining('安装包 50.0 MB'), findsOneWidget);
       expect(find.text('下载源'), findsOneWidget);
-      expect(find.text('夸克网盘'), findsOneWidget);
+      expect(find.text('GitHub'), findsOneWidget);
+      expect(find.text('夸克网盘'), findsNothing);
       expect(find.text('Gitee'), findsNothing);
-      expect(find.text('GitHub'), findsNothing);
     });
 
     testWidgets('UD-03 展示更新内容', (tester) async {
@@ -116,15 +118,28 @@ void main() {
       expect(find.text('更新内容'), findsNothing);
     });
 
-    testWidgets('UD-05 备用源没有 APK 直链时可打开发布页', (tester) async {
-      await _open(tester, _result(withApk: false, source: 'github'));
+    testWidgets('UD-05 缺少 APK 直链时主按钮变成「前往发布页」', (tester) async {
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _open(tester, _result(withApk: false));
 
-      expect(find.text('打开网盘下载'), findsOneWidget);
-      await _openSourceMenu(tester);
-      await tester.tap(_sourceOption('GitHub'));
-      await tester.pumpAndSettle();
       expect(find.text('前往发布页'), findsOneWidget);
       expect(find.text('立即更新'), findsNothing);
+
+      await tester.tap(find.text('前往发布页'));
+      await tester.pumpAndSettle();
+      final arguments = calls.single.arguments as Map<Object?, Object?>;
+      expect(
+        arguments['url'],
+        'https://github.com/StarLiu07/InkPaper/releases/tag/v1.1.77',
+      );
     });
 
     testWidgets('UD-06 点「稍后再说」会通知调用方并关闭弹窗', (tester) async {
@@ -169,33 +184,24 @@ void main() {
   });
 
   group('更新弹窗 — 下载源', () {
-    testWidgets('UD-09 默认选中并打开夸克网盘分享页', (tester) async {
-      const channel = MethodChannel('plugins.flutter.io/url_launcher');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return true;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    testWidgets('UD-09 默认选中 GitHub，且不再提供夸克网盘', (tester) async {
       await _open(tester, _result());
 
-      expect(find.text('夸克网盘'), findsOneWidget);
-      expect(find.text('Gitee'), findsNothing);
-      expect(find.text('GitHub'), findsNothing);
-      await tester.tap(find.text('打开网盘下载'));
-      await tester.pumpAndSettle();
-      expect(calls.single.method, 'launch');
-      final arguments = calls.single.arguments as Map<Object?, Object?>;
-      expect(arguments['url'], 'https://pan.quark.cn/s/b6295fc61570');
-      expect(arguments['useWebView'], isFalse);
+      expect(AppConfig.quarkUpdateShare, isEmpty);
+      expect(find.text('GitHub'), findsOneWidget);
+      expect(find.text('夸克网盘'), findsNothing);
+      expect(find.text('立即更新'), findsOneWidget);
+
+      await _openSourceMenu(tester);
+      expect(_sourceOption('夸克网盘'), findsNothing);
+      expect(_sourceOption('Gitee'), findsNothing);
+      expect(_sourceOption('GitHub'), findsOneWidget);
     });
 
     testWidgets('UD-10 点五次关于页版本号后解锁 Gitee', (tester) async {
       await _open(tester, _result());
       await _openSourceMenu(tester);
-      expect(_sourceOption('夸克网盘'), findsOneWidget);
+      expect(_sourceOption('夸克网盘'), findsNothing);
       expect(_sourceOption('GitHub'), findsOneWidget);
       expect(_sourceOption('Gitee'), findsNothing);
 
@@ -225,34 +231,38 @@ void main() {
         ),
       );
       expect(options.map((item) => (item.child! as Text).data), [
-        '夸克网盘',
         'Gitee',
         'GitHub',
       ]);
-      expect(options.map((item) => item.checked), [true, false, false]);
+      expect(options.map((item) => item.checked), [false, true]);
 
+      await tester.tap(_sourceOption('Gitee'));
+      await tester.pumpAndSettle();
+      expect(find.text('Gitee'), findsOneWidget);
+      expect(find.text('GitHub'), findsNothing);
+      expect(find.text('夸克网盘'), findsNothing);
+      // 命中的是 GitHub 源，切到 Gitee 后没有对应直链，只能去发布页。
+      expect(find.text('前往发布页'), findsOneWidget);
+      expect(find.text('立即更新'), findsNothing);
+
+      await _openSourceMenu(tester);
       await tester.tap(_sourceOption('GitHub'));
       await tester.pumpAndSettle();
       expect(find.text('GitHub'), findsOneWidget);
-      expect(find.text('Gitee'), findsNothing);
+      expect(find.text('立即更新'), findsOneWidget);
+    });
+
+    testWidgets('UD-11 命中 Gitee 源时也默认走 GitHub 直链', (tester) async {
+      await _open(tester, _result(source: 'gitee'));
+
+      expect(find.text('GitHub'), findsOneWidget);
       expect(find.text('夸克网盘'), findsNothing);
       expect(find.text('立即更新'), findsOneWidget);
 
       await _openSourceMenu(tester);
-      await tester.tap(_sourceOption('Gitee'));
-      await tester.pumpAndSettle();
-      expect(find.text('Gitee'), findsOneWidget);
-      expect(find.text('立即更新'), findsOneWidget);
-    });
-
-    testWidgets('UD-11 只有 GitHub 直链时仍可切换到它立即更新', (tester) async {
-      await _open(tester, _result(source: 'github'));
-      await _openSourceMenu(tester);
-      expect(find.text('Gitee'), findsNothing);
-      await tester.tap(_sourceOption('GitHub'));
-      await tester.pumpAndSettle();
-      expect(find.text('GitHub'), findsOneWidget);
-      expect(find.text('立即更新'), findsOneWidget);
+      // 未解锁时 Gitee 仍不可见，只能确认默认选中 GitHub。
+      expect(_sourceOption('Gitee'), findsNothing);
+      expect(_sourceOption('GitHub'), findsOneWidget);
     });
   });
 }
