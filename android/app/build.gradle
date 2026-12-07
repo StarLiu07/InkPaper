@@ -44,7 +44,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.didichou.inkpaper"
+        applicationId "com.starliu07.inkpaper"
         minSdkVersion flutter.minSdkVersion
         targetSdk flutter.targetSdkVersion
         versionCode flutter.versionCode

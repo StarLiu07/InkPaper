@@ -135,14 +135,14 @@ jobs:
             exit 1
           fi
           mkdir -p android
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/inkpaper-new-release.keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/inkpaper-release.p12
           {
-            echo "storeFile=../inkpaper-new-release.keystore"
+            echo "storeFile=../inkpaper-release.p12"
             echo "storePassword=$ANDROID_STORE_PASSWORD"
             echo "keyAlias=$ANDROID_KEY_ALIAS"
             echo "keyPassword=$ANDROID_KEY_PASSWORD"
           } > android/key.properties
-          chmod 600 android/inkpaper-new-release.keystore android/key.properties
+          chmod 600 android/inkpaper-release.p12 android/key.properties
       - name: Build debug APK
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.release_build }}
         shell: bash
@@ -169,16 +169,12 @@ jobs:
       - name: Build release APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_build }}
         run: dart tool/inkpaper.dart build android-release
-      - name: Build release AAB
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_build }}
-        run: dart tool/inkpaper.dart build android-aab
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
         with:
           name: android-package
           path: |
             build/app/outputs/flutter-apk/*.apk
-            build/app/outputs/bundle/release/*.aab
 
   # 把 main 上的提交同步到 Gitee 镜像，方便国内 clone / pull。
   # 没配 GITEE_TOKEN 的仓库会直接跳过，不会把 CI 弄红。
