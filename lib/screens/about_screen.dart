@@ -385,6 +385,7 @@ class _UpdateCheckFooter extends StatefulWidget {
 class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
   final UpdateCheckService _service = UpdateCheckService();
   bool _checking = false;
+  bool _autoDownload = AppConfig.autoDownloadUpdatesDefault;
   int _versionTaps = 0;
   UpdateCheckDiagnostics _diagnostics = const UpdateCheckDiagnostics();
 
@@ -392,6 +393,7 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
   void initState() {
     super.initState();
     unawaited(_refreshDiagnostics());
+    unawaited(_loadAutoDownload());
   }
 
   @override
@@ -406,6 +408,22 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
       return;
     }
     setState(() => _diagnostics = snapshot);
+  }
+
+  Future<void> _loadAutoDownload() async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool(AppConfig.prefKeyAutoDownloadUpdates) ??
+        AppConfig.autoDownloadUpdatesDefault;
+    if (!mounted || enabled == _autoDownload) {
+      return;
+    }
+    setState(() => _autoDownload = enabled);
+  }
+
+  Future<void> _setAutoDownload(bool enabled) async {
+    setState(() => _autoDownload = enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.prefKeyAutoDownloadUpdates, enabled);
   }
 
   void _showMessage(String text) {
@@ -507,6 +525,30 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
                 '版本 ${AppConfig.getFullVersionInfo()}',
                 style: const TextStyle(fontSize: 13, color: Color(0xFF999999)),
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '自动下载更新',
+                  style: TextStyle(fontSize: 13, color: accentColor),
+                ),
+                Switch(
+                  value: _autoDownload,
+                  onChanged: (enabled) => unawaited(_setAutoDownload(enabled)),
+                ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              '开启后，开屏发现新版本会自动下载安装包；下载完成后仍需要你点「安装更新」确认。',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: Color(0xFF9E9E9E)),
             ),
           ),
           TextButton.icon(

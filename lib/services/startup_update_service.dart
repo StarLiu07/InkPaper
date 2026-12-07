@@ -146,13 +146,24 @@ class StartupUpdateService {
       if (context == null || !context.mounted) {
         return;
       }
+      // 开关只对开屏自动检查生效；没有 APK 直链时不开启自动下载，仍走原有提示
+      // 态（主按钮是「前往发布页」），不能拿默认源凑一个直链出来。
+      final autoDownload =
+          (prefs.getBool(AppConfig.prefKeyAutoDownloadUpdates) ??
+                  AppConfig.autoDownloadUpdatesDefault) &&
+              result.apkDownloadUrl != null;
       _log.info(
         'Prompting update',
-        data: {'latest': result.latestVersion, 'source': result.sourceId},
+        data: {
+          'latest': result.latestVersion,
+          'source': result.sourceId,
+          'autoDownload': autoDownload,
+        },
       );
       await showUpdateDialog(
         context,
         result,
+        autoDownload: autoDownload,
         onPostpone: () => unawaited(
           UpdateCheckDiagnostics.recordSkipped(result.latestVersion),
         ),

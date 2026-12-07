@@ -1,14 +1,23 @@
 // ============================================================
 // 第三档测试 · 更新弹窗 Widget
-// 只覆盖「提示态」的渲染与文案：下载/安装依赖系统通道，留给真机验证
+//
+// 下载与安装用可注入的假 UpdateInstaller 隔离系统通道：这里验证的是弹窗
+// 自己的状态机、持久化开关与安装调用时机，真实下载速度和系统安装界面留给
+// 真机验证。
 // ============================================================
+
+import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/screens/about_screen.dart';
+import 'package:inkpaper/services/apk_install_service.dart';
 import 'package:inkpaper/services/update_check_service.dart';
+import 'package:inkpaper/services/update_download_service.dart';
+import 'package:inkpaper/services/update_installer.dart';
 import 'package:inkpaper/widgets/update_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -49,6 +58,8 @@ Future<void> _open(
   WidgetTester tester,
   UpdateCheckResult result, {
   VoidCallback? onPostpone,
+  bool autoDownload = false,
+  UpdateInstaller? installer,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -59,6 +70,8 @@ Future<void> _open(
               context,
               result,
               onPostpone: onPostpone,
+              autoDownload: autoDownload,
+              installer: installer,
             ),
             child: const Text('open'),
           ),
@@ -69,6 +82,53 @@ Future<void> _open(
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
 }
+
+/// 假的下载/安装链路：只记录调用次数，并把异步完成时机交给测试控制。
+class _FakeInstaller extends UpdateInstaller {
+  _FakeInstaller({this.downloadCompleter});
+
+  /// 为 null 时下载立即完成；给一个未完成的 Completer 就能把弹窗钉在下载态。
+  final Completer<File>? downloadCompleter;
+
+  int downloadCalls = 0;
+  int installCalls = 0;
+  int cancelCalls = 0;
+
+  @override
+  Future<File> download(
+    UpdateCheckResult result, {
+    Uri? sourceUrl,
+    List<Uri>? fallbackUrls,
+    void Function(UpdateDownloadProgress progress)? onProgress,
+  }) {
+    downloadCalls++;
+    final completer = downloadCompleter;
+    if (completer == null) {
+      onProgress?.call(
+        const UpdateDownloadProgress(received: 1024, total: 1024),
+      );
+      return Future<File>.value(File('InkPaper-${result.latestVersion}.apk'));
+    }
+    onProgress?.call(
+      UpdateDownloadProgress(received: 0, total: result.apkSizeBytes),
+    );
+    return completer.future;
+  }
+
+  @override
+  Future<ApkInstallStatus> install(File file) async {
+    installCalls++;
+    return ApkInstallStatus.started;
+  }
+
+  @override
+  void cancel() {
+    cancelCalls++;
+  }
+}
+
+bool _switchValue(WidgetTester tester) =>
+    tester.widget<Switch>(find.byType(Switch)).value;
 
 Future<void> _openSourceMenu(WidgetTester tester) async {
   await tester.tap(find.byTooltip('选择下载源'));
@@ -83,7 +143,11 @@ Finder _sourceOption(String label) => find.ancestor(
     );
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    // 同一版本号在上一用例里可能还开着弹窗，清掉防重复弹窗的全局锁。
+    resetUpdateDialogGuards();
+  });
   group('更新弹窗 — 提示态', () {
     testWidgets('UD-01 展示新版本号与当前版本', (tester) async {
       await _open(tester, _result());
@@ -263,6 +327,193 @@ void main() {
       // 未解锁时 Gitee 仍不可见，只能确认默认选中 GitHub。
       expect(_sourceOption('Gitee'), findsNothing);
       expect(_sourceOption('GitHub'), findsOneWidget);
+    });
+  });
+
+  group('关于页 — 自动下载开关', () {
+    testWidgets('UD-12 自动下载默认关闭，切换后持久化', (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(const MaterialApp(home: AboutScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('自动下载更新'), findsOneWidget);
+      expect(_switchValue(tester), isFalse);
+      expect(prefs.getBool(AppConfig.prefKeyAutoDownloadUpdates), isNull);
+
+      final toggle = find.byType(Switch);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(_switchValue(tester), isTrue);
+      expect(prefs.getBool(AppConfig.prefKeyAutoDownloadUpdates), isTrue);
+
+      // 重建关于页：开关状态读自 SharedPreferences，而不是内存默认值。
+      await tester.pumpWidget(
+        const MaterialApp(key: ValueKey('about-rebuilt'), home: AboutScreen()),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(_switchValue(tester), isTrue);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(_switchValue(tester), isFalse);
+      expect(prefs.getBool(AppConfig.prefKeyAutoDownloadUpdates), isFalse);
+    });
+  });
+
+  group('更新弹窗 — 自动下载', () {
+    testWidgets('UD-13 自动下载完成后不自动安装，点「安装更新」才调用', (tester) async {
+      final completer = Completer<File>();
+      final installer = _FakeInstaller(downloadCompleter: completer);
+      await _open(
+        tester,
+        _result(),
+        autoDownload: true,
+        installer: installer,
+      );
+
+      // 开屏检查拿到直链后直接开始下载，不需要再点「立即更新」。
+      expect(installer.downloadCalls, 1);
+      expect(find.text('取消下载'), findsOneWidget);
+      expect(find.text('安装更新'), findsNothing);
+      expect(installer.installCalls, 0);
+
+      completer.complete(File('InkPaper-1.1.77.apk'));
+      await tester.pumpAndSettle();
+
+      // 下完停在「已下载」，不会自己拉起系统安装器。
+      expect(find.text('已下载 v1.1.77'), findsOneWidget);
+      expect(find.text('安装更新'), findsOneWidget);
+      expect(installer.installCalls, 0);
+
+      await tester.tap(find.text('安装更新'));
+      await tester.pumpAndSettle();
+      expect(installer.installCalls, 1);
+      expect(find.text('已交给系统安装'), findsOneWidget);
+    });
+
+    testWidgets('UD-14 手动检查不受开关影响：点了才下载，下完直接安装', (tester) async {
+      // 开关已开启，但「关于 → 检查更新」仍走原来的手动流程。
+      SharedPreferences.setMockInitialValues({
+        AppConfig.prefKeyAutoDownloadUpdates: true,
+      });
+      final completer = Completer<File>();
+      final installer = _FakeInstaller(downloadCompleter: completer);
+      await _open(tester, _result(), installer: installer);
+
+      expect(installer.downloadCalls, 0);
+      expect(find.text('立即更新'), findsOneWidget);
+
+      await tester.tap(find.text('立即更新'));
+      await tester.pump();
+      expect(installer.downloadCalls, 1);
+
+      completer.complete(File('InkPaper-1.1.77.apk'));
+      await tester.pumpAndSettle();
+      expect(installer.installCalls, 1);
+      expect(find.text('已交给系统安装'), findsOneWidget);
+      expect(find.text('安装更新'), findsNothing);
+    });
+
+    testWidgets('UD-15 没有 APK 直链时不自动下载，仍给发布页入口', (tester) async {
+      final installer = _FakeInstaller(downloadCompleter: Completer<File>());
+      await _open(
+        tester,
+        _result(withApk: false),
+        autoDownload: true,
+        installer: installer,
+      );
+
+      expect(installer.downloadCalls, 0);
+      expect(installer.installCalls, 0);
+      expect(find.text('前往发布页'), findsOneWidget);
+      expect(find.text('取消下载'), findsNothing);
+      expect(find.text('安装更新'), findsNothing);
+    });
+
+    testWidgets('UD-16 取消后迟到的下载成功不会接着安装', (tester) async {
+      final completer = Completer<File>();
+      final installer = _FakeInstaller(downloadCompleter: completer);
+      await _open(
+        tester,
+        _result(),
+        autoDownload: true,
+        installer: installer,
+      );
+      expect(installer.downloadCalls, 1);
+
+      await tester.tap(find.text('取消下载'));
+      await tester.pumpAndSettle();
+      expect(installer.cancelCalls, 1);
+      expect(find.text('立即更新'), findsOneWidget);
+
+      // 下载器在取消之后才「成功」返回：旧实现会拿这个结果继续安装。
+      completer.complete(File('InkPaper-1.1.77.apk'));
+      await tester.pumpAndSettle();
+      expect(installer.installCalls, 0);
+      expect(find.text('已下载 v1.1.77'), findsNothing);
+      expect(find.text('立即更新'), findsOneWidget);
+    });
+
+    testWidgets('UD-17 取消后迟到的下载错误不会盖住提示界面', (tester) async {
+      final completer = Completer<File>();
+      final installer = _FakeInstaller(downloadCompleter: completer);
+      await _open(
+        tester,
+        _result(),
+        autoDownload: true,
+        installer: installer,
+      );
+
+      await tester.tap(find.text('取消下载'));
+      await tester.pumpAndSettle();
+
+      completer.completeError(const UpdateDownloadException('已取消下载'));
+      await tester.pumpAndSettle();
+      expect(find.text('更新没能完成'), findsNothing);
+      expect(find.text('立即更新'), findsOneWidget);
+      expect(installer.installCalls, 0);
+    });
+
+    testWidgets('UD-18 两个入口同时返回时只保留一个弹窗', (tester) async {
+      final installer = _FakeInstaller(downloadCompleter: Completer<File>());
+      late BuildContext pageContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                pageContext = context;
+                return const Text('page');
+              },
+            ),
+          ),
+        ),
+      );
+
+      unawaited(
+        showUpdateDialog(
+          pageContext,
+          _result(),
+          autoDownload: true,
+          installer: installer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(installer.downloadCalls, 1);
+      expect(find.text('发现新版本 v1.1.77'), findsOneWidget);
+
+      // 关于页手动检查在自动下载途中返回了同一版本：不能再开一个弹窗重复下载。
+      unawaited(
+        showUpdateDialog(pageContext, _result(), installer: installer),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('发现新版本 v1.1.77'), findsOneWidget);
+      expect(find.text('下载源'), findsNothing);
+      expect(installer.downloadCalls, 1);
     });
   });
 }

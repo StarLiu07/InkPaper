@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
@@ -12,32 +13,83 @@ import 'package:inkpaper/utils/release_notes_formatter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// 同一时间只允许一个更新弹窗在跑。
+///
+/// 开屏自动检查和关于页手动检查可能几乎同时拿到同一个版本的结果，各开一个
+/// 弹窗就会各自拉一份安装包、抢写同一个 APK 文件。按版本号上锁：后到的入口
+/// 直接放弃，保证只有一条下载链路。
+final Map<String, _UpdateDialogLock> _updateDialogLocks =
+    <String, _UpdateDialogLock>{};
+
+/// 占锁凭证。弹窗一般不经过 pop 就直接被拆掉（Navigator 整棵树被替换），
+/// 靠这个对象才能在 dispose 时安全释放，同时不会误删之后新开的同名弹窗的锁。
+class _UpdateDialogLock {
+  _UpdateDialogLock();
+}
+
+@visibleForTesting
+void resetUpdateDialogGuards() => _updateDialogLocks.clear();
+
+bool _claimUpdateDialogLock(String version, _UpdateDialogLock lock) {
+  if (_updateDialogLocks.containsKey(version)) {
+    return false;
+  }
+  _updateDialogLocks[version] = lock;
+  return true;
+}
+
+void _releaseUpdateDialogLock(String version, _UpdateDialogLock lock) {
+  if (identical(_updateDialogLocks[version], lock)) {
+    _updateDialogLocks.remove(version);
+  }
+}
+
 /// 弹出版本更新提示，下载进度直接在弹窗里滚动。
 ///
 /// 开屏自动检查与关于页手动检查都走这一个弹窗。默认从 GitHub Release 直接
 /// 下载安装包；网盘入口只在配置了分享页时才出现。
 ///
-/// [onPostpone] 在用户点「稍后再说」或直接返回时调用，用来记住「这个版本先
-/// 静默 72 小时」。
+/// [autoDownload] 只给开屏自动检查用：发现新版本后直接开始下载，下完停在
+/// 「已下载」等用户点「安装更新」。关于页手动检查始终走原流程（点按钮才下载，
+/// 下载完直接拉起系统安装器），不受自动下载开关影响。
+///
+/// [installer] 用来在测试里隔离下载与系统安装通道。
+///
+/// [onPostpone] 在用户点「稍后再说」「稍后安装」或直接返回时调用，用来记住
+/// 「这个版本先静默 72 小时」。
 Future<void> showUpdateDialog(
   BuildContext context,
   UpdateCheckResult result, {
   VoidCallback? onPostpone,
+  bool autoDownload = false,
+  UpdateInstaller? installer,
 }) async {
-  final prefs = await SharedPreferences.getInstance();
-  final giteeEnabled = prefs.getBool(AppConfig.prefKeyGiteeDownloads) ?? false;
-  if (!context.mounted) {
+  final lock = _UpdateDialogLock();
+  if (!_claimUpdateDialogLock(result.latestVersion, lock)) {
     return;
   }
-  await showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => _UpdateDialog(
-      result: result,
-      giteeEnabled: giteeEnabled,
-      onPostpone: onPostpone,
-    ),
-  );
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final giteeEnabled =
+        prefs.getBool(AppConfig.prefKeyGiteeDownloads) ?? false;
+    if (!context.mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _UpdateDialog(
+        result: result,
+        giteeEnabled: giteeEnabled,
+        autoDownload: autoDownload,
+        onPostpone: onPostpone,
+        installer: installer,
+        lock: lock,
+      ),
+    );
+  } finally {
+    _releaseUpdateDialogLock(result.latestVersion, lock);
+  }
 }
 
 /// 弹窗当前处在哪一步。
@@ -47,6 +99,9 @@ enum _UpdatePhase {
 
   /// 正在下载安装包
   downloading,
+
+  /// 安装包已经下好，等用户点「安装更新」确认（只用于自动下载流程）
+  downloaded,
 
   /// 下载好了，正在拉起系统安装器
   installing,
@@ -68,12 +123,20 @@ class _UpdateDialog extends StatefulWidget {
   const _UpdateDialog({
     required this.result,
     required this.giteeEnabled,
+    required this.autoDownload,
     this.onPostpone,
+    this.installer,
+    this.lock,
   });
 
   final UpdateCheckResult result;
   final bool giteeEnabled;
+
+  /// 开屏自动检查入口：有直链时直接开始下载，下完等用户确认安装。
+  final bool autoDownload;
   final VoidCallback? onPostpone;
+  final UpdateInstaller? installer;
+  final _UpdateDialogLock? lock;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -81,9 +144,15 @@ class _UpdateDialog extends StatefulWidget {
 
 class _UpdateDialogState extends State<_UpdateDialog>
     with WidgetsBindingObserver {
-  final UpdateInstaller _installer = UpdateInstaller();
+  late final UpdateInstaller _installer;
 
   _UpdatePhase _phase = _UpdatePhase.prompt;
+
+  /// 每次开始下载递增，取消或重新开始时旧回调全部作废。
+  ///
+  /// 取消后下载器可能还会以「成功」或「已取消下载」的异常返回；没有这个序号，
+  /// 迟到的结果会把界面从提示态拽去安装或错误态。
+  int _attempt = 0;
   UpdateDownloadProgress? _progress;
   String? _error;
   File? _apk;
@@ -106,15 +175,34 @@ class _UpdateDialogState extends State<_UpdateDialog>
   @override
   void initState() {
     super.initState();
+    _installer = widget.installer ?? UpdateInstaller();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.autoDownload) {
+      // 等第一帧画完再动：这里要在下载态里 setState，不能同步改到本帧。
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoStartDownload());
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    // 弹窗关掉时不该留一个后台下载继续烧流量。
+    // 弹窗关掉时不该留一个后台下载继续烧流量，也不能让它在关闭后再安装。
+    _attempt++;
     _installer.cancel();
+    final lock = widget.lock;
+    if (lock != null) {
+      _releaseUpdateDialogLock(widget.result.latestVersion, lock);
+    }
     super.dispose();
+  }
+
+  /// 自动下载只在「选中的下载源有直链」时开始；没有直链就退回原有的提示态，
+  /// 主按钮仍是「前往发布页」，不会暗中改调默认源。
+  void _autoStartDownload() {
+    if (!mounted || _phase != _UpdatePhase.prompt || _selectedUrl == null) {
+      return;
+    }
+    unawaited(_startDownload());
   }
 
   @override
@@ -183,7 +271,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
   }
 
   void _close() {
-    if (_phase == _UpdatePhase.prompt) {
+    // 「稍后再说」和「稍后安装」都算推迟：已下好的包留在缓存里，下次还能直接用。
+    if (_phase == _UpdatePhase.prompt || _phase == _UpdatePhase.downloaded) {
       _notifyPostpone();
     }
     Navigator.of(context).pop();
@@ -210,7 +299,10 @@ class _UpdateDialogState extends State<_UpdateDialog>
     _lastSampleBytes = progress.received;
   }
 
-  void _onProgress(UpdateDownloadProgress progress) {
+  void _onProgress(UpdateDownloadProgress progress, int attempt) {
+    if (attempt != _attempt) {
+      return;
+    }
     _estimateSpeed(progress);
     final now = DateTime.now();
     final finished =
@@ -226,6 +318,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
   }
 
   Future<void> _startDownload() async {
+    final attempt = ++_attempt;
     setState(() {
       _phase = _UpdatePhase.downloading;
       _error = null;
@@ -242,15 +335,25 @@ class _UpdateDialogState extends State<_UpdateDialog>
         widget.result,
         sourceUrl: _selectedUrl,
         fallbackUrls: _selectedFallbacks,
-        onProgress: _onProgress,
+        onProgress: (progress) => _onProgress(progress, attempt),
       );
-      if (!mounted) {
+      // 取消后下载器可能还会「成功」返回，不能再接着装。
+      if (!mounted || attempt != _attempt) {
         return;
       }
       _apk = file;
-      await _installPackage(file);
+      if (widget.autoDownload) {
+        setState(() {
+          _phase = _UpdatePhase.downloaded;
+          _progress = null;
+          _speed = null;
+        });
+      } else {
+        await _installPackage(file);
+      }
     } on UpdateDownloadException catch (e) {
-      if (!mounted) {
+      // 取消后下载器多半会回「已取消下载」，不能把提示态盖成错误态。
+      if (!mounted || attempt != _attempt) {
         return;
       }
       setState(() {
@@ -343,6 +446,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
   }
 
   void _cancelDownload() {
+    // 先作废这一轮的序号，再断连接：之后无论下载器回什么都不会再动界面。
+    _attempt++;
     _installer.cancel();
     if (!mounted) {
       return;
@@ -360,6 +465,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   String get _headerTitle => switch (_phase) {
         _UpdatePhase.prompt || _UpdatePhase.downloading => '发现新版本 v$_version',
+        _UpdatePhase.downloaded => '已下载 v$_version',
         _UpdatePhase.installing => '正在安装 v$_version',
         _UpdatePhase.launched => '已交给系统安装',
         _UpdatePhase.blocked => '更新没能完成',
@@ -377,6 +483,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
         return parts.join(' · ');
       case _UpdatePhase.downloading:
         return '下载完成后会自动打开系统安装界面';
+      case _UpdatePhase.downloaded:
+        return '安装包已存到本机 · 点「安装更新」才会打开系统安装器';
       case _UpdatePhase.installing:
         return '正在打开系统安装界面…';
       case _UpdatePhase.launched:
@@ -389,6 +497,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
   IconData get _headerIcon => switch (_phase) {
         _UpdatePhase.prompt => Icons.system_update_alt,
         _UpdatePhase.downloading => Icons.downloading,
+        _UpdatePhase.downloaded => Icons.download_done_rounded,
         _UpdatePhase.installing ||
         _UpdatePhase.launched =>
           Icons.install_mobile,
@@ -443,7 +552,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
       canPop: _phase != _UpdatePhase.downloading &&
           _phase != _UpdatePhase.installing,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop && _phase == _UpdatePhase.prompt) {
+        if (didPop &&
+            (_phase == _UpdatePhase.prompt ||
+                _phase == _UpdatePhase.downloaded)) {
           _notifyPostpone();
         }
       },
@@ -680,6 +791,22 @@ class _UpdateDialogState extends State<_UpdateDialog>
         ];
       case _UpdatePhase.downloading:
         return [_buildProgress(subtle)];
+      case _UpdatePhase.downloaded:
+        return [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _accentFill,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '安装包已经下好了，不会自己安装。确定要更新就点「安装更新」，'
+              '安装器里还要再确认一次。',
+              style: TextStyle(fontSize: 13, height: 1.5, color: subtle),
+            ),
+          ),
+        ];
       case _UpdatePhase.installing:
         return const [
           Row(
@@ -811,6 +938,28 @@ class _UpdateDialogState extends State<_UpdateDialog>
         );
       case _UpdatePhase.installing:
         return const SizedBox.shrink();
+      case _UpdatePhase.downloaded:
+        final apk = _apk;
+        return Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            TextButton(
+              onPressed: _close,
+              child: const Text('稍后安装', style: TextStyle(fontSize: 14)),
+            ),
+            FilledButton(
+              onPressed:
+                  apk != null ? () => _installPackage(apk) : _startDownload,
+              style: FilledButton.styleFrom(
+                backgroundColor: _accentColor,
+                foregroundColor: _onAccentColor,
+              ),
+              child: const Text('安装更新', style: TextStyle(fontSize: 14)),
+            ),
+          ],
+        );
       case _UpdatePhase.launched:
         return Wrap(
           alignment: WrapAlignment.end,

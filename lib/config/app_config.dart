@@ -190,6 +190,15 @@ class AppConfig {
   static const String prefKeyFirstLaunch = 'first_launch';
   static const String prefKeyGiteeDownloads = 'gitee_downloads_enabled';
 
+  /// 配置键 - 开屏检查到新版本后自动下载安装包
+  ///
+  /// 默认关闭：只有用户主动打开才会在后台拉 APK。即便是自动下载，装不装也
+  /// 由用户在弹窗里点「安装更新」决定，不会静默安装。
+  static const String prefKeyAutoDownloadUpdates = 'auto_download_updates';
+
+  /// 自动下载更新的出厂默认值（关闭）。
+  static const bool autoDownloadUpdatesDefault = false;
+
   /// 配置键 - 认证令牌
   static const String prefKeyAuthToken = 'auth_token';
 
