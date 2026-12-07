@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:inkpaper/services/apk_install_service.dart';
 import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/services/update_download_service.dart';
@@ -65,7 +66,8 @@ class UpdateInstaller {
     List<Uri>? fallbackUrls,
     void Function(UpdateDownloadProgress progress)? onProgress,
   }) async {
-    final cached = cachedApkFor(result.latestVersion);
+    final cached =
+        cachedApkFor(result.latestVersion) ?? await findDownloadedApk(result);
     if (cached != null) {
       final size = cached.lengthSync();
       _log.info(
@@ -86,7 +88,7 @@ class UpdateInstaller {
     try {
       final file = await service.download(
         url,
-        fileName: 'InkPaper-${result.latestVersion}.apk',
+        fileName: _fileNameFor(result),
         expectedBytes: result.apkSizeBytes,
         fallbackUrls: fallbackUrls ?? result.fallbackApkUrls,
         onProgress: onProgress,
@@ -98,6 +100,48 @@ class UpdateInstaller {
     } finally {
       _activeDownload = null;
       service.dispose();
+    }
+  }
+
+  /// 安装包在 `cacheDir/updates` 里的文件名。
+  ///
+  /// 复用时要靠它把上次下完的包认回来，所以下载与复用必须用同一个名字。
+  static String _fileNameFor(UpdateCheckResult result) =>
+      'InkPaper-${result.latestVersion}.apk';
+
+  /// 进程内缓存 miss 后，按版本号去原生 `cacheDir/updates` 里找上次下完的包。
+  ///
+  /// 用户点「稍后安装」关掉 App，或者被系统回收再打开，内存里的 [_cachedApk]
+  /// 已经没了，但文件还在：没必要为一个已经躺在盘上的 50MB 包重新走网络。
+  ///
+  /// 只认大小和 Release 公布的字节数精确对上的文件 —— `.part` 半成品、被系统
+  /// 清掉一半或写坏的包一律当没有，宁可重下也不把坏包交给安装器。大小未知
+  /// （Release 没给）时也不复用，没法确认完整性。
+  @visibleForTesting
+  static Future<File?> findDownloadedApk(UpdateCheckResult result) async {
+    final expected = result.apkSizeBytes;
+    if (expected == null || expected <= 0) {
+      return null;
+    }
+    try {
+      final directory = await _updatesDirectory();
+      final file = File(
+        '${directory.path}${Platform.pathSeparator}${_fileNameFor(result)}',
+      );
+      if (!await file.exists() || await file.length() != expected) {
+        return null;
+      }
+      _cachedApk = file;
+      _cachedVersion = result.latestVersion;
+      _log.info(
+        'Found downloaded apk on disk',
+        data: {'version': result.latestVersion, 'bytes': expected},
+      );
+      return file;
+    } on Object catch (e) {
+      // 读不到目录（没有原生通道、权限异常）就当没缓存过，走正常下载。
+      _log.debug('查找已下好的安装包失败', data: {'error': '$e'});
+      return null;
     }
   }
 
