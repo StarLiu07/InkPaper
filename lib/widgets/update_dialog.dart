@@ -14,8 +14,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// 弹出版本更新提示，下载进度直接在弹窗里滚动。
 ///
-/// 开屏自动检查与关于页手动检查都走这一个弹窗。网盘打开外部分享页，
-/// 备用源有 APK 直链时在应用里下载并拉起系统安装器。
+/// 开屏自动检查与关于页手动检查都走这一个弹窗。默认从 GitHub Release 直接
+/// 下载安装包；网盘入口只在配置了分享页时才出现。
 ///
 /// [onPostpone] 在用户点「稍后再说」或直接返回时调用，用来记住「这个版本先
 /// 静默 72 小时」。
@@ -60,7 +60,8 @@ enum _UpdatePhase {
 
 /// 安装包从哪个源下载。
 ///
-/// 网盘打开分享页，Gitee 和 GitHub 提供安装包直链。
+/// 默认是 GitHub 直链；夸克网盘只在 `AppConfig.quarkUpdateShare` 非空时可选，
+/// Gitee 直链要在关于页解锁后才可选。
 enum _DownloadSource { quark, gitee, github }
 
 class _UpdateDialog extends StatefulWidget {
@@ -87,7 +88,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
   String? _error;
   File? _apk;
 
-  _DownloadSource _source = _DownloadSource.quark;
+  _DownloadSource _source = _DownloadSource.github;
 
   /// 刚才是因为缺「安装未知应用」授权被打断的：用户从设置页回来后自动续上。
   bool _awaitingPermission = false;
@@ -546,11 +547,15 @@ class _UpdateDialogState extends State<_UpdateDialog>
           itemBuilder: (context) => [
             for (final option in _DownloadSource.values)
               if (option != _DownloadSource.gitee || widget.giteeEnabled)
-                CheckedPopupMenuItem(
-                  value: option,
-                  checked: option == _source,
-                  child: Text(_sourceLabel(option)),
-                ),
+                // 个人二开把夸克网盘置空了（AppConfig.quarkUpdateShare == ''），
+                // 这时不给用户留一个只能跳到上游作者网盘的入口。
+                if (option != _DownloadSource.quark ||
+                    AppConfig.quarkUpdateShare.isNotEmpty)
+                  CheckedPopupMenuItem(
+                    value: option,
+                    checked: option == _source,
+                    child: Text(_sourceLabel(option)),
+                  ),
           ],
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),

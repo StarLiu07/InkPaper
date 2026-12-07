@@ -372,22 +372,27 @@ class AppConfig {
   /// 帮助文档地址
   static const String helpDocUrl = '$officialWebsite/help';
 
-  /// 更新弹窗默认打开的网盘分享页。
-  static const String quarkUpdateShare = 'https://pan.quark.cn/s/b6295fc61570';
-
-  /// GitHub仓库地址
-  static const String githubRepo = 'https://github.com/liudengxing/InkPaper';
-
-  /// Gitee 镜像仓库（国内下载源）
+  /// 更新弹窗里的网盘分享页。
   ///
-  /// 代码和 Release 由 CI 自动同步过去，大陆网络下比 GitHub 快一个量级。
+  /// 个人二开置空：上游作者的夸克网盘里放的是上游构建，跳过去只会装回别人的包。
+  /// 置空后更新弹窗不再渲染「夸克网盘」选项，只保留 GitHub 直链下载。
+  static const String quarkUpdateShare = '';
+
+  /// GitHub仓库地址（个人 Fork，更新检查与 APK 下载的唯一发布渠道）
+  static const String githubRepo = 'https://github.com/StarLiu07/InkPaper';
+
+  /// Gitee 镜像仓库（上游镜像，仅供对照与显式指定数据源时使用）
+  ///
+  /// 个人二开默认不再走这里：镜像里的版本号与二开包不一致，更新检查只认
+  /// [githubLatestReleaseApi]。保留常量是为了 Gitee 兼容测试与关于页解锁后的
+  /// 备用下载源。
   static const String giteeRepo = 'https://gitee.com/liudengxing233/ink-paper';
 
-  /// GitHub 最新 Release 接口（更新检查的兜底数据源）
+  /// GitHub 最新 Release 接口（更新检查的默认数据源）
   ///
   /// 只取 `latest`：CI 发布时不带 draft / prerelease，所以这里天然就是正式版。
   static const String githubLatestReleaseApi =
-      'https://api.github.com/repos/liudengxing/InkPaper/releases/latest';
+      'https://api.github.com/repos/StarLiu07/InkPaper/releases/latest';
 
   /// Gitee 最新 Release 接口（国内首选数据源）
   ///

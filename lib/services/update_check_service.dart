@@ -8,10 +8,11 @@ import 'package:inkpaper/utils/logger.dart';
 
 /// 一个更新检查数据源。
 ///
-/// 国内优先 Gitee 镜像，失败再回落 GitHub 官方。两家的 Release JSON 结构基本
-/// 一致（`tag_name` / `name` / `body` / `assets[].browser_download_url`），差别
-/// 只在 Gitee 没有 `html_url`、`published_at` 和资产里的 `size`，缺的字段用本
-/// 类的模板补出来。
+/// 个人二开默认直连 GitHub Releases（`StarLiu07/InkPaper`）。Gitee 镜像仍作为
+/// 可选数据源保留：显式传入时才会被请求，用来覆盖国内网的兜底场景。两家的
+/// Release JSON 结构基本一致（`tag_name` / `name` / `body` /
+/// `assets[].browser_download_url`），差别只在 Gitee 没有 `html_url`、
+/// `published_at` 和资产里的 `size`，缺的字段用本类的模板补出来。
 class UpdateSource {
   const UpdateSource({
     required this.id,
@@ -45,15 +46,15 @@ class UpdateSource {
   Uri? apkUrlFor(String tag) =>
       Uri.tryParse(apkUrlTemplate.replaceAll('{tag}', tag));
 
-  /// 默认数据源：国内镜像优先，GitHub 兜底。
+  /// 默认数据源：直连个人 Fork 的 GitHub Releases。
   ///
-  /// 只放 Gitee 时，Gitee 一抖动整轮检查就作废 —— 用户看到的现象是「明明发版
-  /// 了却一直不提示」，而且没有任何痕迹。加上 GitHub 之后，只有 Gitee 明确
-  /// 失败（超时 / 非 200）才会多花一次请求；正常情况第一个源就返回了。
+  /// 个人二开只维护 `StarLiu07/InkPaper` 这一个发布渠道，上游的 Gitee 镜像里
+  /// 是上游自己的版本号，混进来只会提示一个与二开包无关的更新。Gitee 常量
+  /// 仍然保留，供显式传入的测试和关于页解锁后的备用下载源使用。
   ///
-  /// 两个源都失败才会抛错。请求是开屏后台发起的，最长多等一个
-  /// [AppConfig.updateCheckTimeout]，不会拖慢启动。
-  static const List<UpdateSource> all = [gitee, github];
+  /// 请求是开屏后台发起的，失败最多等一个 [AppConfig.updateCheckTimeout]，
+  /// 不会拖慢启动；没有备用源时失败会直接抛错，而不是悄悄换成别的仓库。
+  static const List<UpdateSource> all = [github];
 
   static const UpdateSource gitee = UpdateSource(
     id: 'gitee',
@@ -257,8 +258,9 @@ UpdateCheckResult parseLatestRelease(
 
 /// 依次尝试各个数据源拉最新 Release 并与本机版本比对。
 ///
-/// 顺序由构造参数决定，默认只走 Gitee 镜像（见 [UpdateSource.all]）：任一源拿到
-/// 数据就立即返回，只有全部失败才抛 [UpdateCheckException]（用最后一个错误）。
+/// 顺序由构造参数决定，默认只走 GitHub Releases（见 [UpdateSource.all]）：任一
+/// 源拿到数据就立即返回，只有全部失败才抛 [UpdateCheckException]（用最后一个
+/// 错误）。
 class UpdateCheckService {
   UpdateCheckService({
     http.Client? client,

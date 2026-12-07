@@ -914,13 +914,13 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
   String _updateGuide() => _helpText(
         zh: '''
 - 打开「关于 → 检查更新」，发现新版本时可查看版本号和更新内容
-- 默认选择「夸克网盘」，打开后下载对应版本的 APK，再从手机上手动安装
-- 也可以切换到 GitHub。有 APK 直链时可在应用里下载安装
+- 默认使用 GitHub 下载源。有 APK 直链时可在应用里直接下载并安装
+- 直链还没传上去时，主按钮会变成「前往发布页」，可从 GitHub Releases 手动下载 APK
         ''',
         en: '''
 - Open About → Check for updates to see the new version and release notes
-- Quark Drive is selected by default. Open it, download the APK for the version shown, and install it on your phone
-- You can also choose GitHub. When a direct APK is available, download and install it from the app
+- GitHub is the default download source. When a direct APK is available, download and install it from the app
+- If the direct link is not uploaded yet, the main button becomes “Open release page” so you can download the APK from GitHub Releases
         ''',
       );
 
@@ -936,7 +936,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - 应用内反馈：设置 → 反馈建议
 - 官方邮箱：${AppConfig.supportEmail}
 - 官方网站：${AppConfig.officialWebsite}
-- GitHub Issues：[提交问题报告](https://github.com/liudengxing/InkPaper/issues)
+- GitHub Issues：[提交问题报告](https://github.com/StarLiu07/InkPaper/issues)
         ''',
         en: '''
 ### What to include
@@ -949,7 +949,7 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
 - In-app feedback: Settings → Feedback
 - Email: ${AppConfig.supportEmail}
 - Website: ${AppConfig.officialWebsite}
-- GitHub Issues: [Submit an issue](https://github.com/liudengxing/InkPaper/issues)
+- GitHub Issues: [Submit an issue](https://github.com/StarLiu07/InkPaper/issues)
         ''',
       );
 

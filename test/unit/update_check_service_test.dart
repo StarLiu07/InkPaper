@@ -17,21 +17,21 @@ Map<String, dynamic> _releasePayload({
       'tag_name': tag,
       'name': name,
       'body': body,
-      'html_url': 'https://github.com/liudengxing/InkPaper/releases/tag/$tag',
+      'html_url': 'https://github.com/StarLiu07/InkPaper/releases/tag/$tag',
       'published_at': publishedAt,
       'assets': assets ??
           [
             {
               'name': 'InkPaper-v1.1.69-android.apk',
               'browser_download_url':
-                  'https://github.com/liudengxing/InkPaper/releases/download/'
+                  'https://github.com/StarLiu07/InkPaper/releases/download/'
                       '$tag/InkPaper-$tag-android.apk',
               'size': 52428800,
             },
             {
               'name': 'InkPaper-v1.1.69-macos.zip',
               'browser_download_url':
-                  'https://github.com/liudengxing/InkPaper/releases/download/'
+                  'https://github.com/StarLiu07/InkPaper/releases/download/'
                       '$tag/InkPaper-$tag-macos.zip',
               'size': 104857600,
             },
@@ -115,19 +115,23 @@ void main() {
   });
 
   group('UpdateCheckService', () {
-    test('parses a successful response', () async {
-      final client = MockClient(
-        (request) async => http.Response.bytes(
+    test('默认只请求 GitHub Releases 并标记 github 源', () async {
+      final requested = <String>[];
+      final client = MockClient((request) async {
+        requested.add(request.url.host);
+        return http.Response.bytes(
           utf8.encode(jsonEncode(_releasePayload())),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
-        ),
-      );
+        );
+      });
       final service = UpdateCheckService(client: client);
       addTearDown(service.dispose);
 
       final result = await service.check();
 
+      expect(requested, ['api.github.com']);
+      expect(result.sourceId, 'github');
       expect(result.latestVersion, '1.1.69');
       expect(result.apkDownloadUrl, isNotNull);
     });
@@ -228,29 +232,16 @@ void main() {
       expect(result.hasUpdate, isTrue);
     });
 
-    test('默认 Gitee 挂了会回落 GitHub', () async {
-      final requested = <String>[];
-      final client = MockClient((request) async {
-        requested.add(request.url.host);
-        if (request.url.host == 'gitee.com') {
-          return http.Response('{"message":"404 Not Found"}', 404);
-        }
-        return http.Response.bytes(
-          utf8.encode(jsonEncode(_releasePayload())),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      final service = UpdateCheckService(client: client);
-      addTearDown(service.dispose);
-
-      final result = await service.check();
-
-      expect(requested, ['gitee.com', 'api.github.com']);
-      expect(result.sourceId, 'github');
+    test('默认数据源只保留 GitHub，不再默认请求上游 Gitee 镜像', () {
+      expect(UpdateSource.all.map((source) => source.id).toList(), ['github']);
+      expect(UpdateSource.all.single.apiUrl, AppConfig.githubLatestReleaseApi);
+      expect(
+        UpdateSource.all.single.apiUrl,
+        contains('StarLiu07/InkPaper'),
+      );
     });
 
-    test('两个源都失败才抛错', () async {
+    test('默认源失败时不会偷偷回落到 Gitee 镜像', () async {
       final requested = <String>[];
       final client = MockClient((request) async {
         requested.add(request.url.host);
@@ -261,10 +252,10 @@ void main() {
 
       await expectLater(service.check(), throwsA(isA<UpdateCheckException>()));
 
-      expect(requested, ['gitee.com', 'api.github.com']);
+      expect(requested, ['api.github.com']);
     });
 
-    test('显式指定时才回落 GitHub', () async {
+    test('显式指定多源时 Gitee 挂了会回落 GitHub', () async {
       final requested = <String>[];
       final client = MockClient((request) async {
         requested.add(request.url.host);
@@ -287,7 +278,23 @@ void main() {
 
       expect(requested, ['gitee.com', 'api.github.com']);
       expect(result.sourceId, 'github');
-      expect(result.latestVersion, '1.1.69');
+    });
+
+    test('两个源都失败才抛错', () async {
+      final requested = <String>[];
+      final client = MockClient((request) async {
+        requested.add(request.url.host);
+        return http.Response('{"message":"404 Not Found"}', 404);
+      });
+      final service = UpdateCheckService(
+        client: client,
+        sources: const [UpdateSource.gitee, UpdateSource.github],
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(service.check(), throwsA(isA<UpdateCheckException>()));
+
+      expect(requested, ['gitee.com', 'api.github.com']);
     });
 
     test('Gitee 命中就不再请求 GitHub', () async {
@@ -300,7 +307,10 @@ void main() {
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
-      final service = UpdateCheckService(client: client);
+      final service = UpdateCheckService(
+        client: client,
+        sources: const [UpdateSource.gitee, UpdateSource.github],
+      );
       addTearDown(service.dispose);
 
       final result = await service.check();
@@ -334,7 +344,7 @@ void main() {
       );
 
       expect(result.fallbackApkUrls.map((url) => url.toString()).toList(), [
-        'https://github.com/liudengxing/InkPaper/releases/download/v1.1.83/InkPaper-v1.1.83-android.apk',
+        'https://github.com/StarLiu07/InkPaper/releases/download/v1.1.83/InkPaper-v1.1.83-android.apk',
       ]);
     });
 
