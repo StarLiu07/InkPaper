@@ -9,6 +9,7 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/decision_audit_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/widgets/decision_chat_screen.dart';
 import 'package:inkpaper/widgets/decision_composer_screen.dart';
 import 'package:provider/provider.dart';
@@ -197,6 +198,17 @@ Future<void> _pumpChat(
                             ),
                           ),
                         ),
+                        openDraftInForm: (formContext, draft) =>
+                            Navigator.of(formContext).push<Note>(
+                          MaterialPageRoute<Note>(
+                            builder: (_) => DecisionComposerScreen(
+                              allNotes: allNotes,
+                              auditService: service,
+                              nowProvider: now == null ? null : () => now,
+                              initialDraft: draft,
+                            ),
+                          ),
+                        ),
                       );
                 captured?.call(note);
               },
@@ -279,7 +291,10 @@ void main() {
     expect(second.last.role, 'assistant');
     expect(second.last.content, contains('更怕哪一头'));
 
-    expect(find.text('那先做个两周的小验证，成本最低。'), findsOneWidget);
+    expect(
+      find.textContaining('那先做个两周的小验证，成本最低。', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('发送失败：保留内容并可重试，成功后历史只记一次', (tester) async {
@@ -307,7 +322,10 @@ void main() {
     await tester.tap(find.byKey(const Key('decision-chat-retry-0')));
     await tester.pumpAndSettle();
 
-    expect(find.text('那我们把选项拆开看看。'), findsOneWidget);
+    expect(
+      find.textContaining('那我们把选项拆开看看。', findRichText: true),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const Key('decision-chat-message-error-0')),
       findsNothing,
@@ -521,5 +539,237 @@ void main() {
     // 全程没有碰 AI。
     expect(service.discussCalls, 0);
     expect(service.summaryCalls, 0);
+  });
+
+  testWidgets('入口：未配置 AI 时直接进入手动决策单，不经过对话页', (tester) async {
+    _useTallSurface(tester);
+    final provider = _FakeAppProvider(config: AppConfig());
+    final service = _FakeChatService();
+    addTearDown(provider.dispose);
+
+    await tester.pumpWidget(
+      _app(
+        provider,
+        Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                key: const Key('open-offline-decision'),
+                onPressed: () async {
+                  await DecisionComposerScreen.push(
+                    context,
+                    auditService: service,
+                  );
+                },
+                child: const Text('打开决策'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-offline-decision')));
+    await tester.pumpAndSettle();
+
+    // 离线优先：没有 AI 就别拿一个发不出消息的对话框挡路。
+    expect(find.byType(DecisionComposerScreen), findsOneWidget);
+    expect(find.byType(DecisionChatScreen), findsNothing);
+    expect(find.byKey(const Key('decision-save-button')), findsOneWidget);
+    expect(service.discussCalls, 0);
+  });
+
+  testWidgets('预览：勾选关联原则后写进决策笔记', (tester) async {
+    _useTallSurface(tester);
+    final notes = [
+      _note(id: 'p-1', content: '## 先验证再投入\n\n#原则/职业'),
+    ];
+    final provider = _FakeAppProvider(config: _aiConfig(), snapshot: notes);
+    final service = _FakeChatService(
+      summaryResults: [DecisionSummaryResult(summary: _summary())],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpChat(tester, provider, service, allNotes: notes);
+    await _send(tester, '有个新项目找上门，接不接');
+    await tester.tap(find.byKey(const Key('decision-chat-summarize')));
+    await tester.pumpAndSettle();
+
+    final chip = find.byKey(const Key('decision-preview-principle-p-1'));
+    expect(chip, findsOneWidget);
+    await tester.ensureVisible(chip);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('decision-preview-save')));
+    await tester.pumpAndSettle();
+
+    expect(provider.createdContents, hasLength(1));
+    final payload = const NoteReference('p-1', title: '先验证再投入').payload;
+    expect(provider.createdContents.single, contains('### 关联原则'));
+    expect(provider.createdContents.single, contains('- 遵循：[[$payload]]'));
+  });
+
+  testWidgets('预览：在决策单中微调会预填草稿并在保存后回传', (tester) async {
+    _useTallSurface(tester);
+    final notes = [
+      _note(id: 'p-1', content: '## 先验证再投入\n\n#原则/职业'),
+    ];
+    final provider = _FakeAppProvider(config: _aiConfig(), snapshot: notes);
+    final service = _FakeChatService(
+      summaryResults: [DecisionSummaryResult(summary: _summary())],
+    );
+    addTearDown(provider.dispose);
+    Note? captured;
+
+    await _pumpChat(
+      tester,
+      provider,
+      service,
+      allNotes: notes,
+      now: DateTime(2026, 1, 1, 9),
+      captured: (note) => captured = note,
+    );
+    await _send(tester, '有个新项目找上门，接不接');
+    await tester.tap(find.byKey(const Key('decision-chat-summarize')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('decision-preview-edit')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DecisionComposerScreen), findsOneWidget);
+    // 草稿已经预填，不需要重敲一遍。
+    final titleField = tester.widget<TextField>(
+      find.byKey(const Key('decision-title-field')),
+    );
+    expect(titleField.controller?.text, '接不接这个新项目');
+    final dilemmaField = tester.widget<TextField>(
+      find.byKey(const Key('decision-dilemma-field')),
+    );
+    expect(dilemmaField.controller?.text, contains('机会难得'));
+
+    final saveButton = find.byKey(const Key('decision-save-button'));
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(provider.createdContents, hasLength(1));
+    expect(provider.createdContents.single, contains('## 接不接这个新项目'));
+    expect(provider.createdContents.single, contains('整理自本次对话的取舍理由'));
+    expect(find.byType(DecisionComposerScreen), findsNothing);
+    expect(find.byType(DecisionChatScreen), findsNothing);
+    expect(captured?.id, 'created-1');
+  });
+
+  testWidgets('预览：关闭提醒时提示未排提醒且不调用 setNoteReminder', (tester) async {
+    _useTallSurface(tester);
+    final provider = _FakeAppProvider(config: _aiConfig());
+    final service = _FakeChatService(
+      summaryResults: [DecisionSummaryResult(summary: _summary())],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpChat(
+      tester,
+      provider,
+      service,
+      now: DateTime(2026, 1, 1, 9),
+    );
+    await _send(tester, '有个新项目找上门，接不接');
+    await tester.tap(find.byKey(const Key('decision-chat-summarize')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('decision-preview-reminder')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('decision-preview-save')));
+    await tester.pumpAndSettle();
+
+    expect(provider.createdContents, hasLength(1));
+    expect(provider.reminders, isEmpty);
+    final l10n = AppLocalizationsSimple(const Locale('zh', 'CN'));
+    expect(find.text(l10n.decisionCreatedNoReminder), findsOneWidget);
+  });
+
+  testWidgets('离开保护：有未发送草稿时返回要先确认放弃', (tester) async {
+    _useTallSurface(tester);
+    final provider = _FakeAppProvider(config: _aiConfig());
+    final service = _FakeChatService();
+    addTearDown(provider.dispose);
+
+    await _pumpChat(tester, provider, service);
+    await tester.enterText(
+      find.byKey(const Key('decision-chat-input')),
+      '还没发出去的纠结',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('放弃未保存内容？'), findsOneWidget);
+    expect(find.byType(DecisionChatScreen), findsOneWidget);
+
+    // 继续编辑：留在页面且草稿还在。
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionChatScreen), findsOneWidget);
+    expect(find.text('还没发出去的纠结'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃离开'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionChatScreen), findsNothing);
+  });
+
+  testWidgets('整理为决策：0 轮时点击给出先聊一轮的提示', (tester) async {
+    _useTallSurface(tester);
+    final provider = _FakeAppProvider(config: _aiConfig());
+    final service = _FakeChatService();
+    addTearDown(provider.dispose);
+
+    await _pumpChat(tester, provider, service);
+
+    // 按钮本身是禁用的，点击落在包裹它的手势层上。
+    await tester.tap(
+      find.byKey(const Key('decision-chat-summarize')),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('先聊一轮，再整理为决策'), findsOneWidget);
+    expect(service.summaryCalls, 0);
+    expect(find.byKey(const Key('decision-preview-sheet')), findsNothing);
+  });
+
+  testWidgets('未配置 AI：输入框与发送键禁用，手动记录仍可点', (tester) async {
+    _useTallSurface(tester);
+    final provider = _FakeAppProvider(config: AppConfig());
+    final service = _FakeChatService();
+    addTearDown(provider.dispose);
+
+    await _pumpChat(tester, provider, service);
+
+    expect(
+      find.byKey(const Key('decision-chat-not-configured')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('decision-chat-input')))
+          .enabled,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('decision-chat-send')))
+          .onPressed,
+      isNull,
+    );
+    // 唯一能走通的离线入口必须有足够大的点击区域。
+    final manual = find.byKey(const Key('decision-chat-manual-entry'));
+    expect(tester.getSize(manual).height, greaterThanOrEqualTo(48));
+    expect(tester.widget<ButtonStyleButton>(manual).onPressed, isNotNull);
   });
 }

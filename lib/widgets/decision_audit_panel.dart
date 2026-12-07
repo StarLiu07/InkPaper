@@ -4,8 +4,8 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/decision_audit_service.dart';
-import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
 /// 决策单里内嵌的多轮 AI 原则审视面板。
@@ -75,9 +75,6 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
   int _auditSeq = 0;
   int _followUpSeq = 0;
 
-  static const String _notesLoadingHint = '原则还在读取，请稍候再开始审视';
-  static const String _notesLoadFailedHint = '原则列表加载失败，请先重新加载再审视';
-
   String _streamingContent = '';
   String _streamingReasoning = '';
   String _followUpStreamingContent = '';
@@ -101,11 +98,8 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+    final surfaceColor = PrincipleDecisionPalette.surfaceColor(theme);
+    final borderColor = PrincipleDecisionPalette.borderColor(theme);
     final result = _initialResult;
 
     return Container(
@@ -155,10 +149,10 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
           ),
           if (_hint != null) ...[
             const SizedBox(height: 8),
-            _NoticeRow(
+            PdNoticeBanner(
               key: const Key('decision-audit-dilemma-hint'),
+              tone: PrincipleDecisionSemanticTone.warning,
               icon: Icons.edit_note,
-              color: AppTheme.warningColor,
               text: _hint!,
             ),
           ],
@@ -174,19 +168,19 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
           ],
           if (_notConfigured) ...[
             const SizedBox(height: 10),
-            _NoticeRow(
+            PdNoticeBanner(
               key: const Key('decision-audit-not-configured'),
+              tone: PrincipleDecisionSemanticTone.warning,
               icon: Icons.cloud_off_outlined,
-              color: AppTheme.warningColor,
               text: l10n.decisionAuditNotConfigured,
               detail: _error,
             ),
           ] else if (_error != null) ...[
             const SizedBox(height: 10),
-            _NoticeRow(
+            PdNoticeBanner(
               key: const Key('decision-audit-error'),
+              tone: PrincipleDecisionSemanticTone.error,
               icon: Icons.error_outline,
-              color: AppTheme.errorColor,
               text: _error!,
             ),
           ],
@@ -224,10 +218,10 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
   ) {
     return [
       if (result.principlesTruncated) ...[
-        _NoticeRow(
+        PdNoticeBanner(
           key: const Key('decision-audit-truncated'),
+          tone: PrincipleDecisionSemanticTone.warning,
           icon: Icons.content_cut,
-          color: AppTheme.warningColor,
           text: l10n.decisionAuditTruncatedHint,
         ),
         const SizedBox(height: 8),
@@ -241,9 +235,9 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
         const SizedBox(height: 10),
       ],
       if (result.error != null) ...[
-        _NoticeRow(
+        PdNoticeBanner(
+          tone: PrincipleDecisionSemanticTone.error,
           icon: Icons.error_outline,
-          color: AppTheme.errorColor,
           text: result.error!,
         ),
         const SizedBox(height: 8),
@@ -282,10 +276,10 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
             ),
           ),
         if (_followUpError != null) ...[
-          _NoticeRow(
+          PdNoticeBanner(
             key: const Key('decision-audit-follow-up-error'),
+            tone: PrincipleDecisionSemanticTone.error,
             icon: Icons.error_outline,
-            color: AppTheme.errorColor,
             text: _followUpError!,
           ),
           const SizedBox(height: 8),
@@ -302,10 +296,10 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
                 maxLines: 4,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _sendFollowUp(),
-                decoration: InputDecoration(
+                decoration: pdInputDecoration(
+                  context,
                   hintText: l10n.decisionAuditFollowUpHint,
                   isDense: true,
-                  border: const OutlineInputBorder(),
                 ),
               ),
             ),
@@ -339,11 +333,11 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
     }
     // 全库快照没读完就审视等于拿空列表当「没有原则」，宁可先拦住。
     if (widget.notesLoadFailed) {
-      setState(() => _hint = _notesLoadFailedHint);
+      setState(() => _hint = l10n.decisionAuditNotesLoadFailed);
       return;
     }
     if (!widget.notesReady) {
-      setState(() => _hint = _notesLoadingHint);
+      setState(() => _hint = l10n.decisionAuditNotesLoading);
       return;
     }
     final config = Provider.of<AppProvider>(
@@ -575,14 +569,13 @@ class _FollowUpRoundView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
         color: theme.colorScheme.onSurface.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor,
+          color: PrincipleDecisionPalette.borderColor(theme),
         ),
       ),
       child: Column(
@@ -633,11 +626,18 @@ class _AuditBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizationsSimple.of(context) ??
+        AppLocalizationsSimple(Localizations.localeOf(context));
     final sections = result.sections;
+    final bodyStyle = theme.textTheme.bodySmall?.copyWith(height: 1.7);
     if (!sections.hasStructuredSections) {
-      return Text(
-        result.rawText,
-        style: theme.textTheme.bodySmall?.copyWith(height: 1.7),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PdMarkdownContent(data: result.rawText, style: bodyStyle),
+          ..._buildSources(context, l10n, theme),
+        ],
       );
     }
     return Column(
@@ -647,30 +647,177 @@ class _AuditBody extends StatelessWidget {
         if (sections.matchedPrinciples.trim().isNotEmpty) ...[
           _SectionCard(
             key: const Key('decision-audit-section-matched'),
-            title: '【命中的生效原则】',
+            title: l10n.decisionAuditSectionMatched,
             body: sections.matchedPrinciples,
-            color: AppTheme.successColor,
+            tone: PrincipleDecisionSemanticTone.success,
           ),
           const SizedBox(height: 8),
         ],
         if (sections.potentialViolations.trim().isNotEmpty) ...[
           _SectionCard(
             key: const Key('decision-audit-section-violations'),
-            title: '【潜在违背与历史老坑】',
+            title: l10n.decisionAuditSectionViolations,
             body: sections.potentialViolations,
-            color: AppTheme.errorColor,
+            tone: PrincipleDecisionSemanticTone.error,
           ),
           const SizedBox(height: 8),
         ],
         if (sections.blindSpotQuestions.trim().isNotEmpty)
           _SectionCard(
             key: const Key('decision-audit-section-blind-spots'),
-            title: '【盲区反问】',
+            title: l10n.decisionAuditSectionBlindSpots,
             body: sections.blindSpotQuestions,
-            color: AppTheme.primaryLightColor,
+            tone: PrincipleDecisionSemanticTone.primary,
           ),
+        ..._buildSources(context, l10n, theme),
       ],
     );
+  }
+
+  /// 只列正文真正引用到的编号，避免把整张编号表都摆出来。
+  List<Widget> _buildSources(
+    BuildContext context,
+    AppLocalizationsSimple l10n,
+    ThemeData theme,
+  ) {
+    final snapshot = result.contextSnapshot;
+    if (snapshot == null) {
+      return const [];
+    }
+    final upper = result.rawText.toUpperCase();
+    bool cited(String code, {String? noteId}) {
+      final normalized = code.trim().toUpperCase();
+      if (normalized.isNotEmpty && upper.contains('[$normalized]')) {
+        return true;
+      }
+      if (noteId == null) {
+        return false;
+      }
+      return result.matchedPrincipleIds.contains(noteId) ||
+          result.violatedPrincipleIds.contains(noteId);
+    }
+
+    final principles = snapshot.principleSources
+        .where((source) => cited(source.code, noteId: source.noteId))
+        .toList(growable: false);
+    final notes = snapshot.noteSources
+        .where((source) => cited(source.code))
+        .toList(growable: false);
+    if (principles.isEmpty && notes.isEmpty) {
+      return const [];
+    }
+    return [
+      const SizedBox(height: 10),
+      Text(
+        l10n.decisionAuditSourcesTitle,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final source in principles)
+            _buildSourceChip(
+              context,
+              code: source.code,
+              title: source.title,
+              detail:
+                  source.categoryPath == null || source.categoryPath!.isEmpty
+                      ? null
+                      : '#${PrincipleDecisionTags.principleRoot}/'
+                          '${source.categoryPath}',
+            ),
+          for (final source in notes)
+            _buildSourceChip(
+              context,
+              code: source.code,
+              title: source.title,
+              detail: _formatDate(source.createdAt),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  Widget _buildSourceChip(
+    BuildContext context, {
+    required String code,
+    required String title,
+    String? detail,
+  }) {
+    final l10n = AppLocalizationsSimple.of(context) ??
+        AppLocalizationsSimple(Localizations.localeOf(context));
+    return ActionChip(
+      key: Key('decision-audit-source-$code'),
+      avatar: const Icon(Icons.link, size: 16),
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 200),
+        child: Text(
+          '[$code] $title',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      onPressed: () => _showSourceDetail(
+        context,
+        dialogTitle: l10n.decisionAuditSourcesTitle,
+        code: code,
+        sourceTitle: title,
+        detail: detail,
+      ),
+    );
+  }
+
+  Future<void> _showSourceDetail(
+    BuildContext context, {
+    required String dialogTitle,
+    required String code,
+    required String sourceTitle,
+    String? detail,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          key: const Key('decision-audit-source-detail'),
+          title: Text(dialogTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '[$code] $sourceTitle',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (detail != null && detail.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(detail, style: theme.textTheme.bodySmall),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(
+                MaterialLocalizations.of(dialogContext).closeButtonLabel,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _formatDate(DateTime time) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${time.year}-${two(time.month)}-${two(time.day)}';
   }
 }
 
@@ -679,24 +826,25 @@ class _SectionCard extends StatelessWidget {
   const _SectionCard({
     required this.title,
     required this.body,
-    required this.color,
+    required this.tone,
     super.key,
   });
 
   final String title;
   final String body;
-  final Color color;
+  final PrincipleDecisionSemanticTone tone;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final toneStyle = PrincipleDecisionPalette.resolve(theme, tone);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
+        color: toneStyle.background,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
+        border: Border.all(color: toneStyle.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -706,12 +854,12 @@ class _SectionCard extends StatelessWidget {
             title,
             style: theme.textTheme.labelMedium?.copyWith(
               fontWeight: FontWeight.w700,
-              color: color,
+              color: toneStyle.foreground,
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            body.trim(),
+          PdMarkdownContent(
+            data: body.trim(),
             style: theme.textTheme.bodySmall?.copyWith(height: 1.7),
           ),
         ],
@@ -743,56 +891,60 @@ class _ThinkingPanelState extends State<_ThinkingPanel> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final expanded = _expanded;
-    return Material(
-      color: theme.colorScheme.onSurface.withValues(alpha: 0.035),
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      child: Material(
+        color: theme.colorScheme.onSurface.withValues(alpha: 0.035),
         borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _expanded = !expanded),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.psychology_alt_outlined,
-                    size: 15,
-                    color: muted.withValues(alpha: 0.85),
-                  ),
-                  const SizedBox(width: 6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _expanded = !expanded),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.psychology_alt_outlined,
+                      size: 15,
+                      color: muted.withValues(alpha: 0.85),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.title,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: muted.withValues(alpha: 0.95),
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: muted.withValues(alpha: 0.6),
+                    ),
+                  ],
+                ),
+                if (expanded) ...[
+                  const SizedBox(height: 8),
                   Text(
-                    widget.title,
-                    style: theme.textTheme.labelMedium?.copyWith(
+                    widget.reasoning,
+                    style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: muted.withValues(alpha: 0.95),
+                      height: 1.75,
+                      color: muted.withValues(alpha: 0.9),
                     ),
                   ),
-                  const Spacer(),
-                  Icon(
-                    expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: muted.withValues(alpha: 0.6),
-                  ),
                 ],
-              ),
-              if (expanded) ...[
-                const SizedBox(height: 8),
-                Text(
-                  widget.reasoning,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    height: 1.75,
-                    color: muted.withValues(alpha: 0.9),
-                  ),
-                ),
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -878,68 +1030,6 @@ class _StreamingBlock extends StatelessWidget {
               style: theme.textTheme.bodySmall?.copyWith(height: 1.7),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// 温和的提示 / 错误行。
-class _NoticeRow extends StatelessWidget {
-  const _NoticeRow({
-    required this.icon,
-    required this.color,
-    required this.text,
-    super.key,
-    this.detail,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String text;
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final trimmedDetail = detail?.trim() ?? '';
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  text,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    color: color,
-                  ),
-                ),
-                if (trimmedDetail.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      trimmedDetail,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         ],
       ),
     );

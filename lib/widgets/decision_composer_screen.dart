@@ -11,6 +11,7 @@ import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/decision_audit_panel.dart';
 import 'package:inkpaper/widgets/decision_chat_screen.dart';
+import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
 /// 复盘提醒的快捷选项。
@@ -37,6 +38,7 @@ class DecisionComposerScreen extends StatefulWidget {
     this.allNotes,
     this.auditService,
     this.nowProvider,
+    this.initialDraft,
   });
 
   /// 全量笔记；为 null 时进入页面后异步读取全库快照。
@@ -50,18 +52,34 @@ class DecisionComposerScreen extends StatefulWidget {
   /// 当前时间来源，便于测试锁定 7 / 30 / 90 天提醒。
   final DateTime Function()? nowProvider;
 
+  /// 从 AI 预览「在决策单中微调」带进来的草稿；为 null 时是空表单。
+  final DecisionChatSummary? initialDraft;
+
   /// 推入新建决策流程并返回创建好的笔记（取消时返回 `null`）。
   ///
-  /// 正常入口先进入 AI 决策对话；手动填表降级为对话里的次级入口，由
-  /// [DecisionChatScreen.openManualForm] 打开，保存结果原样回传给外层。
+  /// 离线优先：没配置 AI 时直接落到手动决策单，不拿一个发不出消息的对话
+  /// 框挡路；配置了 AI 才先进入对话，手动填表降级为对话里的次级入口。
   static Future<Note?> push(
     BuildContext context, {
     List<Note>? allNotes,
     DecisionAuditService? auditService,
     DateTime Function()? nowProvider,
   }) {
+    final config = Provider.of<AppProvider>(context, listen: false).appConfig;
+    if (DecisionAuditService.validateConfig(config) != null) {
+      return Navigator.of(context).push<Note>(
+        MaterialPageRoute<Note>(
+          builder: (_) => DecisionComposerScreen(
+            allNotes: allNotes,
+            auditService: auditService,
+            nowProvider: nowProvider,
+          ),
+        ),
+      );
+    }
     return DecisionChatScreen.push(
       context,
+      allNotes: allNotes,
       auditService: auditService,
       nowProvider: nowProvider,
       openManualForm: (formContext) => Navigator.of(formContext).push<Note>(
@@ -70,6 +88,17 @@ class DecisionComposerScreen extends StatefulWidget {
             allNotes: allNotes,
             auditService: auditService,
             nowProvider: nowProvider,
+          ),
+        ),
+      ),
+      openDraftInForm: (formContext, draft) =>
+          Navigator.of(formContext).push<Note>(
+        MaterialPageRoute<Note>(
+          builder: (_) => DecisionComposerScreen(
+            allNotes: allNotes,
+            auditService: auditService,
+            nowProvider: nowProvider,
+            initialDraft: draft,
           ),
         ),
       ),
@@ -87,6 +116,8 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
   final TextEditingController _optionsController = TextEditingController();
   final TextEditingController _choiceController = TextEditingController();
   final TextEditingController _expectationController = TextEditingController();
+  final TextEditingController _principleSearchController =
+      TextEditingController();
 
   /// 已选原则：id → 引用（顺序即勾选顺序）。
   final Map<String, PrincipleLinkItem> _selections = {};
@@ -94,10 +125,18 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
   /// 破例原因输入框：id → controller（保留文本，切来切去不丢）。
   final Map<String, TextEditingController> _reasonControllers = {};
 
+  /// 校验失败时滚到第一个空字段用的锚点。
+  final GlobalKey _titleAnchorKey = GlobalKey();
+  final GlobalKey _dilemmaAnchorKey = GlobalKey();
+  final GlobalKey _choiceAnchorKey = GlobalKey();
+
   List<Note> _allNotes = const [];
   bool _notesLoaded = false;
   bool _notesLoadFailed = false;
   bool _saving = false;
+
+  /// 只看「有没有字」：输入法每次敲字不重建整页，只在空 ↔ 非空时刷新。
+  bool _textDirty = false;
 
   String? _titleError;
   String? _dilemmaError;
@@ -111,9 +150,41 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
   _ReminderOption _reminderOption = _ReminderOption.thirtyDays;
   DateTime? _customReminder;
 
+  List<TextEditingController> get _textControllers => [
+        _titleController,
+        _topicController,
+        _dilemmaController,
+        _optionsController,
+        _choiceController,
+        _expectationController,
+      ];
+
+  bool get _hasTextInput =>
+      _textControllers.any((controller) => controller.text.trim().isNotEmpty);
+
+  bool get _hasUnsavedDraft =>
+      _textDirty || _selections.isNotEmpty || _aiAuditSummary.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
+    final draft = widget.initialDraft;
+    if (draft != null) {
+      _titleController.text = draft.displayTitle;
+      _topicController.text = draft.topic;
+      _dilemmaController.text = draft.background;
+      _optionsController.text = draft.options;
+      _choiceController.text = draft.choice;
+      _expectationController.text = draft.expectation;
+      final reasoning = draft.reasoning.trim();
+      _aiAuditSummary = reasoning.isEmpty
+          ? ''
+          : '${DecisionChatSummary.reasoningPrefix}\n$reasoning';
+    }
+    _textDirty = _hasTextInput;
+    for (final controller in _textControllers) {
+      controller.addListener(_handleTextChanged);
+    }
     final provided = widget.allNotes;
     if (provided != null) {
       _allNotes = provided;
@@ -125,16 +196,23 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
 
   @override
   void dispose() {
-    _titleController.dispose();
-    _topicController.dispose();
-    _dilemmaController.dispose();
-    _optionsController.dispose();
-    _choiceController.dispose();
-    _expectationController.dispose();
+    for (final controller in _textControllers) {
+      controller.removeListener(_handleTextChanged);
+      controller.dispose();
+    }
+    _principleSearchController.dispose();
     for (final controller in _reasonControllers.values) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  void _handleTextChanged() {
+    final hasText = _hasTextInput;
+    if (hasText == _textDirty) {
+      return;
+    }
+    setState(() => _textDirty = hasText);
   }
 
   @override
@@ -143,69 +221,83 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
         AppLocalizationsSimple(Localizations.localeOf(context));
     final theme = Theme.of(context);
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(l10n.decisionCreate),
-        actions: [
-          TextButton(
-            key: const Key('decision-save-appbar'),
-            onPressed: _saving ? null : _save,
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildDecisionBlock(context, l10n),
-              const SizedBox(height: 14),
-              DecisionAuditPanel(
-                allNotes: _allNotes,
-                notesReady: _notesLoaded,
-                notesLoadFailed: _notesLoadFailed,
-                getDilemma: () => _dilemmaController.text,
-                getOptions: () => _optionsController.text,
-                getChoice: () => _choiceController.text,
-                onAdopt: _handleAdopt,
-                auditService: widget.auditService,
-              ),
-              if (_aiAuditSummary.trim().isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildAuditSummaryPreview(context, l10n),
+    return PopScope<Note>(
+      canPop: !_hasUnsavedDraft || _saving,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop || _saving) {
+          return;
+        }
+        final navigator = Navigator.of(context);
+        final discard = await confirmDiscardChanges(
+          context,
+          title: l10n.discardChangesTitle,
+          message: l10n.discardChangesMessage,
+          cancelLabel: l10n.keepEditing,
+          confirmLabel: l10n.discardAndLeave,
+        );
+        if (!discard) {
+          return;
+        }
+        navigator.pop();
+      },
+      child: Scaffold(
+        backgroundColor: theme.scaffoldBackgroundColor,
+        appBar: AppBar(
+          // 保存只保留底部唯一主按钮，顶栏不再重复第二颗。
+          title: Text(l10n.decisionCreate),
+        ),
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildDecisionBlock(context, l10n),
+                const SizedBox(height: 14),
+                DecisionAuditPanel(
+                  allNotes: _allNotes,
+                  notesReady: _notesLoaded,
+                  notesLoadFailed: _notesLoadFailed,
+                  getDilemma: () => _dilemmaController.text,
+                  getOptions: () => _optionsController.text,
+                  getChoice: () => _choiceController.text,
+                  onAdopt: _handleAdopt,
+                  auditService: widget.auditService,
+                ),
+                if (_aiAuditSummary.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _buildAuditSummaryPreview(context, l10n),
+                ],
+                const SizedBox(height: 14),
+                _buildChoiceBlock(context, l10n),
+                const SizedBox(height: 14),
+                _buildPrincipleBlock(context, l10n),
+                const SizedBox(height: 14),
+                _buildReminderBlock(context, l10n),
               ],
-              const SizedBox(height: 14),
-              _buildChoiceBlock(context, l10n),
-              const SizedBox(height: 14),
-              _buildPrincipleBlock(context, l10n),
-              const SizedBox(height: 14),
-              _buildReminderBlock(context, l10n),
-            ],
+            ),
           ),
         ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: FilledButton.icon(
-              key: const Key('decision-save-button'),
-              onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.check, size: 18),
-              label: Text(l10n.save),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton.icon(
+                key: const Key('decision-save-button'),
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check, size: 18),
+                label: Text(l10n.save),
+              ),
             ),
           ),
         ),
@@ -219,14 +311,15 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     BuildContext context,
     AppLocalizationsSimple l10n,
   ) {
-    return _SectionCard(
+    return PdSectionCard(
       icon: Icons.flag_outlined,
-      title: l10n.decisionCreate,
+      title: l10n.decisionSectionBackground,
       children: [
         _buildTextField(
           key: const Key('decision-title-field'),
+          anchorKey: _titleAnchorKey,
           controller: _titleController,
-          label: l10n.decisionTitleLabel,
+          label: '${l10n.decisionTitleLabel} *',
           hint: l10n.decisionTitleHint,
           errorText: _titleError,
           onChanged: (_) {
@@ -245,8 +338,9 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
         const SizedBox(height: 12),
         _buildTextField(
           key: const Key('decision-dilemma-field'),
+          anchorKey: _dilemmaAnchorKey,
           controller: _dilemmaController,
-          label: l10n.decisionDilemmaLabel,
+          label: '${l10n.decisionDilemmaLabel} *',
           hint: l10n.decisionDilemmaHint,
           errorText: _dilemmaError,
           minLines: 3,
@@ -320,10 +414,9 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          Text(
-            _aiAuditSummary,
-            maxLines: 6,
-            overflow: TextOverflow.ellipsis,
+          PdMarkdownContent(
+            data: _aiAuditSummary,
+            selectable: false,
             style: theme.textTheme.bodySmall?.copyWith(height: 1.65),
           ),
         ],
@@ -337,14 +430,15 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     BuildContext context,
     AppLocalizationsSimple l10n,
   ) {
-    return _SectionCard(
+    return PdSectionCard(
       icon: Icons.alt_route_outlined,
-      title: l10n.decisionChoiceLabel,
+      title: l10n.decisionSectionChoiceAndExpectation,
       children: [
         _buildTextField(
           key: const Key('decision-choice-field'),
+          anchorKey: _choiceAnchorKey,
           controller: _choiceController,
-          label: l10n.decisionChoiceLabel,
+          label: '${l10n.decisionChoiceLabel} *',
           hint: l10n.decisionChoiceHint,
           errorText: _choiceError,
           minLines: 3,
@@ -383,7 +477,7 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     );
     final filtered = _filteredPrinciples(activePrinciples);
 
-    return _SectionCard(
+    return PdSectionCard(
       icon: Icons.lightbulb_outline,
       title: l10n.decisionLinkedPrinciplesLabel,
       children: [
@@ -427,77 +521,91 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
             ),
           )
         else ...[
-          TextField(
-            key: const Key('decision-principle-search'),
+          PdSearchField(
+            fieldKey: const Key('decision-principle-search'),
+            controller: _principleSearchController,
+            hintText: l10n.principleSearchHint,
+            clearTooltip: l10n.clearSearchTooltip,
             enabled: !_saving,
             onChanged: (value) => setState(() => _principleQuery = value),
-            decoration: InputDecoration(
-              hintText: l10n.principleSearchHint,
-              prefixIcon: const Icon(Icons.search, size: 18),
-              isDense: true,
-              border: const OutlineInputBorder(),
-            ),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              ChoiceChip(
-                key: const Key('decision-principle-category-all'),
-                label: Text(l10n.filterAll),
-                selected: _selectedCategory == null,
-                onSelected: _saving
-                    ? null
-                    : (_) => setState(() => _selectedCategory = null),
-              ),
-              for (var index = 0; index < categories.length; index++)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
                 ChoiceChip(
-                  key: Key('decision-principle-category-$index'),
-                  label: Text(categories[index]),
-                  selected: _selectedCategory == categories[index],
+                  key: const Key('decision-principle-category-all'),
+                  label: Text(l10n.filterAll),
+                  selected: _selectedCategory == null,
                   onSelected: _saving
                       ? null
-                      : (_) => setState(
-                            () => _selectedCategory = categories[index],
-                          ),
+                      : (_) => setState(() => _selectedCategory = null),
                 ),
-            ],
+                for (var index = 0; index < categories.length; index++)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: ChoiceChip(
+                      key: Key('decision-principle-category-$index'),
+                      label: Text(categories[index]),
+                      selected: _selectedCategory == categories[index],
+                      onSelected: _saving
+                          ? null
+                          : (_) => setState(
+                                () => _selectedCategory = categories[index],
+                              ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           if (filtered.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                l10n.decisionPickPrinciple,
+                l10n.decisionPrincipleSearchEmpty,
+                key: const Key('decision-principle-search-empty'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             )
           else
-            for (final note in filtered)
-              // 区块卡片自带背景色，ListTile 的水波纹必须画在自己的 Material 上。
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  key: Key('decision-principle-select-${note.id}'),
-                  value: _selections.containsKey(note.id),
-                  onChanged: _saving ? null : (_) => _togglePrinciple(note),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(
-                    PrincipleDecisionHelper.extractNoteTitle(note),
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  subtitle: _principleSubtitle(theme, note),
-                ),
+            // 原则多时列表自己滚动，避免把整页撑到需要滑很久。
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: filtered.length,
+                itemBuilder: (context, index) {
+                  final note = filtered[index];
+                  return
+                      // 区块卡片自带背景色，ListTile 的水波纹必须画在自己的 Material 上。
+                      Material(
+                    type: MaterialType.transparency,
+                    child: CheckboxListTile(
+                      key: Key('decision-principle-select-${note.id}'),
+                      value: _selections.containsKey(note.id),
+                      onChanged: _saving ? null : (_) => _togglePrinciple(note),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        PrincipleDecisionHelper.extractNoteTitle(note),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      subtitle: _principleSubtitle(theme, note),
+                    ),
+                  );
+                },
               ),
+            ),
           if (_selections.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
-              l10n.decisionPickPrinciple,
+              l10n.decisionSelectedPrinciplesCount(_selections.length),
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w600,
                 color: theme.colorScheme.onSurfaceVariant,
@@ -610,10 +718,10 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
               minLines: 1,
               maxLines: 3,
               textInputAction: TextInputAction.newline,
-              decoration: InputDecoration(
+              decoration: pdInputDecoration(
+                context,
                 hintText: l10n.decisionExceptionReasonHint,
                 isDense: true,
-                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -643,7 +751,7 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
   ) {
     final theme = Theme.of(context);
     final reminderTime = _reminderTime();
-    return _SectionCard(
+    return PdSectionCard(
       icon: Icons.alarm,
       title: l10n.decisionReminderLabel,
       children: [
@@ -670,7 +778,8 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
               key: const Key('decision-reminder-custom'),
               label: Text(l10n.decisionReminderCustom),
               selected: _reminderOption == _ReminderOption.custom,
-              onSelected: _saving ? null : (_) => _pickCustomReminder(),
+              onSelected:
+                  _saving ? null : (_) => unawaited(_pickCustomReminder()),
             ),
             ChoiceChip(
               key: const Key('decision-reminder-none'),
@@ -730,6 +839,7 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     required Key key,
     required TextEditingController controller,
     required String label,
+    GlobalKey? anchorKey,
     String? hint,
     String? errorText,
     int minLines = 1,
@@ -737,7 +847,7 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     TextInputAction textInputAction = TextInputAction.next,
     ValueChanged<String>? onChanged,
   }) {
-    return TextField(
+    final field = TextField(
       key: key,
       controller: controller,
       enabled: !_saving,
@@ -745,13 +855,18 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
       maxLines: maxLines,
       textInputAction: textInputAction,
       onChanged: onChanged,
-      decoration: InputDecoration(
+      decoration: pdInputDecoration(
+        context,
         labelText: label,
         hintText: hint,
         errorText: errorText,
-        border: const OutlineInputBorder(),
       ),
     );
+    if (anchorKey == null) {
+      return field;
+    }
+    // 校验失败时用它把第一个空字段滚进可视区。
+    return KeyedSubtree(key: anchorKey, child: field);
   }
 
   Future<void> _loadAllNotes() async {
@@ -931,6 +1046,8 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
   }
 
   Future<void> _pickCustomReminder() async {
+    final l10n = AppLocalizationsSimple.of(context) ??
+        AppLocalizationsSimple(Localizations.localeOf(context));
     final now = _now();
     final initial = _customReminder ?? now.add(const Duration(days: 30));
     final date = await showDatePicker(
@@ -946,20 +1063,43 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
       context: context,
       initialTime: TimeOfDay.fromDateTime(initial),
     );
-    if (!mounted) {
+    // 取消时间选择就保持原来的选项，不能悄悄切到「自定义」。
+    if (!mounted || time == null) {
       return;
     }
     final picked = DateTime(
       date.year,
       date.month,
       date.day,
-      time?.hour ?? initial.hour,
-      time?.minute ?? initial.minute,
+      time.hour,
+      time.minute,
     );
+    if (!picked.isAfter(now)) {
+      // 过去时间排不上提醒，温和提示后维持原选项。
+      SnackBarUtils.showInfo(context, l10n.reminderTimeMustBeFuture);
+      return;
+    }
     setState(() {
       _reminderOption = _ReminderOption.custom;
       _customReminder = picked;
     });
+  }
+
+  Future<void> _scrollToFirstInvalidField() async {
+    final anchor = _titleError != null
+        ? _titleAnchorKey
+        : (_dilemmaError != null
+            ? _dilemmaAnchorKey
+            : (_choiceError != null ? _choiceAnchorKey : null));
+    final anchorContext = anchor?.currentContext;
+    if (anchorContext == null) {
+      return;
+    }
+    await Scrollable.ensureVisible(
+      anchorContext,
+      duration: const Duration(milliseconds: 250),
+      alignment: 0.12,
+    );
   }
 
   Future<void> _save() async {
@@ -973,6 +1113,9 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
         _titleError = title.isEmpty ? l10n.decisionTitleRequired : null;
         _dilemmaError = dilemma.isEmpty ? l10n.decisionDilemmaRequired : null;
         _choiceError = choice.isEmpty ? l10n.decisionChoiceRequired : null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_scrollToFirstInvalidField());
       });
       return;
     }
@@ -998,24 +1141,39 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     });
     try {
       final created = await provider.createNote(markdown);
+      var reminderScheduled = false;
       if (reminderTime != null) {
         try {
-          await provider.setNoteReminder(created.id, reminderTime);
+          reminderScheduled = await provider.setNoteReminder(
+            created.id,
+            reminderTime,
+          );
         } on Object {
           // 提醒只是附加动作：排不上提醒也不能把已经写好的决策弄丢。
+          reminderScheduled = false;
         }
       }
       if (!mounted) {
         return;
       }
-      SnackBarUtils.showSuccess(context, l10n.decisionCreated);
+      // 按真实提醒结果给准确反馈，别在失败时说「已提醒」。
+      if (reminderTime == null) {
+        SnackBarUtils.showSuccess(context, l10n.decisionCreatedNoReminder);
+      } else if (reminderScheduled) {
+        SnackBarUtils.showSuccess(context, l10n.decisionCreated);
+      } else {
+        SnackBarUtils.showWarning(
+          context,
+          l10n.decisionCreatedReminderFailed,
+        );
+      }
       Navigator.of(context).pop(created);
     } on Object {
       if (!mounted) {
         return;
       }
       setState(() => _saving = false);
-      SnackBarUtils.showError(context, '创建决策失败，请重试');
+      SnackBarUtils.showError(context, l10n.decisionCreateFailed);
     }
   }
 
@@ -1023,58 +1181,5 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     String two(int value) => value.toString().padLeft(2, '0');
     return '${time.year}-${two(time.month)}-${two(time.day)} '
         '${two(time.hour)}:${two(time.minute)}';
-  }
-}
-
-/// 带标题的表单区块。
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.icon,
-    required this.title,
-    required this.children,
-  });
-
-  final IconData icon;
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 17, color: theme.colorScheme.primary),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...children,
-        ],
-      ),
-    );
   }
 }
