@@ -38,6 +38,15 @@ abstract final class PrincipleDecisionHelper {
   /// 连续空白折叠。
   static final RegExp _whitespaceRun = RegExp(r'[ \t]+');
 
+  /// 任意空白（含换行）折叠，用于把多行正文压成一句。
+  static final RegExp _anyWhitespaceRun = RegExp(r'\s+');
+
+  /// 纯标签行（一个或多个 `#标签`，允许前后空白）。
+  static final RegExp _tagOnlyLine = RegExp(r'^(?:#[^\s#]+[ \t]*)+$');
+
+  /// 标题尾部的可选冒号。
+  static final RegExp _trailingColon = RegExp(r'[:：]+$');
+
   /// 复盘区块里 `- 归因：...` 行。
   ///
   /// 必须开 `RegExp.multiLine`：复盘正文是多行的，`$` 只匹配整段文本末尾
@@ -359,6 +368,92 @@ abstract final class PrincipleDecisionHelper {
     return links.values.toList(growable: false);
   }
 
+  /// 解析决策正文里的原上下文小节（背景与困境 / 备选方案 / 最终选择 /
+  /// 预期结果 / AI 原则审视摘要）。
+  ///
+  /// 容错优先：未知标题只终止当前小节，后续仍能识别已知小节；
+  /// `### 事后复盘（…）` 里的复盘内容永远不算原上下文。小节末尾连续的
+  /// 纯标签行（`#决策 #决策状态/待复盘`）会被剔除，缺失小节返回 `''`，
+  /// 空输入或乱序内容都不会抛异常。
+  static DecisionParsedSections extractDecisionSections(String content) {
+    if (content.trim().isEmpty) {
+      return const DecisionParsedSections();
+    }
+    final collected = <_DecisionSection, List<String>>{};
+    _DecisionSection? current;
+    for (final rawLine in content.split('\n')) {
+      final heading = _headingText(rawLine);
+      if (heading != null) {
+        current = _decisionSectionOf(heading);
+        if (current != null) {
+          collected.putIfAbsent(current, () => <String>[]);
+        }
+        continue;
+      }
+      if (current != null) {
+        collected[current]!.add(rawLine);
+      }
+    }
+
+    String take(_DecisionSection section) {
+      final lines = collected[section];
+      if (lines == null) {
+        return '';
+      }
+      var end = lines.length;
+      while (end > 0 && _isTagOnlyLine(lines[end - 1])) {
+        end--;
+      }
+      return lines.sublist(0, end).join('\n').trim();
+    }
+
+    return DecisionParsedSections(
+      dilemma: take(_DecisionSection.dilemma),
+      options: take(_DecisionSection.options),
+      choice: take(_DecisionSection.choice),
+      expectation: take(_DecisionSection.expectation),
+      aiAuditSummary: take(_DecisionSection.aiAuditSummary),
+    );
+  }
+
+  /// 提取原则的适用场景摘录（容错，绝不抛异常）。
+  ///
+  /// 优先取 `### 适用场景` 小节，收集到下一个标题行或纯标签行为止，
+  /// 多行折叠成一句；没有该小节时回退正文第一段（跳过标题与标签行，
+  /// 去掉行内标签）。仍无可用文本时返回 `''`。
+  static String extractPrincipleScenario(String content) {
+    if (content.trim().isEmpty) {
+      return '';
+    }
+    final lines = content.split('\n');
+    final scenarioLines = <String>[];
+    var foundSection = false;
+    for (final rawLine in lines) {
+      final heading = _headingText(rawLine);
+      if (heading != null) {
+        if (heading == _scenarioHeading) {
+          foundSection = true;
+          continue;
+        }
+        if (foundSection) {
+          break;
+        }
+        continue;
+      }
+      if (!foundSection) {
+        continue;
+      }
+      if (_isTagOnlyLine(rawLine)) {
+        break;
+      }
+      scenarioLines.add(rawLine.trim());
+    }
+    if (foundSection) {
+      return _collapseWhitespace(scenarioLines.join('\n'));
+    }
+    return _firstParagraphScenario(lines);
+  }
+
   /// 追加事后复盘区块，并把状态切换为「已复盘」。
   static String appendDecisionReview(
     String content, {
@@ -521,6 +616,67 @@ abstract final class PrincipleDecisionHelper {
   }
 
   static bool _isDeleted(Note note) => note.isDeleted || note.deletedAt != null;
+
+  static const String _scenarioHeading = '适用场景';
+
+  /// 标题行去掉 `#{1,6}` 与可选尾部冒号后的文字；不是标题行返回 null。
+  static String? _headingText(String line) {
+    final left = line.trimLeft();
+    if (!_headingMarker.hasMatch(left)) {
+      return null;
+    }
+    return left
+        .replaceFirst(_headingMarker, '')
+        .trim()
+        .replaceFirst(
+          _trailingColon,
+          '',
+        )
+        .trim();
+  }
+
+  static _DecisionSection? _decisionSectionOf(String heading) =>
+      switch (heading) {
+        '背景与困境' => _DecisionSection.dilemma,
+        '备选方案' => _DecisionSection.options,
+        '最终选择' => _DecisionSection.choice,
+        '预期结果' => _DecisionSection.expectation,
+        'AI 原则审视摘要' => _DecisionSection.aiAuditSummary,
+        _ => null,
+      };
+
+  /// 纯标签行（复用给决策小节尾行过滤与场景收集的截断判断）。
+  static bool _isTagOnlyLine(String line) {
+    final trimmed = line.trim();
+    return trimmed.isNotEmpty && _tagOnlyLine.hasMatch(trimmed);
+  }
+
+  static String _collapseWhitespace(String text) =>
+      text.replaceAll(_anyWhitespaceRun, ' ').trim();
+
+  /// 回退：跳过开头标题 / 标签行，取第一段正文并去掉行内标签。
+  static String _firstParagraphScenario(List<String> lines) {
+    final buffer = <String>[];
+    for (final rawLine in lines) {
+      final trimmed = rawLine.trim();
+      if (_headingText(rawLine) != null || _isTagOnlyLine(trimmed)) {
+        if (buffer.isEmpty) {
+          continue;
+        }
+        break;
+      }
+      if (trimmed.isEmpty) {
+        if (buffer.isEmpty) {
+          continue;
+        }
+        break;
+      }
+      buffer.add(trimmed);
+    }
+    return _collapseWhitespace(
+      buffer.join(' ').replaceAll(_anyTag, ' '),
+    );
+  }
 
   static PrincipleStatus _principleStatusFromTags(Iterable<String> tags) {
     if (tags.contains(PrincipleDecisionTags.principleStatusDeprecated)) {
@@ -809,6 +965,48 @@ abstract final class PrincipleDecisionHelper {
     String two(int value) => value.toString().padLeft(2, '0');
     return '${time.year}-${two(time.month)}-${two(time.day)}';
   }
+}
+
+/// 决策笔记里可以直接复用的原上下文小节。
+///
+/// 复盘对照原决定、原则卡片展示场景时都用它；缺失小节统一为空串，
+/// 调用方不必再做 null 判断。
+class DecisionParsedSections {
+  const DecisionParsedSections({
+    this.dilemma = '',
+    this.options = '',
+    this.choice = '',
+    this.expectation = '',
+    this.aiAuditSummary = '',
+  });
+
+  /// 背景与困境。
+  final String dilemma;
+
+  /// 备选方案。
+  final String options;
+
+  /// 最终选择。
+  final String choice;
+
+  /// 预期结果。
+  final String expectation;
+
+  /// AI 原则审视摘要。
+  final String aiAuditSummary;
+
+  /// 是否还能还原做出决定时的上下文。
+  bool get hasOriginalContext =>
+      choice.isNotEmpty || expectation.isNotEmpty || dilemma.isNotEmpty;
+}
+
+/// 决策原上下文的小节枚举（解析中间态，不对外暴露）。
+enum _DecisionSection {
+  dilemma,
+  options,
+  choice,
+  expectation,
+  aiAuditSummary,
 }
 
 /// 构建分类树时的可变中间节点（只在函数内部活一次）。

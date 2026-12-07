@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +9,7 @@ import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/services/decision_audit_service.dart';
+import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 
 Note _note(
@@ -99,6 +102,9 @@ http.Response _jsonReply(
 
 Map<String, dynamic> _decodeBody(http.Request request) =>
     jsonDecode(utf8.decode(request.bodyBytes)) as Map<String, dynamic>;
+
+String _payload(String id, {String title = ''}) =>
+    NoteReference(id, title: title).payload;
 
 void main() {
   group('AI 配置校验', () {
@@ -865,6 +871,47 @@ void main() {
       expect(PrincipleDecisionHelper.isDecisionContent(markdown), isTrue);
     });
 
+    test('关联原则随整理结果写入，且能反解回同一组链接', () {
+      final summary = DecisionAuditService.parseSummaryJson(validJson)!;
+      final markdown = summary.toMarkdown(
+        principleLinks: const [
+          PrincipleLinkItem(principleId: 'p1', title: '小步快跑'),
+          PrincipleLinkItem(
+            principleId: 'p2',
+            title: '不做无法回滚的改动',
+            kind: PrincipleRelationKind.violated,
+            exceptionReason: '机会窗口只有一次',
+          ),
+        ],
+      );
+
+      expect(markdown, contains('### 关联原则'));
+      expect(
+        markdown,
+        contains('- 遵循：[[${_payload('p1', title: '小步快跑')}]]'),
+      );
+      expect(
+        markdown,
+        contains(
+          '- 破例：[[${_payload('p2', title: '不做无法回滚的改动')}]] — 机会窗口只有一次',
+        ),
+      );
+
+      final links = PrincipleDecisionHelper.parseDecisionLinks(markdown);
+      expect(links.map((link) => link.principleId), ['p1', 'p2']);
+      expect(links.last.kind, PrincipleRelationKind.violated);
+      expect(links.last.exceptionReason, '机会窗口只有一次');
+    });
+
+    test('不传关联原则时正文与旧格式一致，无参调用向后兼容', () {
+      final summary = DecisionAuditService.parseSummaryJson(validJson)!;
+
+      final markdown = summary.toMarkdown();
+      expect(markdown, isNot(contains('### 关联原则')));
+      expect(markdown, contains('### 最终选择'));
+      expect(PrincipleDecisionHelper.isDecisionContent(markdown), isTrue);
+    });
+
     test('请求带完整历史与低温度，合法 JSON 生成决策草稿', () async {
       final requests = <Map<String, dynamic>>[];
       final service = DecisionAuditService(
@@ -974,6 +1021,55 @@ void main() {
       );
       expect(empty.isError, isTrue);
       expect(calls, 0);
+    });
+  });
+
+  group('异常文案收敛', () {
+    String describe(Object error, {String prefix = 'AI 回复失败'}) =>
+        DecisionAuditService.friendlyErrorMessage(error, prefix: prefix);
+
+    test('超时 / 网络 / 格式 / 未知异常都收敛成可读提示', () {
+      expect(
+        describe(TimeoutException('Future not completed')),
+        'AI 回复失败：请求超时，请稍后重试',
+      );
+      expect(
+        describe(const SocketException('Failed host lookup: api.example.com')),
+        'AI 回复失败：网络连接失败，请检查网络或接口地址后重试',
+      );
+      expect(
+        describe(http.ClientException('Connection closed before full header')),
+        'AI 回复失败：网络连接失败，请检查网络或接口地址后重试',
+      );
+      expect(
+        describe(const FormatException('Unexpected character')),
+        'AI 回复失败：服务返回格式异常，请稍后重试',
+      );
+      expect(describe(StateError('boom')), 'AI 回复失败，请稍后重试');
+    });
+
+    test('不泄漏原始异常类名、堆栈与接口地址', () {
+      final message = describe(
+        StateError('ws://10.0.0.1/chat failed\n#0      main (file.dart:1:1)'),
+        prefix: '整理为决策失败',
+      );
+
+      expect(message, '整理为决策失败，请稍后重试');
+      expect(message, isNot(contains('StateError')));
+      expect(message, isNot(contains('10.0.0.1')));
+      expect(message, isNot(contains('#0')));
+      expect(message, isNot(contains('file.dart')));
+    });
+
+    test('超时分支也不带异常类名与地址', () {
+      final message = describe(
+        TimeoutException('api.deepseek.com timed out after 30s'),
+        prefix: 'AI 原则审视失败',
+      );
+
+      expect(message, 'AI 原则审视失败：请求超时，请稍后重试');
+      expect(message, isNot(contains('TimeoutException')));
+      expect(message, isNot(contains('api.deepseek.com')));
     });
   });
 }
