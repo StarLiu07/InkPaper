@@ -2774,6 +2774,76 @@ class Translations {
       'en': 'Describe the context and dilemma first',
     },
 
+    // AI 决策对话
+    'decisionChatTitle': {'zh': '决策对话', 'en': 'Decision chat'},
+    'decisionChatIntro': {
+      'zh': '想聊哪个决定？先说一句现在的纠结，我们从这里开始。',
+      'en':
+          'Which decision is on your mind? One sentence about what you are weighing is enough',
+    },
+    'decisionChatInputHint': {
+      'zh': '说说你的纠结…',
+      'en': 'What are you weighing?',
+    },
+    'decisionChatSend': {'zh': '发送', 'en': 'Send'},
+    'decisionChatThinking': {'zh': '正在回复…', 'en': 'Replying…'},
+    'decisionChatSummarize': {'zh': '整理为决策', 'en': 'Turn into a decision'},
+    'decisionChatSummarizing': {
+      'zh': '正在整理这次讨论…',
+      'en': 'Summarizing this conversation…',
+    },
+    'decisionChatNeedTurn': {
+      'zh': '先聊一轮，再整理为决策',
+      'en': 'Chat a round first, then summarize',
+    },
+    'decisionChatNotConfigured': {
+      'zh': 'AI 还没配置，这次可以先手动记录。',
+      'en': 'AI is not configured yet. You can record this one manually.',
+    },
+    'decisionChatOpenAiSettings': {
+      'zh': '去 AI 设置',
+      'en': 'Open AI settings',
+    },
+    'decisionChatUndecided': {
+      'zh': '还没有明确的选择，继续聊清楚再整理。',
+      'en': 'No clear choice yet — keep talking, then summarize again.',
+    },
+    'decisionChatFailed': {
+      'zh': '这条没发出去，请重试',
+      'en': 'This message did not go through — try again',
+    },
+    'decisionChatSummarizeFailed': {
+      'zh': '整理失败，可以重试',
+      'en': 'Could not summarize — try again',
+    },
+    'decisionChatManualEntry': {'zh': '手动记录', 'en': 'Record manually'},
+
+    // 整理为决策的确认预览
+    'decisionPreviewTitle': {'zh': '整理为决策', 'en': 'Review the decision'},
+    'decisionPreviewHint': {
+      'zh': '确认后才会保存为决策笔记',
+      'en': 'Nothing is saved until you confirm',
+    },
+    'decisionPreviewReasoning': {'zh': '取舍理由', 'en': 'Trade-offs'},
+    'decisionPreviewMarkdown': {'zh': '笔记原文', 'en': 'Note source'},
+    'decisionPreviewReminder': {
+      'zh': '30 天后提醒我复盘',
+      'en': 'Remind me to review in 30 days',
+    },
+    'decisionPreviewReminderOn': {
+      'zh': '复盘时间：{date}',
+      'en': 'Review on {date}',
+    },
+    'decisionPreviewSave': {
+      'zh': '保存为决策笔记',
+      'en': 'Save as decision',
+    },
+    'decisionPreviewBack': {'zh': '返回讨论', 'en': 'Back to chat'},
+    'decisionPreviewSaveFailed': {
+      'zh': '保存失败，请重试',
+      'en': 'Save failed — try again',
+    },
+
     // 复盘与四象限归因
     'decisionReviewNow': {'zh': '立即复盘', 'en': 'Review now'},
     'decisionReviewTitle': {'zh': '事后复盘', 'en': 'Post-decision review'},

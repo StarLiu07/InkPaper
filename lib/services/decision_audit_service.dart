@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
@@ -249,6 +250,149 @@ class DecisionAuditResult {
   }
 }
 
+/// 一轮决策讨论的回复。
+class DecisionChatReply {
+  const DecisionChatReply({
+    required this.content,
+    this.reasoning = '',
+    this.error,
+    this.isAiNotConfigured = false,
+  });
+
+  const DecisionChatReply.error(
+    String message, {
+    this.isAiNotConfigured = false,
+  })  : content = '',
+        reasoning = '',
+        error = message;
+
+  final String content;
+
+  /// 模型的思考过程（推理型模型才有，可能为空）。
+  final String reasoning;
+
+  final String? error;
+
+  /// AI 未配置（区别于网络 / 服务端错误）。
+  final bool isAiNotConfigured;
+
+  bool get isError => error != null;
+}
+
+/// AI 从讨论里整理出的决策草稿。
+///
+/// 字段与 [PrincipleDecisionHelper.buildDecisionMarkdown] 一一对应，只做
+/// 「讨论 → 决策笔记」的映射，不新增任何数据库字段。
+class DecisionChatSummary {
+  const DecisionChatSummary({
+    required this.title,
+    required this.background,
+    required this.options,
+    required this.choice,
+    required this.reasoning,
+    required this.expectation,
+    required this.topic,
+    required this.decided,
+  });
+
+  final String title;
+
+  /// 背景与困境。
+  final String background;
+
+  /// 候选方案（每行一条）。
+  final String options;
+
+  /// 用户明确确认的最终选择；还没确定时为空串。
+  final String choice;
+
+  /// 取舍理由（对话里出现过的依据）。
+  final String reasoning;
+
+  final String expectation;
+
+  /// 可选话题，为空时不写 `#决策/<话题>`。
+  final String topic;
+
+  /// 用户是否已经明确选定。AI 自己的建议永远不算。
+  final bool decided;
+
+  /// 真正可以落盘成决策笔记的条件：已确认 + 有选择。
+  bool get hasDecision => decided && choice.trim().isNotEmpty;
+
+  /// 实际写入笔记的标题：模型漏写标题时退回选择本身，不写空标题。
+  String get displayTitle {
+    if (title.isNotEmpty) {
+      return title;
+    }
+    final fallback = choice.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return fallback.length > 30 ? fallback.substring(0, 30).trim() : fallback;
+  }
+
+  /// 理由写进既有 `### AI 原则审视摘要` 区块时的前缀。
+  static const String reasoningPrefix = '整理自本次对话的取舍理由：';
+
+  /// 生成决策笔记正文，沿用既有格式与标签。
+  String toMarkdown() {
+    final trimmedReasoning = reasoning.trim();
+    return PrincipleDecisionHelper.buildDecisionMarkdown(
+      title: displayTitle,
+      dilemma: background,
+      choice: choice,
+      options: options,
+      expectation: expectation,
+      topic: topic,
+      aiAuditSummary: trimmedReasoning.isEmpty
+          ? null
+          : '$reasoningPrefix\n$trimmedReasoning',
+    );
+  }
+}
+
+/// 一次「整理为决策」的结果。
+class DecisionSummaryResult {
+  const DecisionSummaryResult({
+    this.summary,
+    this.rawText = '',
+    this.error,
+    this.isAiNotConfigured = false,
+    this.isUndecided = false,
+  });
+
+  const DecisionSummaryResult.error(
+    String message, {
+    this.isAiNotConfigured = false,
+    this.rawText = '',
+  })  : summary = null,
+        error = message,
+        isUndecided = false;
+
+  /// 模型已经整理出草稿，但用户还没做出选择。
+  factory DecisionSummaryResult.undecided(
+    DecisionChatSummary summary, {
+    String rawText = '',
+  }) =>
+      DecisionSummaryResult(
+        summary: summary,
+        rawText: rawText,
+        isUndecided: true,
+      );
+
+  final DecisionChatSummary? summary;
+
+  /// 模型的原始回复（解析失败时便于排查，不上界面）。
+  final String rawText;
+
+  final String? error;
+
+  final bool isAiNotConfigured;
+
+  /// 还没确定时提示继续交流，而不是替用户补一个选择。
+  final bool isUndecided;
+
+  bool get isError => error != null;
+}
+
 /// 决策前 AI 原则审视引擎。
 ///
 /// 站在「魔鬼代言人」的位置上，用用户自己写下的生效原则与历史记录（踩坑、
@@ -269,7 +413,16 @@ class DecisionAuditService {
   /// 追问时最多带回的对话轮数（一轮 = user + assistant）。
   static const int maxHistoryTurns = 5;
 
+  /// 决策讨论时最多带回的对话轮数：聊天可能很长，比审视追问放宽。
+  static const int maxChatHistoryTurns = 24;
+
+  /// 整理为决策时最多回看的对话轮数。
+  static const int maxSummaryHistoryTurns = 40;
+
   static const double _temperature = 0.5;
+
+  /// 整理输出必须稳定，温度再压低一档。
+  static const double _summaryTemperature = 0.2;
 
   static const int _maxRelatedNotes = 30;
 
@@ -312,6 +465,47 @@ class DecisionAuditService {
 2. 不说安慰话，不写「加油」「相信自己」，不刻意制造金句。
 3. 不确定时直接说不确定，不要用漂亮话填空；证据不足就少说一条。
 4. 全文控制在 700 字以内，最后一句必须完整，并以句号结束。''';
+
+  /// 决策讨论用的系统提示词：先接住，再拆选项与取舍，决定权在用户。
+  static const String chatSystemPrompt = '''
+你是 InkPaper 的决策陪练，帮用户把一个还没想清楚的选择聊明白。
+
+一、怎么推进
+1. 先用一句话接住用户刚说的关键点，不要复述他的原话。
+2. 帮他把模糊的纠结拆成具体选项：每个选项的收益与代价各说一句，不要只给一个方案。
+3. 信息不够时只问一个最关键的问题；用户没回答就先把两种可能都摆出来，不要连着追问一串问题。
+4. 决定必须由用户做出：不替他拍板，不写「你应该选 X」；可以写「如果你更在意 A，X 更合适」。
+5. 用户已经说出选择时，帮他检查这个选择的代价是否想清楚了，而不是再劝一次。
+
+二、表达规则
+1. 中文，第二人称「你」，纯文本分段；不要 Markdown 标题、代码块或列表符号。
+2. 每次回复控制在 150 字以内，宁可少说一条，也不要写成分析报告。
+3. 不编造用户没说过的事实、数字、经历与动机；不确定就说不确定。
+4. 不写鼓励话、金句和「相信自己」，不复述用户原话。
+5. 用户只是打招呼或说不清楚时，用一个具体的开场问题帮他说出纠结。''';
+
+  /// 整理为决策的系统提示词：严格 JSON，且只承认用户自己的选择。
+  static const String summarySystemPrompt = '''
+你在把一段决策讨论整理成一条决策笔记。只允许依据对话里用户明确说过或明确认可的内容；AI 自己的建议不能当作用户的选择。
+
+只输出一个 JSON 对象，不要代码块、不要解释文字，字段固定为：
+{"title": "...", "background": "...", "options": ["..."], "choice": "...", "reasoning": "...", "expectation": "...", "topic": "...", "decided": true}
+
+字段要求：
+- title：不超过 20 字，概括这次决定；不要带 # 或换行。
+- background：用户为什么纠结，2 至 3 句。
+- options：讨论中出现的候选方案，每条不超过 30 字；没有就给空数组。
+- choice：用户明确确认的选择，照着他的说法写；用户还没确认时填空字符串。
+- reasoning：用户认可的理由与取舍，只写对话里出现过的依据；没有就填空字符串。
+- expectation：用户对结果的预期；没提到就填空字符串。
+- topic：一个 2 至 6 字的可选话题（如「职业」「技术选型」），没有就填空字符串。
+- decided：用户是否已经明确选定。只有用户自己说出来或明确认可才算 true。
+
+如果对话里还没有明确选择，必须输出 "decided": false 且 "choice": ""，绝不替用户补一个选择。''';
+
+  /// 整理请求的收尾指令。
+  static const String summaryInstruction =
+      '请根据以上对话整理成 JSON。只依据用户说过的内容，不要补充对话里没有的信息。';
 
   /// 校验 AI 配置；已配置返回 null。
   ///
@@ -635,6 +829,196 @@ class DecisionAuditService {
     }
   }
 
+  /// 发一轮决策讨论，只带用户直接输入的对话历史。
+  ///
+  /// 不注入原则、笔记或全库快照：这是用户和 AI 的对话，材料由用户自己说。
+  Future<DecisionChatReply> discuss({
+    required AppConfig config,
+    required List<DecisionAuditTurn> history,
+    required String message,
+    void Function(String delta, {required bool reasoning})? onProgress,
+  }) async {
+    final configError = validateConfig(config);
+    if (configError != null) {
+      return DecisionChatReply.error(configError, isAiNotConfigured: true);
+    }
+    final trimmed = message.trim();
+    if (trimmed.isEmpty) {
+      return const DecisionChatReply.error('先说说你在纠结什么。');
+    }
+
+    try {
+      final messages = <Map<String, String>>[
+        DeepSeekApiService.buildSystemMessage(chatSystemPrompt),
+        for (final turn in _recentTurns(history, maxTurns: maxChatHistoryTurns))
+          _turnMessage(turn),
+        DeepSeekApiService.buildUserMessage(trimmed),
+      ];
+      final reply = await _complete(
+        config: config,
+        messages: messages,
+        onProgress: onProgress,
+      );
+      final content = (reply.content ?? '').trim();
+      if (content.isEmpty) {
+        return DecisionChatReply.error(
+          reply.error ?? 'AI 没有返回内容，请稍后重试',
+        );
+      }
+      return DecisionChatReply(
+        content: content,
+        reasoning: reply.reasoning.trim(),
+      );
+    } on Object catch (error) {
+      return DecisionChatReply.error('AI 回复失败：$error');
+    }
+  }
+
+  /// 把讨论整理成结构化决策草稿；未确定时明确标记，不替用户补选择。
+  Future<DecisionSummaryResult> summarizeDecision({
+    required AppConfig config,
+    required List<DecisionAuditTurn> history,
+    void Function(String delta, {required bool reasoning})? onProgress,
+  }) async {
+    final configError = validateConfig(config);
+    if (configError != null) {
+      return DecisionSummaryResult.error(
+        configError,
+        isAiNotConfigured: true,
+      );
+    }
+    final turns = _recentTurns(history, maxTurns: maxSummaryHistoryTurns);
+    if (!turns.any((turn) => turn.role == 'user')) {
+      return const DecisionSummaryResult.error('先聊一轮再整理为决策。');
+    }
+    if (!turns.any((turn) => turn.role == 'assistant')) {
+      return const DecisionSummaryResult.error('AI 还没回复，等这一轮结束再整理。');
+    }
+
+    try {
+      final messages = <Map<String, String>>[
+        DeepSeekApiService.buildSystemMessage(summarySystemPrompt),
+        for (final turn in turns) _turnMessage(turn),
+        DeepSeekApiService.buildUserMessage(summaryInstruction),
+      ];
+      final reply = await _complete(
+        config: config,
+        messages: messages,
+        temperature: _summaryTemperature,
+        onProgress: onProgress,
+      );
+      final content = (reply.content ?? '').trim();
+      if (content.isEmpty) {
+        return DecisionSummaryResult.error(
+          reply.error ?? 'AI 没有返回整理结果，请稍后重试',
+        );
+      }
+      final summary = parseSummaryJson(content);
+      if (summary == null) {
+        return DecisionSummaryResult.error(
+          'AI 返回的整理结果读不出来，请重试',
+          rawText: content,
+        );
+      }
+      if (!summary.hasDecision) {
+        return DecisionSummaryResult.undecided(summary, rawText: content);
+      }
+      return DecisionSummaryResult(summary: summary, rawText: content);
+    } on Object catch (error) {
+      return DecisionSummaryResult.error('整理为决策失败：$error');
+    }
+  }
+
+  /// 容错解析整理结果。
+  ///
+  /// 兼容 ```json 代码块、前后多余的解释文字，`options` 写成字符串或数组，
+  /// 以及 `dilemma` / `decision` 这类同义键；任何读不出来的情况都返回 null，
+  /// 由调用方提示重试，绝不半截落盘。
+  static DecisionChatSummary? parseSummaryJson(String rawText) {
+    final text = rawText.trim();
+    if (text.isEmpty) {
+      return null;
+    }
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    if (start < 0 || end <= start) {
+      return null;
+    }
+    Object? decoded;
+    try {
+      decoded = jsonDecode(text.substring(start, end + 1));
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map) {
+      return null;
+    }
+    final map = decoded;
+
+    String readText(Object? value) {
+      if (value is String) {
+        return value;
+      }
+      if (value is List) {
+        final items = value
+            .whereType<String>()
+            .map((item) => item.trim())
+            .where((item) => item.isNotEmpty)
+            .toList(growable: false);
+        return items.map((item) => '- $item').join('\n');
+      }
+      if (value is num || value is bool) {
+        return value.toString();
+      }
+      return '';
+    }
+
+    Object? field(String key, [String? alias]) =>
+        map[key] ?? (alias == null ? null : map[alias]);
+
+    bool readBool(Object? value, {required bool fallback}) {
+      if (value is bool) {
+        return value;
+      }
+      if (value is num) {
+        return value != 0;
+      }
+      if (value is String) {
+        final normalized = value.trim().toLowerCase();
+        if (normalized == 'true' || normalized == 'yes' || normalized == '1') {
+          return true;
+        }
+        if (normalized == 'false' || normalized == 'no' || normalized == '0') {
+          return false;
+        }
+        if (normalized == 'undecided' || normalized == 'pending') {
+          return false;
+        }
+        if (normalized == 'decided') {
+          return true;
+        }
+      }
+      return fallback;
+    }
+
+    final choice = _sanitizeBody(readText(field('choice', 'decision')));
+    final decidedField = field('decided', 'status');
+    final decided = readBool(
+      decidedField,
+      fallback: choice.isNotEmpty && decidedField == null,
+    );
+    return DecisionChatSummary(
+      title: _sanitizeInline(readText(field('title'))),
+      background: _sanitizeBody(readText(field('background', 'dilemma'))),
+      options: _sanitizeBody(readText(field('options'))),
+      choice: choice,
+      reasoning: _sanitizeBody(readText(field('reasoning', 'rationale'))),
+      expectation: _sanitizeBody(readText(field('expectation', 'outcome'))),
+      topic: _sanitizeTopic(readText(field('topic'))),
+      decided: decided,
+    );
+  }
+
   /// 基于同一份快照追问，原则与历史编号不漂移。
   Future<DecisionAuditResult> followUp({
     required AppConfig config,
@@ -720,6 +1104,7 @@ class DecisionAuditService {
   Future<AiChatReply> _complete({
     required AppConfig config,
     required List<Map<String, String>> messages,
+    double temperature = _temperature,
     void Function(String delta, {required bool reasoning})? onProgress,
   }) async {
     final service = DeepSeekApiService(
@@ -731,7 +1116,7 @@ class DecisionAuditService {
 
     final streamed = await service.chatStreamed(
       messages: messages,
-      temperature: _temperature,
+      temperature: temperature,
       maxTokens: maxOutputTokens,
       onDelta: onProgress,
     );
@@ -741,7 +1126,7 @@ class DecisionAuditService {
 
     final plain = await service.chatDetailed(
       messages: messages,
-      temperature: _temperature,
+      temperature: temperature,
       maxTokens: maxOutputTokens,
     );
     if (_isUsable(plain)) {
@@ -750,7 +1135,7 @@ class DecisionAuditService {
 
     final noThinking = await service.chatDetailed(
       messages: messages,
-      temperature: _temperature,
+      temperature: temperature,
       maxTokens: maxOutputTokens,
       thinking: false,
     );
@@ -792,7 +1177,10 @@ class DecisionAuditService {
         error: reply.error,
       );
 
-  static List<DecisionAuditTurn> _recentTurns(List<DecisionAuditTurn> history) {
+  static List<DecisionAuditTurn> _recentTurns(
+    List<DecisionAuditTurn> history, {
+    int maxTurns = maxHistoryTurns,
+  }) {
     final valid = history
         .where(
           (turn) =>
@@ -800,8 +1188,59 @@ class DecisionAuditService {
               turn.content.trim().isNotEmpty,
         )
         .toList(growable: false);
-    const limit = maxHistoryTurns * 2;
+    final limit = maxTurns * 2;
     return valid.length > limit ? valid.sublist(valid.length - limit) : valid;
+  }
+
+  static Map<String, String> _turnMessage(DecisionAuditTurn turn) =>
+      turn.role == 'assistant'
+          ? DeepSeekApiService.buildAssistantMessage(turn.content.trim())
+          : DeepSeekApiService.buildUserMessage(turn.content.trim());
+
+  /// 单行字段：折叠换行、去掉 Markdown 标题符号，避免污染笔记标题。
+  static String _sanitizeInline(String raw, {int maxChars = 60}) {
+    var value = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    value = value.replaceFirst(RegExp(r'^#+\s*'), '').trim();
+    if (value.length > maxChars) {
+      value = value.substring(0, maxChars).trim();
+    }
+    return value;
+  }
+
+  /// 多行字段：只防御会伪装成元数据的标签行（`#决策…` / `#原则…`）。
+  ///
+  /// 模型输出里偶尔会带「#决策/职业」这类字样；原样落盘会改掉笔记的标签与
+  /// 状态，所以把行首 `#` 换成全角字符，正文保留，元数据不动。
+  static String _sanitizeBody(String raw) {
+    final lines = raw.replaceAll('\r\n', '\n').split('\n');
+    final output = <String>[];
+    for (final line in lines) {
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('#决策') || trimmed.startsWith('#原则')) {
+        output.add(trimmed.replaceFirst('#', '＃'));
+      } else {
+        output.add(line);
+      }
+    }
+    return output.join('\n').trim();
+  }
+
+  /// 话题直接进 `#决策/<话题>` 标签，必须不含空白与 `#`。
+  static String _sanitizeTopic(String raw) {
+    var value = raw.replaceAll(RegExp(r'[\s#]+'), '');
+    value = value.replaceAll(RegExp('/+'), '/');
+    value = value.replaceFirst(RegExp('^/+'), '');
+    value = value.replaceFirst(RegExp(r'/+$'), '');
+    const prefix = '${PrincipleDecisionTags.decisionRoot}/';
+    if (value.startsWith(prefix)) {
+      value = value.substring(prefix.length);
+    } else if (value == PrincipleDecisionTags.decisionRoot) {
+      value = '';
+    }
+    if (value.length > 20) {
+      value = value.substring(0, 20);
+    }
+    return value;
   }
 
   /// 关键词命中分（收益递减）+ 置顶加分。

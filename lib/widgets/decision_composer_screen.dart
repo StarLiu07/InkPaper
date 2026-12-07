@@ -10,6 +10,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/decision_audit_panel.dart';
+import 'package:inkpaper/widgets/decision_chat_screen.dart';
 import 'package:provider/provider.dart';
 
 /// 复盘提醒的快捷选项。
@@ -21,7 +22,10 @@ enum _ReminderOption {
   none,
 }
 
-/// 引导式决策单全屏页。
+/// 引导式决策单全屏页（手动记录入口）。
+///
+/// 正常入口先进入 [DecisionChatScreen] 的 AI 对话；这里是对话里的次级入口，
+/// 也仍然可以独立使用（未配置 AI 时纯离线记录）。
 ///
 /// 只做一件事：把「一次决策」拆成可以照着填的几块——困境、AI 审视、最终
 /// 选择、关联生效原则与复盘提醒——然后落成一条标准 Markdown 决策笔记。
@@ -46,17 +50,27 @@ class DecisionComposerScreen extends StatefulWidget {
   /// 当前时间来源，便于测试锁定 7 / 30 / 90 天提醒。
   final DateTime Function()? nowProvider;
 
-  /// 推入决策单并返回创建好的笔记（取消时返回 `null`）。
+  /// 推入新建决策流程并返回创建好的笔记（取消时返回 `null`）。
+  ///
+  /// 正常入口先进入 AI 决策对话；手动填表降级为对话里的次级入口，由
+  /// [DecisionChatScreen.openManualForm] 打开，保存结果原样回传给外层。
   static Future<Note?> push(
     BuildContext context, {
     List<Note>? allNotes,
     DecisionAuditService? auditService,
+    DateTime Function()? nowProvider,
   }) {
-    return Navigator.of(context).push<Note>(
-      MaterialPageRoute<Note>(
-        builder: (_) => DecisionComposerScreen(
-          allNotes: allNotes,
-          auditService: auditService,
+    return DecisionChatScreen.push(
+      context,
+      auditService: auditService,
+      nowProvider: nowProvider,
+      openManualForm: (formContext) => Navigator.of(formContext).push<Note>(
+        MaterialPageRoute<Note>(
+          builder: (_) => DecisionComposerScreen(
+            allNotes: allNotes,
+            auditService: auditService,
+            nowProvider: nowProvider,
+          ),
         ),
       ),
     );

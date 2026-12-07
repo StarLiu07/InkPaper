@@ -7,6 +7,7 @@ import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/services/decision_audit_service.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 
 Note _note(
   String id,
@@ -693,6 +694,277 @@ void main() {
 
       expect(result.isError, isTrue);
       expect(result.error, contains('请先描述'));
+      expect(calls, 0);
+    });
+  });
+
+  group('AI 决策对话', () {
+    test('未配置 AI 时零网络请求，空输入不浪费一次调用', () async {
+      var calls = 0;
+      final service = DecisionAuditService(
+        client: MockClient((request) async {
+          calls++;
+          return _sseReply(content: '不应被调用');
+        }),
+      );
+
+      final notConfigured = await service.discuss(
+        config: _config(enabled: false),
+        history: const [],
+        message: '要不要换城市',
+      );
+      expect(notConfigured.isError, isTrue);
+      expect(notConfigured.isAiNotConfigured, isTrue);
+
+      final empty = await service.discuss(
+        config: _config(),
+        history: const [],
+        message: '   ',
+      );
+      expect(empty.isError, isTrue);
+      expect(calls, 0);
+    });
+
+    test('只转发用户自己说过的历史，不注入任何笔记或全库快照', () async {
+      final requests = <Map<String, dynamic>>[];
+      final service = DecisionAuditService(
+        client: MockClient((request) async {
+          requests.add(_decodeBody(request));
+          return _sseReply(content: '先说说你最怕失去什么。');
+        }),
+      );
+
+      final result = await service.discuss(
+        config: _config(),
+        history: const [
+          DecisionAuditTurn(role: 'user', content: '有个新项目找上门'),
+          DecisionAuditTurn(role: 'assistant', content: '你更担心精力还是机会？'),
+        ],
+        message: '更担心精力',
+      );
+
+      expect(result.isError, isFalse);
+      expect(result.content, '先说说你最怕失去什么。');
+
+      final messages =
+          (requests.single['messages'] as List).cast<Map<String, dynamic>>();
+      expect(messages.first['role'], 'system');
+      expect(
+        messages.first['content'],
+        DecisionAuditService.chatSystemPrompt,
+      );
+      expect(
+        messages.skip(1).map((message) => message['role']).toList(),
+        ['user', 'assistant', 'user'],
+      );
+      expect(messages.last['content'], '更担心精力');
+      final joined = messages.map((message) => message['content']).join('\n');
+      expect(joined, isNot(contains('[P1]')));
+      expect(joined, isNot(contains('[N1]')));
+      expect(joined, isNot(contains('生效原则')));
+    });
+
+    test('空回复返回可重试错误，不产生半截内容', () async {
+      final service = DecisionAuditService(
+        client: MockClient((request) async => _sseReply(content: '   ')),
+      );
+
+      final result = await service.discuss(
+        config: _config(),
+        history: const [],
+        message: '要不要换城市',
+      );
+
+      expect(result.isError, isTrue);
+      expect(result.content, isEmpty);
+      expect(result.error, isNotEmpty);
+    });
+  });
+
+  group('整理为决策', () {
+    const validJson = '{"title":"接不接新项目","background":"精力已经很满，但机会难得。",'
+        '"options":["先做两周验证","直接接下来"],"choice":"先做两周小规模验证",'
+        '"reasoning":"验证成本比一次性投入低。","expectation":"两周后看清真实投入。",'
+        '"topic":"职业","decided":true}';
+
+    test('容错解析：代码块、前后解释文字与 options 数组', () {
+      final summary = DecisionAuditService.parseSummaryJson(
+        '这是整理结果：\n```json\n$validJson\n```\n希望有帮助。',
+      );
+
+      expect(summary, isNotNull);
+      expect(summary!.title, '接不接新项目');
+      expect(summary.background, contains('机会难得'));
+      expect(summary.options, '- 先做两周验证\n- 直接接下来');
+      expect(summary.choice, '先做两周小规模验证');
+      expect(summary.reasoning, contains('验证成本'));
+      expect(summary.topic, '职业');
+      expect(summary.decided, isTrue);
+      expect(summary.hasDecision, isTrue);
+    });
+
+    test('无 JSON / 坏 JSON / 空字段都返回 null 或明确未决', () {
+      expect(DecisionAuditService.parseSummaryJson(''), isNull);
+      expect(DecisionAuditService.parseSummaryJson('模型没按格式写'), isNull);
+      expect(
+        DecisionAuditService.parseSummaryJson('{"title":"x",'),
+        isNull,
+      );
+
+      final undecided = DecisionAuditService.parseSummaryJson(
+        '{"title":"还在纠结","background":"还没想好","choice":"","decided":false}',
+      );
+      expect(undecided, isNotNull);
+      expect(undecided!.hasDecision, isFalse);
+      expect(undecided.options, isEmpty);
+    });
+
+    test('模型漏写标题时退回选择本身，不产生空标题', () {
+      final summary = DecisionAuditService.parseSummaryJson(
+        '{"background":"精力不够。","choice":"先做两周验证","decided":true}',
+      );
+
+      expect(summary, isNotNull);
+      expect(summary!.displayTitle, '先做两周验证');
+      expect(summary.toMarkdown(), startsWith('## 先做两周验证'));
+    });
+
+    test('结构字段不会写坏 Markdown 元数据', () {
+      final summary = DecisionAuditService.parseSummaryJson(
+        r'{"title":"# 换城市\n第二行","background":"第一段。\n#决策状态/已复盘\n第二段。",'
+        '"options":[],"choice":"先不搬","reasoning":"现金流更稳。",'
+        '"expectation":"","topic":"#决策 / 生活 规划","decided":true}',
+      );
+
+      expect(summary, isNotNull);
+      // 标题折叠成一行，且不带 Markdown 标题符号。
+      expect(summary!.title, '换城市 第二行');
+      // 话题去掉空白与 #，可以直接进 `#决策/<话题>` 标签。
+      expect(summary.topic, '生活规划');
+
+      final markdown = summary.toMarkdown();
+      expect(markdown, startsWith('## 换城市 第二行'));
+      expect(markdown, contains('#决策/生活规划'));
+      expect(markdown, contains('#决策状态/待复盘'));
+      expect(
+        PrincipleDecisionHelper.getDecisionStatusFromContent(markdown),
+        DecisionStatus.pendingReview,
+      );
+      // 正文里的伪状态标签被降级成全角字符，不会改动笔记状态。
+      expect(markdown, isNot(contains('\n#决策状态/已复盘')));
+      expect(markdown, contains('＃决策状态/已复盘'));
+      expect(markdown, contains('取舍理由'));
+      expect(PrincipleDecisionHelper.isDecisionContent(markdown), isTrue);
+    });
+
+    test('请求带完整历史与低温度，合法 JSON 生成决策草稿', () async {
+      final requests = <Map<String, dynamic>>[];
+      final service = DecisionAuditService(
+        client: MockClient((request) async {
+          requests.add(_decodeBody(request));
+          return _sseReply(content: validJson);
+        }),
+      );
+
+      final result = await service.summarizeDecision(
+        config: _config(),
+        history: const [
+          DecisionAuditTurn(role: 'user', content: '有个新项目找上门'),
+          DecisionAuditTurn(role: 'assistant', content: '你更担心精力还是机会？'),
+          DecisionAuditTurn(role: 'user', content: '我更担心精力，所以想先验证'),
+          DecisionAuditTurn(role: 'assistant', content: '那就先做两周验证。'),
+        ],
+      );
+
+      expect(result.isError, isFalse);
+      expect(result.isUndecided, isFalse);
+      expect(result.summary?.choice, '先做两周小规模验证');
+      expect(result.rawText, validJson);
+
+      final body = requests.single;
+      expect(body['temperature'], 0.2);
+      final messages = (body['messages'] as List).cast<Map<String, dynamic>>();
+      expect(
+        messages.first['content'],
+        DecisionAuditService.summarySystemPrompt,
+      );
+      expect(
+        messages.skip(1).map((message) => message['role']).toList(),
+        ['user', 'assistant', 'user', 'assistant', 'user'],
+      );
+      expect(messages.last['content'], DecisionAuditService.summaryInstruction);
+      expect(
+        messages.map((message) => message['content']).join('\n'),
+        isNot(contains('[P1]')),
+      );
+    });
+
+    test('模型替用户补选择时被识别为未决，不会悄悄存成决定', () async {
+      const undecidedJson = '{"title":"接不接新项目","background":"精力很满。",'
+          '"options":["接下来"],"choice":"接下来","reasoning":"","expectation":"",'
+          '"topic":"","decided":false}';
+      final service = DecisionAuditService(
+        client: MockClient(
+          (request) async => _sseReply(content: undecidedJson),
+        ),
+      );
+
+      final result = await service.summarizeDecision(
+        config: _config(),
+        history: const [
+          DecisionAuditTurn(role: 'user', content: '不知道要不要接'),
+          DecisionAuditTurn(role: 'assistant', content: '先别急，看你怕什么。'),
+        ],
+      );
+
+      expect(result.isError, isFalse);
+      expect(result.isUndecided, isTrue);
+      expect(result.summary?.hasDecision, isFalse);
+    });
+
+    test('无效 JSON 返回可重试错误并保留原文，不半截落盘', () async {
+      final service = DecisionAuditService(
+        client: MockClient(
+          (request) async => _sseReply(content: '好的，我整理一下：还没有结论。'),
+        ),
+      );
+
+      final result = await service.summarizeDecision(
+        config: _config(),
+        history: const [
+          DecisionAuditTurn(role: 'user', content: '还没想好'),
+          DecisionAuditTurn(role: 'assistant', content: '那先聊清楚。'),
+        ],
+      );
+
+      expect(result.isError, isTrue);
+      expect(result.summary, isNull);
+      expect(result.error, contains('读不出来'));
+      expect(result.rawText, contains('还没有结论'));
+    });
+
+    test('对话不足一轮时直接拒绝，不发请求', () async {
+      var calls = 0;
+      final service = DecisionAuditService(
+        client: MockClient((request) async {
+          calls++;
+          return _sseReply(content: validJson);
+        }),
+      );
+
+      final noAssistant = await service.summarizeDecision(
+        config: _config(),
+        history: const [
+          DecisionAuditTurn(role: 'user', content: '有个新项目'),
+        ],
+      );
+      expect(noAssistant.isError, isTrue);
+
+      final empty = await service.summarizeDecision(
+        config: _config(),
+        history: const [],
+      );
+      expect(empty.isError, isTrue);
       expect(calls, 0);
     });
   });

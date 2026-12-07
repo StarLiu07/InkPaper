@@ -2628,6 +2628,32 @@ class AppLocalizationsSimple {
   String get decisionAuditFailed => _t('decisionAuditFailed');
   String get decisionAuditNeedDilemma => _t('decisionAuditNeedDilemma');
 
+  String get decisionChatTitle => _t('decisionChatTitle');
+  String get decisionChatIntro => _t('decisionChatIntro');
+  String get decisionChatInputHint => _t('decisionChatInputHint');
+  String get decisionChatSend => _t('decisionChatSend');
+  String get decisionChatThinking => _t('decisionChatThinking');
+  String get decisionChatSummarize => _t('decisionChatSummarize');
+  String get decisionChatSummarizing => _t('decisionChatSummarizing');
+  String get decisionChatNeedTurn => _t('decisionChatNeedTurn');
+  String get decisionChatNotConfigured => _t('decisionChatNotConfigured');
+  String get decisionChatOpenAiSettings => _t('decisionChatOpenAiSettings');
+  String get decisionChatUndecided => _t('decisionChatUndecided');
+  String get decisionChatFailed => _t('decisionChatFailed');
+  String get decisionChatSummarizeFailed => _t('decisionChatSummarizeFailed');
+  String get decisionChatManualEntry => _t('decisionChatManualEntry');
+
+  String get decisionPreviewTitle => _t('decisionPreviewTitle');
+  String get decisionPreviewHint => _t('decisionPreviewHint');
+  String get decisionPreviewReasoning => _t('decisionPreviewReasoning');
+  String get decisionPreviewMarkdown => _t('decisionPreviewMarkdown');
+  String get decisionPreviewReminder => _t('decisionPreviewReminder');
+  String decisionPreviewReminderOn(String date) =>
+      _t('decisionPreviewReminderOn').replaceAll('{date}', date);
+  String get decisionPreviewSave => _t('decisionPreviewSave');
+  String get decisionPreviewBack => _t('decisionPreviewBack');
+  String get decisionPreviewSaveFailed => _t('decisionPreviewSaveFailed');
+
   String get decisionReviewNow => _t('decisionReviewNow');
   String get decisionReviewTitle => _t('decisionReviewTitle');
   String get decisionReviewActualOutcomeLabel =>

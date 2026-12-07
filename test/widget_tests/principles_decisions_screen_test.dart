@@ -8,7 +8,6 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/principles_decisions_screen.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
-import 'package:inkpaper/widgets/decision_composer_screen.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
 import 'package:inkpaper/widgets/principle_editor_sheet.dart';
 import 'package:provider/provider.dart';
@@ -455,10 +454,18 @@ void main() {
     expect(_decisionCard('d-pending'), findsOneWidget);
     expect(_decisionCard('d-good-good'), findsOneWidget);
 
-    // FAB 推入决策单。
+    // FAB 直接进入 AI 决策对话，而不是先落在手动表单上：
+    // 输入框与发送键必须在首屏可见，旧表单字段则不应出现。
     await tester.tap(find.byKey(const Key('decision-create-fab')));
     await tester.pumpAndSettle();
-    expect(find.byType(DecisionComposerScreen), findsOneWidget);
+    expect(find.byKey(const Key('decision-chat-input')), findsOneWidget);
+    expect(find.byKey(const Key('decision-chat-send')), findsOneWidget);
+    expect(find.byKey(const Key('decision-title-field')), findsNothing);
+    // 手动记录仍需保留为次级入口。
+    expect(
+      find.byKey(const Key('decision-chat-manual-entry')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('原则库：顶栏抽屉按钮与空态可交互', (tester) async {
