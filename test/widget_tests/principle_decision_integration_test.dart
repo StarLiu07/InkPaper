@@ -344,4 +344,71 @@ void main() {
     expect(find.text('引用详情'), findsOneWidget);
     expect(find.text('从笔记提炼原则'), findsNothing);
   });
+
+  testWidgets('决策复盘提交后用蒙层关闭，详情页横幅自动刷成已复盘', (tester) async {
+    _useTallSurface(tester);
+    final decision = _note(
+      id: 'decision-review-flow',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '要不要换工作',
+        dilemma: '现岗位成长空间有限',
+        choice: '接受新 offer',
+        expectation: '三个月内独立带项目',
+      ),
+      reminderTime: DateTime(2026, 12, 20, 9),
+    );
+    final provider = _IntegrationAppProvider([decision]);
+    addTearDown(provider.dispose);
+
+    await tester.pumpWidget(
+      _app(provider, NoteDetailScreen(noteId: decision.id)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('立即复盘'), findsOneWidget);
+    expect(find.text('已复盘'), findsNothing);
+
+    await tester.tap(find.text('立即复盘'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionReviewSheet), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('decision-actual-outcome-field')),
+      '拿到了 offer，团队与预期一致',
+    );
+    await tester.pump();
+    final attribution = find.byKey(
+      const Key('decision-attribution-badDecisionBadOutcome'),
+    );
+    await tester.ensureVisible(attribution);
+    await tester.pumpAndSettle();
+    await tester.tap(attribution);
+    await tester.pump();
+    final submit = find.byKey(const Key('decision-submit-button'));
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(provider.updates, hasLength(1));
+    expect(provider.cancelledReminderIds, ['decision-review-flow']);
+    expect(find.text('接下来可以'), findsOneWidget);
+
+    // 不点「完成」，直接点蒙层：旧实现 pop 出 null，详情页不会刷新。
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DecisionReviewSheet), findsNothing);
+    expect(find.byType(DecisionDetailBanner), findsOneWidget);
+    expect(find.text('已复盘'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(DecisionDetailBanner),
+        matching: find.textContaining('坏决策 × 坏结果'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('立即复盘'), findsNothing);
+    expect(find.byType(NoteEditor), findsNothing);
+  });
 }

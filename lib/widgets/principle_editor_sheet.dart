@@ -1,12 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
-import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
 /// 新建 / 编辑原则的底部表单。
@@ -91,6 +93,42 @@ class _PrincipleEditorSheetState extends State<PrincipleEditorSheet> {
   String? _titleError;
   bool _saving = false;
 
+  AppLocalizationsSimple get _l10n =>
+      AppLocalizationsSimple.of(context) ??
+      AppLocalizationsSimple(Localizations.localeOf(context));
+
+  /// 相对初始值是否有改动；返回时用来决定是否需要「放弃修改」确认。
+  ///
+  /// 直接读控制器 / 状态字段而不是缓存布尔值：用户连续打字不会触发
+  /// rebuild，缓存值很容易停在「没改过」，一按返回就把内容丢了。
+  bool get _isDirty {
+    if (_titleController.text != widget.initialTitle) {
+      return true;
+    }
+    if (_categoryController.text != (widget.initialCategoryPath ?? '')) {
+      return true;
+    }
+    if (_scenarioController.text.trim().isNotEmpty) {
+      return true;
+    }
+    if (_boundaryController.text.trim().isNotEmpty) {
+      return true;
+    }
+    if (_status != widget.initialStatus) {
+      return true;
+    }
+    final initial = widget.initialEvidenceRefs;
+    if (_evidenceRefs.length != initial.length) {
+      return true;
+    }
+    for (var index = 0; index < _evidenceRefs.length; index++) {
+      if (_evidenceRefs[index].payload != initial[index].payload) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -115,115 +153,76 @@ class _PrincipleEditorSheetState extends State<PrincipleEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizationsSimple.of(context) ??
-        AppLocalizationsSimple(Localizations.localeOf(context));
+    final l10n = _l10n;
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(
-          color: borderColor.withValues(alpha: isDark ? 0.6 : 0.8),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-          ),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottomInset),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.3,
-                      ),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
+    return PopScope<Note>(
+      // 统一走 [_requestClose]：系统返回 / 手势返回也先确认再关，
+      // 避免辛苦写的原则被一次误触抹掉。
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || _saving) {
+          return;
+        }
+        unawaited(_requestClose());
+      },
+      child: PdSheetFrame(
+        icon: Icons.lightbulb_outline,
+        title: l10n.principleCreate,
+        onClose: _saving ? null : () => unawaited(_requestClose()),
+        contentPadding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottomInset),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('principle-title-field'),
+              controller: _titleController,
+              enabled: !_saving,
+              textInputAction: TextInputAction.next,
+              decoration: pdInputDecoration(
+                context,
+                labelText: l10n.principleTitleLabel,
+                hintText: l10n.principleTitleHint,
+                errorText: _titleError,
+              ),
+              onChanged: (_) {
+                if (_titleError == null) {
+                  return;
+                }
+                setState(() => _titleError = null);
+              },
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('principle-category-field'),
+              controller: _categoryController,
+              enabled: !_saving,
+              textInputAction: TextInputAction.next,
+              decoration: pdInputDecoration(
+                context,
+                labelText: l10n.principleCategoryLabel,
+                hintText: l10n.principleCategoryHint,
+              ),
+            ),
+            if (widget.existingCategories.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              // 分类可能很多：单行横向滚动，避免弹层被芯片堆到几屏高。
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                   children: [
-                    Icon(
-                      Icons.lightbulb_outline,
-                      size: 20,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        l10n.principleCreate,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    for (var index = 0;
+                        index < widget.existingCategories.length;
+                        index++)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          right: index == widget.existingCategories.length - 1
+                              ? 0
+                              : 8,
                         ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip:
-                          MaterialLocalizations.of(context).closeButtonTooltip,
-                      onPressed:
-                          _saving ? null : () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close, size: 20),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('principle-title-field'),
-                  controller: _titleController,
-                  enabled: !_saving,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: l10n.principleTitleLabel,
-                    hintText: l10n.principleTitleHint,
-                    errorText: _titleError,
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (_) {
-                    if (_titleError == null) {
-                      return;
-                    }
-                    setState(() => _titleError = null);
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  key: const Key('principle-category-field'),
-                  controller: _categoryController,
-                  enabled: !_saving,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: l10n.principleCategoryLabel,
-                    hintText: l10n.principleCategoryHint,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                if (widget.existingCategories.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (var index = 0;
-                          index < widget.existingCategories.length;
-                          index++)
-                        ActionChip(
+                        child: ActionChip(
                           key: Key('principle-category-chip-$index'),
                           label: Text(widget.existingCategories[index]),
                           onPressed: _saving
@@ -232,106 +231,130 @@ class _PrincipleEditorSheetState extends State<PrincipleEditorSheet> {
                                     widget.existingCategories[index],
                                   ),
                         ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 18),
-                Text(
-                  l10n.principleStatusLabel,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final status in PrincipleStatus.values)
-                      ChoiceChip(
-                        key: Key('principle-status-${status.name}'),
-                        label: Text(_statusLabel(l10n, status)),
-                        selected: _status == status,
-                        onSelected: _saving
-                            ? null
-                            : (_) => setState(() => _status = status),
                       ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                TextField(
-                  key: const Key('principle-scenario-field'),
-                  controller: _scenarioController,
-                  enabled: !_saving,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    labelText: l10n.principleScenarioLabel,
-                    hintText: l10n.principleScenarioHint,
-                    border: const OutlineInputBorder(),
+              ),
+            ],
+            const SizedBox(height: 18),
+            Text(
+              l10n.principleStatusLabel,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final status in PrincipleStatus.values)
+                  ChoiceChip(
+                    key: Key('principle-status-${status.name}'),
+                    label: Text(_statusLabel(l10n, status)),
+                    selected: _status == status,
+                    onSelected: _saving
+                        ? null
+                        : (_) => setState(() => _status = status),
                   ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  key: const Key('principle-boundary-field'),
-                  controller: _boundaryController,
-                  enabled: !_saving,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    labelText: l10n.principleBoundaryLabel,
-                    hintText: l10n.principleBoundaryHint,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                if (_evidenceRefs.isNotEmpty) ...[
-                  const SizedBox(height: 18),
-                  Text(
-                    l10n.principleEvidenceLabel,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final reference in _evidenceRefs)
-                        InputChip(
-                          key: Key('principle-evidence-${reference.noteId}'),
-                          label: Text(reference.displayTitle),
-                          onDeleted: _saving
-                              ? null
-                              : () => setState(
-                                    () => _evidenceRefs.remove(reference),
-                                  ),
-                        ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    key: const Key('principle-save-button'),
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check, size: 18),
-                    label: Text(l10n.principleCreate),
-                  ),
-                ),
               ],
             ),
-          ),
+            const SizedBox(height: 18),
+            TextField(
+              key: const Key('principle-scenario-field'),
+              controller: _scenarioController,
+              enabled: !_saving,
+              minLines: 2,
+              maxLines: 4,
+              decoration: pdInputDecoration(
+                context,
+                labelText: l10n.principleScenarioLabel,
+                hintText: l10n.principleScenarioHint,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('principle-boundary-field'),
+              controller: _boundaryController,
+              enabled: !_saving,
+              minLines: 2,
+              maxLines: 4,
+              decoration: pdInputDecoration(
+                context,
+                labelText: l10n.principleBoundaryLabel,
+                hintText: l10n.principleBoundaryHint,
+              ),
+            ),
+            if (_evidenceRefs.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(
+                l10n.principleEvidenceLabel,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final reference in _evidenceRefs)
+                    InputChip(
+                      key: Key('principle-evidence-${reference.noteId}'),
+                      label: Text(reference.displayTitle),
+                      onDeleted: _saving
+                          ? null
+                          : () => setState(
+                                () => _evidenceRefs.remove(reference),
+                              ),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('principle-save-button'),
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check, size: 18),
+                label: Text(l10n.principleCreate),
+              ),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  /// 关闭表单前的唯一出口：有未保存改动时先确认。
+  Future<void> _requestClose() async {
+    if (_saving) {
+      return;
+    }
+    if (_isDirty) {
+      final l10n = _l10n;
+      final discard = await confirmDiscardChanges(
+        context,
+        title: l10n.discardChangesTitle,
+        message: l10n.discardChangesMessage,
+        cancelLabel: l10n.keepEditing,
+        confirmLabel: l10n.discardAndLeave,
+      );
+      if (!discard || !mounted) {
+        return;
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   void _applyCategory(String category) {
@@ -342,8 +365,7 @@ class _PrincipleEditorSheetState extends State<PrincipleEditorSheet> {
   }
 
   Future<void> _save() async {
-    final l10n = AppLocalizationsSimple.of(context) ??
-        AppLocalizationsSimple(Localizations.localeOf(context));
+    final l10n = _l10n;
     final title = _titleController.text.trim();
     if (title.isEmpty) {
       setState(() => _titleError = l10n.principleTitleRequired);
@@ -376,7 +398,7 @@ class _PrincipleEditorSheetState extends State<PrincipleEditorSheet> {
         return;
       }
       setState(() => _saving = false);
-      SnackBarUtils.showError(context, '创建原则失败，请重试');
+      SnackBarUtils.showError(context, l10n.principleCreateFailed);
     }
   }
 }

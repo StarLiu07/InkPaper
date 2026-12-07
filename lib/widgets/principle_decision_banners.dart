@@ -4,10 +4,10 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
-import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
+import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
 /// 笔记详情页顶部的原则专属横幅。
@@ -46,68 +46,78 @@ class PrincipleDetailBanner extends StatefulWidget {
 class _PrincipleDetailBannerState extends State<PrincipleDetailBanner> {
   late PrincipleStatus _status;
 
+  /// 依赖全库的统计结果：只在笔记 / 快照真的变了才重算。
+  ///
+  /// 之前每次 `build()` 都扫一遍全库，详情页每次状态切换、键盘弹起都会
+  /// 触发一次 O(全库) 的开销。
+  late PrincipleUsageStats _stats;
+  late String? _category;
+
   @override
   void initState() {
     super.initState();
     _status = PrincipleDecisionHelper.getPrincipleStatus(widget.note);
+    _recomputeDerived();
   }
 
   @override
   void didUpdateWidget(covariant PrincipleDetailBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.note.id != widget.note.id ||
+    final noteChanged = oldWidget.note.id != widget.note.id ||
         oldWidget.note.content != widget.note.content ||
-        oldWidget.note.tags != widget.note.tags) {
+        oldWidget.note.tags != widget.note.tags;
+    final snapshotChanged = !identical(oldWidget.allNotes, widget.allNotes);
+    if (noteChanged) {
       _status = PrincipleDecisionHelper.getPrincipleStatus(widget.note);
     }
+    if (noteChanged || snapshotChanged) {
+      _recomputeDerived();
+    }
+  }
+
+  void _recomputeDerived() {
+    _stats = PrincipleDecisionHelper.computePrincipleStats(
+      widget.note,
+      widget.allNotes,
+    );
+    _category = PrincipleDecisionHelper.extractPrincipleCategoryPath(
+      widget.note,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
-    final stats = PrincipleDecisionHelper.computePrincipleStats(
-      widget.note,
-      widget.allNotes,
-    );
-    final category = PrincipleDecisionHelper.extractPrincipleCategoryPath(
-      widget.note,
-    );
+    final stats = _stats;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {},
-      child: Container(
+      child: PdSurfaceCard(
+        borderRadius: 16,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        decoration: BoxDecoration(
-          color: surfaceColor,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: borderColor),
-        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
+            // Wrap 而不是 Row + Spacer：1.3× 字号下分类与按钮会换行而不是
+            // 被挤到只剩省略号。
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: _CategoryBadge(category: category, l10n: l10n),
-                ),
-                const Spacer(),
+                _CategoryBadge(category: _category, l10n: l10n),
                 TextButton.icon(
                   key: const Key('principle-history-button'),
                   onPressed: _openHistory,
-                  icon: const Icon(Icons.timeline, size: 16),
-                  label: Text(
-                    l10n.principleViewHistory,
-                    style: const TextStyle(fontSize: 12.5),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
+                  icon: const Icon(Icons.timeline, size: 16),
+                  label: Text(l10n.principleViewHistory),
                 ),
               ],
             ),
@@ -130,19 +140,19 @@ class _PrincipleDetailBannerState extends State<PrincipleDetailBanner> {
               spacing: 8,
               runSpacing: 6,
               children: [
-                _CountPill(
+                PdStatusBadge(
                   label: l10n.principleFollowedCount(stats.followedCount),
-                  color: AppTheme.successColor,
+                  tone: PrincipleDecisionSemanticTone.success,
                   icon: Icons.check_circle_outline,
                 ),
-                _CountPill(
+                PdStatusBadge(
                   label: l10n.principleViolatedCount(stats.violatedCount),
-                  color: AppTheme.errorColor,
+                  tone: PrincipleDecisionSemanticTone.error,
                   icon: Icons.warning_amber_outlined,
                 ),
-                _CountPill(
+                PdStatusBadge(
                   label: l10n.principleEvidenceCount(stats.evidenceCount),
-                  color: AppTheme.primaryLightColor,
+                  tone: PrincipleDecisionSemanticTone.primary,
                   icon: Icons.link,
                 ),
               ],
@@ -150,26 +160,26 @@ class _PrincipleDetailBannerState extends State<PrincipleDetailBanner> {
             if (stats.followedDecisions.isNotEmpty) ...[
               _BacklinkSectionHeader(
                 title: l10n.principleBacklinksFollowed,
-                color: AppTheme.successColor,
+                tone: PrincipleDecisionSemanticTone.success,
               ),
               for (final note in stats.followedDecisions)
                 _BacklinkTile(
                   key: Key('principle-followed-${note.id}'),
                   note: note,
-                  color: AppTheme.successColor,
+                  tone: PrincipleDecisionSemanticTone.success,
                   onTap: () => _openNote(note.id),
                 ),
             ],
             if (stats.violatedDecisions.isNotEmpty) ...[
               _BacklinkSectionHeader(
                 title: l10n.principleBacklinksViolated,
-                color: AppTheme.errorColor,
+                tone: PrincipleDecisionSemanticTone.error,
               ),
               for (final note in stats.violatedDecisions)
                 _BacklinkTile(
                   key: Key('principle-violated-${note.id}'),
                   note: note,
-                  color: AppTheme.errorColor,
+                  tone: PrincipleDecisionSemanticTone.error,
                   reason: stats.violationReasonsByDecisionId[note.id],
                   onTap: () => _openNote(note.id),
                 ),
@@ -177,13 +187,13 @@ class _PrincipleDetailBannerState extends State<PrincipleDetailBanner> {
             if (stats.evidenceNotes.isNotEmpty) ...[
               _BacklinkSectionHeader(
                 title: l10n.principleBacklinksEvidence,
-                color: AppTheme.primaryLightColor,
+                tone: PrincipleDecisionSemanticTone.primary,
               ),
               for (final note in stats.evidenceNotes)
                 _BacklinkTile(
                   key: Key('principle-evidence-${note.id}'),
                   note: note,
-                  color: AppTheme.primaryLightColor,
+                  tone: PrincipleDecisionSemanticTone.primary,
                   onTap: () => _openNote(note.id),
                 ),
             ],
@@ -209,7 +219,7 @@ class _PrincipleDetailBannerState extends State<PrincipleDetailBanner> {
       return;
     }
     if (!saved) {
-      SnackBarUtils.showError(context, '原则状态更新失败');
+      SnackBarUtils.showError(context, l10n.principleStatusUpdateFailed);
       return;
     }
     setState(() => _status = target);
@@ -259,11 +269,6 @@ class DecisionDetailBanner extends StatelessWidget {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
     final status = PrincipleDecisionHelper.getDecisionStatus(note);
     final overdue = PrincipleDecisionHelper.isDecisionOverdue(note, now: now);
     final overdueDays = PrincipleDecisionHelper.overdueDays(note, now: now);
@@ -275,36 +280,26 @@ class DecisionDetailBanner extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {},
-      child: Container(
+      child: PdSurfaceCard(
+        borderRadius: 16,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        decoration: BoxDecoration(
-          color: surfaceColor,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: borderColor),
-        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: _DecisionStatusBadge(
-                    status: status,
-                    overdue: overdue,
-                    overdueDays: overdueDays,
-                    l10n: l10n,
-                  ),
+                _DecisionStatusBadge(
+                  status: status,
+                  overdue: overdue,
+                  overdueDays: overdueDays,
+                  l10n: l10n,
                 ),
-                if (attribution != null) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: _AttributionBadge(
-                      attribution: attribution,
-                      l10n: l10n,
-                    ),
-                  ),
-                ],
+                if (attribution != null)
+                  _AttributionBadge(attribution: attribution, l10n: l10n),
               ],
             ),
             if (reminder != null) ...[
@@ -365,82 +360,56 @@ class _CategoryBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final toneStyle = PrincipleDecisionPalette.resolve(
+      theme,
+      PrincipleDecisionSemanticTone.primary,
+    );
     final label = category ?? l10n.principleUncategorized;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.1),
+        color: toneStyle.background,
         borderRadius: BorderRadius.circular(999),
+        border: Border.fromBorderSide(BorderSide(color: toneStyle.border)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.sell_outlined, size: 13, color: theme.colorScheme.primary),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              category == null ? label : '#$label',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.sell_outlined,
+              size: 12,
+              color: toneStyle.foreground,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                category == null ? label : '#$label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: toneStyle.foreground,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CountPill extends StatelessWidget {
-  const _CountPill({
-    required this.label,
-    required this.color,
-    required this.icon,
-  });
-
-  final String label;
-  final Color color;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: color,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
 class _BacklinkSectionHeader extends StatelessWidget {
-  const _BacklinkSectionHeader({required this.title, required this.color});
+  const _BacklinkSectionHeader({required this.title, required this.tone});
 
   final String title;
-  final Color color;
+  final PrincipleDecisionSemanticTone tone;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final toneStyle = PrincipleDecisionPalette.resolve(theme, tone);
     return Padding(
       padding: const EdgeInsets.only(top: 14, bottom: 4),
       child: Row(
@@ -449,16 +418,18 @@ class _BacklinkSectionHeader extends StatelessWidget {
             width: 3,
             height: 12,
             decoration: BoxDecoration(
-              color: color,
+              color: toneStyle.foreground,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
           const SizedBox(width: 6),
-          Text(
-            title,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -470,64 +441,74 @@ class _BacklinkSectionHeader extends StatelessWidget {
 class _BacklinkTile extends StatelessWidget {
   const _BacklinkTile({
     required this.note,
-    required this.color,
+    required this.tone,
     required this.onTap,
     this.reason,
     super.key,
   });
 
   final Note note;
-  final Color color;
+  final PrincipleDecisionSemanticTone tone;
   final VoidCallback onTap;
   final String? reason;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizationsSimple.of(context) ??
+        AppLocalizationsSimple(Localizations.localeOf(context));
+    final toneStyle = PrincipleDecisionPalette.resolve(theme, tone);
     final trimmedReason = reason?.trim() ?? '';
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Row(
-            children: [
-              Icon(Icons.article_outlined, size: 16, color: color),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      PrincipleDecisionHelper.extractNoteTitle(note),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    if (trimmedReason.isNotEmpty)
+        child: ConstrainedBox(
+          // Android 触控规范：整行可点区域不低于 48dp。
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.article_outlined,
+                  size: 16,
+                  color: toneStyle.foreground,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        '破例原因：$trimmedReason',
-                        maxLines: 2,
+                        PrincipleDecisionHelper.extractNoteTitle(note),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: color,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface,
                         ),
                       ),
-                  ],
+                      if (trimmedReason.isNotEmpty)
+                        Text(
+                          l10n.decisionViolationReason(trimmedReason),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: toneStyle.foreground,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                size: 16,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ],
+                Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -550,50 +531,24 @@ class _DecisionStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, color, icon) = switch (status) {
+    final (label, tone, icon) = switch (status) {
       DecisionStatus.reviewed => (
           l10n.decisionStatusReviewed,
-          AppTheme.successColor,
+          PrincipleDecisionSemanticTone.success,
           Icons.check_circle_outline,
         ),
       DecisionStatus.pendingReview when overdue => (
           l10n.decisionOverdueDays(overdueDays),
-          AppTheme.errorColor,
+          PrincipleDecisionSemanticTone.error,
           Icons.notification_important_outlined,
         ),
       DecisionStatus.pendingReview => (
           l10n.decisionStatusPending,
-          AppTheme.warningColor,
+          PrincipleDecisionSemanticTone.warning,
           Icons.schedule,
         ),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return PdStatusBadge(label: label, tone: tone, icon: icon, bordered: true);
   }
 }
 
@@ -605,28 +560,10 @@ class _AttributionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (attribution) {
-      DecisionAttribution.goodDecisionGoodOutcome => AppTheme.successColor,
-      DecisionAttribution.goodDecisionBadOutcome => AppTheme.warningColor,
-      DecisionAttribution.badDecisionGoodOutcome => AppTheme.primaryLightColor,
-      DecisionAttribution.badDecisionBadOutcome => AppTheme.errorColor,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        _attributionLabel(l10n, attribution),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w500,
-          color: color,
-        ),
-      ),
+    return PdStatusBadge(
+      label: _attributionLabel(l10n, attribution),
+      tone: _attributionTone(attribution),
+      bordered: true,
     );
   }
 }
@@ -651,6 +588,20 @@ String _attributionLabel(
         l10n.decisionAttributionBadGood,
       DecisionAttribution.badDecisionBadOutcome =>
         l10n.decisionAttributionBadBad,
+    };
+
+PrincipleDecisionSemanticTone _attributionTone(
+  DecisionAttribution attribution,
+) =>
+    switch (attribution) {
+      DecisionAttribution.goodDecisionGoodOutcome =>
+        PrincipleDecisionSemanticTone.success,
+      DecisionAttribution.goodDecisionBadOutcome =>
+        PrincipleDecisionSemanticTone.warning,
+      DecisionAttribution.badDecisionGoodOutcome =>
+        PrincipleDecisionSemanticTone.info,
+      DecisionAttribution.badDecisionBadOutcome =>
+        PrincipleDecisionSemanticTone.error,
     };
 
 String _formatReminder(DateTime time) {
