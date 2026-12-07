@@ -1,0 +1,482 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/models/principle_decision_models.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/screens/principles_decisions_screen.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
+import 'package:inkpaper/widgets/decision_composer_screen.dart';
+import 'package:inkpaper/widgets/decision_review_sheet.dart';
+import 'package:inkpaper/widgets/principle_editor_sheet.dart';
+import 'package:provider/provider.dart';
+
+Note _note({
+  required String id,
+  required String content,
+  List<String> tags = const [],
+  DateTime? updatedAt,
+  DateTime? reminderTime,
+  bool isPinned = false,
+  DateTime? deletedAt,
+  String rowStatus = 'NORMAL',
+}) {
+  final date = updatedAt ?? DateTime(2026);
+  return Note(
+    id: id,
+    content: content,
+    tags: tags,
+    createdAt: date,
+    updatedAt: date,
+    reminderTime: reminderTime,
+    isPinned: isPinned,
+    deletedAt: deletedAt,
+    rowStatus: rowStatus,
+  );
+}
+
+/// 工作台替身：`notes` 故意抛错且返回空列表，只有全库快照里才有数据。
+///
+/// 只要工作台碰一下首页分页切片，这里就会立刻报错 —— 比“断言列表内容”
+/// 更能钉死「严禁读 `appProvider.notes`」这条约束。
+class _WorkbenchAppProvider extends AppProvider {
+  _WorkbenchAppProvider({this.snapshot = const []});
+
+  final List<Note> snapshot;
+  int snapshotCalls = 0;
+
+  @override
+  List<Note> get notes => throw StateError(
+        '工作台不应读取首页分页切片 appProvider.notes',
+      );
+
+  @override
+  Future<List<Note>> loadAllNotesSnapshot() async {
+    snapshotCalls++;
+    return snapshot;
+  }
+}
+
+Widget _app(AppProvider provider, Widget home) {
+  return ChangeNotifierProvider<AppProvider>.value(
+    value: provider,
+    child: MaterialApp(
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: const [
+        AppLocalizationsSimple.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: AppTheme.lightTheme(),
+      home: home,
+    ),
+  );
+}
+
+void _useTallSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1000, 2600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  _WorkbenchAppProvider provider, {
+  DateTime? now,
+}) async {
+  await tester.pumpWidget(
+    _app(
+      provider,
+      PrinciplesDecisionsScreen(nowProvider: now == null ? null : () => now),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder _card(String id) => find.byKey(Key('principle-card-$id'));
+Finder _decisionCard(String id) => find.byKey(Key('decision-card-$id'));
+
+/// 切到「决策日志」Tab（工作台默认停在原则库）。
+Future<void> _openDecisionsTab(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('decisions-tab')));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('原则库：只用全库快照，默认只列生效原则且统计准确', (tester) async {
+    _useTallSurface(tester);
+    final principle = _note(
+      id: 'p-1',
+      content: '## 先想清楚再承诺\n\n### 适用场景\n\n签约前留一晚冷静期\n\n'
+          '#原则/职业',
+      updatedAt: DateTime(2026, 1, 3),
+      isPinned: true,
+    );
+    final newer = _note(
+      id: 'p-2',
+      content: '## 每周留半天复盘\n\n#原则/职业',
+      updatedAt: DateTime(2026, 1, 5),
+    );
+    final draft = _note(
+      id: 'p-draft',
+      content: '## 草案：先验证再投入\n\n#原则/职业 #原则状态/草案',
+    );
+    final deprecated = _note(
+      id: 'p-deprecated',
+      content: '## 废弃：凡事都要加班\n\n#原则/职业 #原则状态/已废弃',
+    );
+    final deleted = _note(
+      id: 'p-deleted',
+      content: '## 已删原则\n\n#原则/职业',
+      deletedAt: DateTime(2025, 12),
+    );
+    final followed = _note(
+      id: 'd-followed',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '拒绝一次匆忙承诺',
+        dilemma: '对方催得急',
+        choice: '先留一晚冷静期',
+        status: DecisionStatus.reviewed,
+        principleLinks: const [
+          PrincipleLinkItem(principleId: 'p-1', title: '先想清楚再承诺'),
+        ],
+      ),
+    );
+    final violated = _note(
+      id: 'd-violated',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '临时答应上线',
+        dilemma: '客户催得急',
+        choice: '先上线再补方案',
+        status: DecisionStatus.reviewed,
+        principleLinks: const [
+          PrincipleLinkItem(
+            principleId: 'p-1',
+            title: '先想清楚再承诺',
+            kind: PrincipleRelationKind.violated,
+            exceptionReason: '临时救火',
+          ),
+        ],
+      ),
+    );
+    final evidence = _note(
+      id: 'e-1',
+      content: '上次的复盘 [[p-1?text=先想清楚再承诺]]',
+    );
+    final plain = _note(id: 'plain', content: '一条普通笔记');
+    final provider = _WorkbenchAppProvider(
+      snapshot: [
+        principle,
+        newer,
+        draft,
+        deprecated,
+        deleted,
+        followed,
+        violated,
+        evidence,
+        plain,
+      ],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider);
+
+    // 数据来自全库快照，而不是空的分页切片。
+    expect(provider.snapshotCalls, greaterThanOrEqualTo(1));
+    expect(_card('p-1'), findsOneWidget);
+    expect(_card('p-2'), findsOneWidget);
+    expect(_card('p-draft'), findsNothing);
+    expect(_card('p-deprecated'), findsNothing);
+    expect(_card('p-deleted'), findsNothing);
+    expect(find.text('一条普通笔记'), findsNothing);
+    expect(find.text('#原则/职业'), findsOneWidget);
+
+    // 置顶优先：pinned 的 p-1 排在同分类更晚更新的 p-2 前面。
+    expect(
+      tester.getTopLeft(_card('p-1')).dy,
+      lessThan(tester.getTopLeft(_card('p-2')).dy),
+    );
+
+    // 遵循 / 破例 / 证据计数都由全库快照算出。
+    expect(find.text('遵循 1 次'), findsOneWidget);
+    expect(find.text('破例 1 次'), findsOneWidget);
+    expect(find.text('1 条证据'), findsOneWidget);
+
+    // 分类树折叠 / 展开。
+    await tester.tap(
+      find.byKey(const Key('principle-tree-toggle-职业')),
+    );
+    await tester.pumpAndSettle();
+    expect(_card('p-1'), findsNothing);
+    expect(_card('p-2'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const Key('principle-tree-toggle-职业')),
+    );
+    await tester.pumpAndSettle();
+    expect(_card('p-1'), findsOneWidget);
+
+    // 状态筛选。
+    await tester.tap(find.byKey(const Key('principle-filter-draft')));
+    await tester.pumpAndSettle();
+    expect(_card('p-draft'), findsOneWidget);
+    expect(_card('p-1'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('principle-filter-deprecated')));
+    await tester.pumpAndSettle();
+    expect(_card('p-deprecated'), findsOneWidget);
+    expect(_card('p-draft'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('principle-filter-all')));
+    await tester.pumpAndSettle();
+    expect(_card('p-1'), findsOneWidget);
+    expect(_card('p-draft'), findsOneWidget);
+    expect(_card('p-deprecated'), findsOneWidget);
+
+    // 关键词搜索命中标题。
+    await tester.enterText(
+      find.byKey(const Key('principle-search-field')),
+      '草案',
+    );
+    await tester.pumpAndSettle();
+    expect(_card('p-draft'), findsOneWidget);
+    expect(_card('p-1'), findsNothing);
+    expect(_card('p-deprecated'), findsNothing);
+
+    // 搜索命不中时走空态。
+    await tester.enterText(
+      find.byKey(const Key('principle-search-field')),
+      '搜不到的原则',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('principle-empty-state')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('principle-search-field')),
+      '',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('principle-filter-active')));
+    await tester.pumpAndSettle();
+
+    // FAB 打开新建原则表单。
+    await tester.tap(find.byKey(const Key('principle-create-fab')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrincipleEditorSheet), findsOneWidget);
+  });
+
+  testWidgets('决策日志：逾期置顶红标、关联原则胶囊与快捷复盘', (tester) async {
+    _useTallSurface(tester);
+    final now = DateTime(2026, 12, 10, 12);
+    final principle = _note(
+      id: 'p-1',
+      content: '## 先想清楚再承诺\n\n#原则/职业',
+    );
+    final overdue = _note(
+      id: 'd-overdue',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '逾期决策',
+        dilemma: '对方催得急',
+        choice: '先留一晚冷静期',
+        principleLinks: const [
+          PrincipleLinkItem(principleId: 'p-1', title: '先想清楚再承诺'),
+        ],
+      ),
+      reminderTime: DateTime(2026, 12, 7, 9, 30),
+    );
+    final upcoming = _note(
+      id: 'd-upcoming',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '未逾期决策',
+        dilemma: '时间还充足',
+        choice: '先做小规模验证',
+        principleLinks: const [
+          PrincipleLinkItem(
+            principleId: 'p-1',
+            title: '先想清楚再承诺',
+            kind: PrincipleRelationKind.violated,
+            exceptionReason: '这次是阶段性例外',
+          ),
+        ],
+      ),
+      reminderTime: DateTime(2026, 12, 20, 9),
+      updatedAt: DateTime(2026, 12, 2),
+    );
+    final noReminder = _note(
+      id: 'd-none',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '没排提醒的决策',
+        dilemma: '随手记一下',
+        choice: '先观望',
+      ),
+      updatedAt: DateTime(2026, 12, 3),
+    );
+    final reviewed = _note(
+      id: 'd-reviewed',
+      content: PrincipleDecisionHelper.appendDecisionReview(
+        PrincipleDecisionHelper.buildDecisionMarkdown(
+          title: '已复盘的决策',
+          dilemma: '生活成本高',
+          choice: '搬去杭州',
+        ),
+        actualOutcome: '生活节奏更舒服',
+        attribution: DecisionAttribution.goodDecisionGoodOutcome,
+      ),
+      updatedAt: DateTime(2026, 12, 4),
+    );
+    final provider = _WorkbenchAppProvider(
+      snapshot: [principle, overdue, upcoming, noReminder, reviewed],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider, now: now);
+    await _openDecisionsTab(tester);
+
+    // Tab 标题带待复盘数量（3 条：逾期 / 未逾期 / 无提醒）。
+    expect(find.text('决策 3'), findsOneWidget);
+
+    // 逾期永远排在最前，未逾期待复盘次之，无提醒再次之。
+    expect(_decisionCard('d-overdue'), findsOneWidget);
+    expect(
+      tester.getTopLeft(_decisionCard('d-overdue')).dy,
+      lessThan(tester.getTopLeft(_decisionCard('d-upcoming')).dy),
+    );
+    expect(
+      tester.getTopLeft(_decisionCard('d-upcoming')).dy,
+      lessThan(tester.getTopLeft(_decisionCard('d-none')).dy),
+    );
+
+    // 逾期红标 + 逾期天数。
+    expect(find.textContaining('该复盘了 · 已逾期 3 天'), findsOneWidget);
+    expect(find.byKey(const Key('decision-status-d-upcoming')), findsOneWidget);
+    expect(find.byKey(const Key('decision-status-d-none')), findsOneWidget);
+    expect(find.byKey(const Key('decision-overdue-d-overdue')), findsOneWidget);
+    // 已复盘决策默认不展示。
+    expect(_decisionCard('d-reviewed'), findsNothing);
+    // 关联原则胶囊区分遵循 / 破例。
+    expect(find.text('遵循 · 先想清楚再承诺'), findsOneWidget);
+    expect(find.text('破例 · 先想清楚再承诺'), findsOneWidget);
+
+    // 搜索过滤：关键词只出现在逾期决策正文里。
+    // 不能搜「逾期」——“未逾期决策”含该子串，会把未逾期的也命中。
+    await tester.enterText(
+      find.byKey(const Key('decision-search-field')),
+      '冷静期',
+    );
+    await tester.pumpAndSettle();
+    expect(_decisionCard('d-overdue'), findsOneWidget);
+    expect(_decisionCard('d-upcoming'), findsNothing);
+    await tester.enterText(
+      find.byKey(const Key('decision-search-field')),
+      '',
+    );
+    await tester.pumpAndSettle();
+
+    // 快捷「立即复盘」弹出复盘表单，表单里带着这条决策的标题。
+    // 卡片在路由下层仍然存在，标题要限定在表单内找，否则会命中两处。
+    await tester.tap(find.byKey(const Key('decision-review-d-upcoming')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionReviewSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(DecisionReviewSheet),
+        matching: find.text('未逾期决策'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('决策日志：已复盘筛选展示四象限归因徽章与 FAB 记一笔决策', (tester) async {
+    _useTallSurface(tester);
+    final now = DateTime(2026, 12, 10, 12);
+    final reviewedGoodGood = _note(
+      id: 'd-good-good',
+      content: PrincipleDecisionHelper.appendDecisionReview(
+        PrincipleDecisionHelper.buildDecisionMarkdown(
+          title: '好决策好结果',
+          dilemma: '要不要换城市',
+          choice: '搬去杭州',
+        ),
+        actualOutcome: '生活节奏更舒服',
+        attribution: DecisionAttribution.goodDecisionGoodOutcome,
+      ),
+    );
+    final reviewedBadBad = _note(
+      id: 'd-bad-bad',
+      content: PrincipleDecisionHelper.appendDecisionReview(
+        PrincipleDecisionHelper.buildDecisionMarkdown(
+          title: '坏决策坏结果',
+          dilemma: '要不要接这个项目',
+          choice: '全都接下',
+        ),
+        actualOutcome: '三个项目全线延期',
+        attribution: DecisionAttribution.badDecisionBadOutcome,
+      ),
+    );
+    final pending = _note(
+      id: 'd-pending',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '还在纠结',
+        dilemma: '机会难得但精力不够',
+        choice: '先做两周验证',
+      ),
+    );
+    final provider = _WorkbenchAppProvider(
+      snapshot: [reviewedGoodGood, reviewedBadBad, pending],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider, now: now);
+    await _openDecisionsTab(tester);
+
+    expect(find.text('决策 1'), findsOneWidget);
+    expect(_decisionCard('d-good-good'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('decision-filter-reviewed')));
+    await tester.pumpAndSettle();
+    expect(_decisionCard('d-good-good'), findsOneWidget);
+    expect(_decisionCard('d-bad-bad'), findsOneWidget);
+    expect(_decisionCard('d-pending'), findsNothing);
+    expect(find.text('好决策 × 好结果'), findsOneWidget);
+    expect(find.text('坏决策 × 坏结果（需修订原则）'), findsOneWidget);
+    // 已复盘卡片不再提供「立即复盘」。
+    expect(
+      find.byKey(const Key('decision-review-d-good-good')),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const Key('decision-filter-all')));
+    await tester.pumpAndSettle();
+    expect(_decisionCard('d-pending'), findsOneWidget);
+    expect(_decisionCard('d-good-good'), findsOneWidget);
+
+    // FAB 推入决策单。
+    await tester.tap(find.byKey(const Key('decision-create-fab')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionComposerScreen), findsOneWidget);
+  });
+
+  testWidgets('原则库：顶栏抽屉按钮与空态可交互', (tester) async {
+    _useTallSurface(tester);
+    final provider = _WorkbenchAppProvider();
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider);
+
+    expect(
+      find.byKey(const Key('principles-decisions-drawer-button')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('principle-empty-state')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('decisions-tab')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('decision-empty-state')), findsOneWidget);
+    expect(find.text('决策'), findsOneWidget);
+  });
+}
