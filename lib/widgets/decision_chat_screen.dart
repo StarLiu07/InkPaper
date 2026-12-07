@@ -5,10 +5,14 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/decision_audit_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/decision_composer_screen.dart';
+import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
 /// AI 决策对话全屏页。
@@ -25,6 +29,8 @@ class DecisionChatScreen extends StatefulWidget {
     this.auditService,
     this.nowProvider,
     this.openManualForm,
+    this.allNotes,
+    this.openDraftInForm,
   });
 
   /// 讨论 / 整理服务，测试可注入替身。
@@ -38,6 +44,17 @@ class DecisionChatScreen extends StatefulWidget {
   /// 为 null 时不展示「手动记录」入口，避免出现点了没反应的按钮。
   final Future<Note?> Function(BuildContext context)? openManualForm;
 
+  /// 全量笔记；预览弹窗用它挂载「关联原则」。
+  ///
+  /// 为 null 时由预览弹窗异步读取全库快照兜底。
+  final List<Note>? allNotes;
+
+  /// 预览弹窗里点「在决策单中微调」时打开手动决策单，返回保存的笔记。
+  ///
+  /// 为 null 时回退到直接推入 [DecisionComposerScreen]。
+  final Future<Note?> Function(BuildContext context, DecisionChatSummary draft)?
+      openDraftInForm;
+
   /// 默认复盘提醒：确认保存时明确展示，用户可以关掉。
   static const Duration reminderDelay = Duration(days: 30);
 
@@ -46,6 +63,9 @@ class DecisionChatScreen extends StatefulWidget {
     DecisionAuditService? auditService,
     DateTime Function()? nowProvider,
     Future<Note?> Function(BuildContext context)? openManualForm,
+    List<Note>? allNotes,
+    Future<Note?> Function(BuildContext context, DecisionChatSummary draft)?
+        openDraftInForm,
   }) {
     return Navigator.of(context).push<Note>(
       MaterialPageRoute<Note>(
@@ -53,6 +73,8 @@ class DecisionChatScreen extends StatefulWidget {
           auditService: auditService,
           nowProvider: nowProvider,
           openManualForm: openManualForm,
+          allNotes: allNotes,
+          openDraftInForm: openDraftInForm,
         ),
       ),
     );
@@ -91,6 +113,9 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
   bool _sending = false;
   bool _summarizing = false;
 
+  /// 输入框里是否有非空文本：只在空 ↔ 非空时刷新，避免每次敲字整页重建。
+  bool _inputHasText = false;
+
   String _streamingContent = '';
 
   String? _summaryError;
@@ -102,8 +127,14 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
 
   AppConfig get _appConfig => context.read<AppProvider>().appConfig;
 
-  bool get _canSend =>
-      !_sending && !_summarizing && _inputController.text.trim().isNotEmpty;
+  /// 有任何聊天记录或未发送草稿就视为「离开会丢内容」。
+  bool get _hasUnsavedDraft => _entries.isNotEmpty || _inputHasText;
+
+  bool _canSendWith(String? configError, String text) =>
+      configError == null &&
+      !_sending &&
+      !_summarizing &&
+      text.trim().isNotEmpty;
 
   /// 至少完成一轮（用户发过一句 + AI 回过一句）才能整理。
   bool get _canSummarize =>
@@ -112,10 +143,25 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
       _turns.any((turn) => turn.role == 'assistant');
 
   @override
+  void initState() {
+    super.initState();
+    _inputController.addListener(_handleInputChanged);
+  }
+
+  @override
   void dispose() {
+    _inputController.removeListener(_handleInputChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _handleInputChanged() {
+    final hasText = _inputController.text.trim().isNotEmpty;
+    if (hasText == _inputHasText) {
+      return;
+    }
+    setState(() => _inputHasText = hasText);
   }
 
   @override
@@ -126,32 +172,72 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
       context.watch<AppProvider>().appConfig,
     );
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(l10n.decisionChatTitle),
-        actions: [
-          Tooltip(
-            message: _canSummarize
-                ? l10n.decisionChatSummarize
-                : l10n.decisionChatNeedTurn,
-            child: TextButton(
-              key: const Key('decision-chat-summarize'),
-              onPressed: _canSummarize ? () => unawaited(_summarize()) : null,
-              child: Text(l10n.decisionChatSummarize),
+    return PopScope<Note>(
+      canPop: !_hasUnsavedDraft || _sending || _summarizing,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop || _sending || _summarizing) {
+          return;
+        }
+        final navigator = Navigator.of(context);
+        final discard = await confirmDiscardChanges(
+          context,
+          title: l10n.discardChangesTitle,
+          message: l10n.discardChangesMessage,
+          cancelLabel: l10n.keepEditing,
+          confirmLabel: l10n.discardAndLeave,
+        );
+        if (!discard) {
+          return;
+        }
+        navigator.pop();
+      },
+      child: Scaffold(
+        backgroundColor: theme.scaffoldBackgroundColor,
+        appBar: AppBar(
+          title: Text(l10n.decisionChatTitle),
+          actions: [
+            Tooltip(
+              message: _canSummarize
+                  ? l10n.decisionChatSummarize
+                  : l10n.decisionChatNeedTurn,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                // 未满一轮时按钮是禁用的，用外层手势给出「为什么点不了」。
+                onTap: (!_canSummarize && !_sending && !_summarizing)
+                    ? () => SnackBarUtils.showInfo(
+                          context,
+                          l10n.decisionChatNeedTurn,
+                        )
+                    : null,
+                child: AbsorbPointer(
+                  absorbing: !_canSummarize,
+                  child: TextButton(
+                    key: const Key('decision-chat-summarize'),
+                    onPressed:
+                        _canSummarize ? () => unawaited(_summarize()) : null,
+                    child: Text(l10n.decisionChatSummarize),
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            if (configError != null) _buildAiHint(l10n, theme),
-            Expanded(child: _buildTranscript(l10n, theme)),
-            _buildComposer(l10n, theme),
+            const SizedBox(width: 4),
           ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              if (configError != null) ...[
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _buildAiHint(l10n),
+                ),
+              ],
+              Expanded(child: _buildTranscript(l10n, theme)),
+              _buildComposer(l10n, theme, configError),
+            ],
+          ),
         ),
       ),
     );
@@ -159,36 +245,15 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
 
   // ── 未配置 AI 的提示 ────────────────────────────────────────────────────
 
-  Widget _buildAiHint(AppLocalizationsSimple l10n, ThemeData theme) {
-    return Container(
+  Widget _buildAiHint(AppLocalizationsSimple l10n) {
+    return PdNoticeBanner(
       key: const Key('decision-chat-not-configured'),
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-      color: AppTheme.warningColor.withValues(alpha: 0.12),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.cloud_off_outlined,
-            size: 16,
-            color: AppTheme.warningColor,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              l10n.decisionChatNotConfigured,
-              style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
-            ),
-          ),
-          TextButton(
-            key: const Key('decision-chat-open-ai-settings'),
-            onPressed: _openAiSettings,
-            child: Text(
-              l10n.decisionChatOpenAiSettings,
-              style: const TextStyle(fontSize: 12.5),
-            ),
-          ),
-        ],
-      ),
+      tone: PrincipleDecisionSemanticTone.warning,
+      icon: Icons.cloud_off_outlined,
+      text: l10n.decisionChatNotConfigured,
+      actionLabel: l10n.decisionChatOpenAiSettings,
+      actionKey: const Key('decision-chat-open-ai-settings'),
+      onAction: _openAiSettings,
     );
   }
 
@@ -264,6 +329,10 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
         : (isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor);
     final borderColor =
         isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(
+      height: 1.65,
+      color: isUser ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface,
+    );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -289,15 +358,10 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                 ),
                 border: isUser ? null : Border.all(color: borderColor),
               ),
-              child: Text(
-                entry.content,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  height: 1.65,
-                  color: isUser
-                      ? theme.colorScheme.onPrimary
-                      : theme.colorScheme.onSurface,
-                ),
-              ),
+              // 用户消息保持纯文本；AI 回复按 Markdown 渲染且可选中复制。
+              child: isUser
+                  ? Text(entry.content, style: bodyStyle)
+                  : PdMarkdownContent(data: entry.content, style: bodyStyle),
             ),
           ),
           if (entry.error != null) ...[
@@ -326,9 +390,8 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                       ? null
                       : () => unawaited(_retry(index)),
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 30),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
                   child: Text(
                     _l10n.retry,
@@ -369,8 +432,8 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                 ),
                 if (text.isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  Text(
-                    text,
+                  PdMarkdownContent(
+                    data: text,
                     style: theme.textTheme.bodyMedium?.copyWith(height: 1.65),
                   ),
                 ],
@@ -384,12 +447,18 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
 
   // ── 底部输入 ────────────────────────────────────────────────────────────
 
-  Widget _buildComposer(AppLocalizationsSimple l10n, ThemeData theme) {
+  Widget _buildComposer(
+    AppLocalizationsSimple l10n,
+    ThemeData theme,
+    String? configError,
+  ) {
     final isDark = theme.brightness == Brightness.dark;
     final surfaceColor =
         isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final borderColor =
         isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+    final busy = _sending || _summarizing;
+    final inputEnabled = configError == null && !busy;
 
     return Container(
       decoration: BoxDecoration(
@@ -402,22 +471,26 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_undecided) ...[
-            _buildNotice(
+            PdNoticeBanner(
               key: const Key('decision-chat-undecided'),
-              text: l10n.decisionChatUndecided,
-              color: AppTheme.warningColor,
+              tone: PrincipleDecisionSemanticTone.warning,
               icon: Icons.help_outline,
-              onClose: () => setState(() => _undecided = false),
+              text: l10n.decisionChatUndecided,
+              onDismiss: () => setState(() => _undecided = false),
+              dismissKey: const Key('decision-chat-dismiss-notice'),
+              dismissTooltip: l10n.cancel,
             ),
             const SizedBox(height: 8),
           ],
           if (_summaryError != null) ...[
-            _buildNotice(
+            PdNoticeBanner(
               key: const Key('decision-chat-summarize-error'),
-              text: _summaryError!,
-              color: theme.colorScheme.error,
+              tone: PrincipleDecisionSemanticTone.error,
               icon: Icons.error_outline,
-              onRetry: () => unawaited(_summarize()),
+              text: _summaryError!,
+              actionLabel: l10n.retry,
+              actionKey: const Key('decision-chat-summarize-retry'),
+              onAction: () => unawaited(_summarize()),
             ),
             const SizedBox(height: 8),
           ],
@@ -450,115 +523,67 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                 child: TextField(
                   key: const Key('decision-chat-input'),
                   controller: _inputController,
+                  enabled: inputEnabled,
                   minLines: 1,
                   maxLines: 4,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => unawaited(_send()),
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
+                  decoration: pdInputDecoration(
+                    context,
                     hintText: l10n.decisionChatInputHint,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filled(
-                key: const Key('decision-chat-send'),
-                tooltip: l10n.decisionChatSend,
-                onPressed: _canSend ? () => unawaited(_send()) : null,
-                icon: const Icon(Icons.arrow_upward, size: 20),
+              // 只重建发送键，输入法每敲一个字都不再整页 setState。
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _inputController,
+                builder: (context, value, child) {
+                  final canSend = _canSendWith(configError, value.text);
+                  return IconButton.filled(
+                    key: const Key('decision-chat-send'),
+                    tooltip: l10n.decisionChatSend,
+                    onPressed: canSend ? () => unawaited(_send()) : null,
+                    icon: const Icon(Icons.arrow_upward, size: 20),
+                  );
+                },
               ),
             ],
           ),
-          if (widget.openManualForm != null)
+          if (widget.openManualForm != null) ...[
+            const SizedBox(height: 2),
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const Key('decision-chat-manual-entry'),
-                onPressed: (_sending || _summarizing)
-                    ? null
-                    : () => unawaited(_openManualForm()),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.onSurfaceVariant,
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.edit_note, size: 16),
-                label: Text(
-                  l10n.decisionChatManualEntry,
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-              ),
+              child: configError != null
+                  // 没配 AI 时手动记录就是唯一能走通的路，给足视觉权重。
+                  ? FilledButton.tonalIcon(
+                      key: const Key('decision-chat-manual-entry'),
+                      onPressed:
+                          busy ? null : () => unawaited(_openManualForm()),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: Text(l10n.decisionChatManualEntry),
+                    )
+                  : TextButton.icon(
+                      key: const Key('decision-chat-manual-entry'),
+                      onPressed:
+                          busy ? null : () => unawaited(_openManualForm()),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.onSurfaceVariant,
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.edit_note, size: 16),
+                      label: Text(
+                        l10n.decisionChatManualEntry,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNotice({
-    required Key key,
-    required String text,
-    required Color color,
-    required IconData icon,
-    VoidCallback? onRetry,
-    VoidCallback? onClose,
-  }) {
-    return Container(
-      key: key,
-      padding: EdgeInsets.fromLTRB(
-        10,
-        6,
-        onClose == null && onRetry == null ? 10 : 4,
-        6,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    height: 1.5,
-                    color: color,
-                  ),
-            ),
-          ),
-          if (onRetry != null)
-            TextButton(
-              key: const Key('decision-chat-summarize-retry'),
-              onPressed: onRetry,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 30),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                _l10n.retry,
-                style: const TextStyle(fontSize: 12.5),
-              ),
-            ),
-          if (onClose != null)
-            IconButton(
-              key: const Key('decision-chat-dismiss-notice'),
-              tooltip: _l10n.cancel,
-              onPressed: onClose,
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close, size: 15),
-            ),
+          ],
         ],
       ),
     );
@@ -569,6 +594,10 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
   Future<void> _send() async {
     final text = _inputController.text.trim();
     if (text.isEmpty || _sending || _summarizing) {
+      return;
+    }
+    if (DecisionAuditService.validateConfig(_appConfig) != null) {
+      // 没配 AI 时输入框已经禁用，这里再兜一层，避免空跑一次请求。
       return;
     }
     _inputController.clear();
@@ -665,20 +694,34 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
       return;
     }
 
-    final created = await _DecisionPreviewSheet.show(
+    final outcome = await _DecisionPreviewSheet.show(
       context,
       summary: summary,
+      allNotes: widget.allNotes,
       nowProvider: widget.nowProvider,
       reminderDelay: DecisionChatScreen.reminderDelay,
     );
-    if (!mounted || created == null) {
+    if (!mounted || outcome == null) {
       // 返回讨论：不落盘，历史都还在，可以聊清楚再整理一次。
+      return;
+    }
+    if (outcome.editInForm) {
+      // 在表单里微调并保存成功：直接带着笔记退出聊天页。
+      final edited = await _openDraftInForm(summary);
+      if (!mounted || edited == null) {
+        return;
+      }
+      Navigator.of(context).pop(edited);
+      return;
+    }
+    final created = outcome.note;
+    if (created == null) {
       return;
     }
     Navigator.of(context).pop(created);
   }
 
-  // ── 手动记录 / AI 设置 ──────────────────────────────────────────────────
+  // ── 手动记录 / 表单微调 / AI 设置 ───────────────────────────────────────
 
   Future<void> _openManualForm() async {
     final builder = widget.openManualForm;
@@ -691,6 +734,23 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
     }
     // 手动保存的笔记直接回传外层，工作台照常刷新。
     Navigator.of(context).pop(note);
+  }
+
+  Future<Note?> _openDraftInForm(DecisionChatSummary draft) {
+    final builder = widget.openDraftInForm;
+    if (builder != null) {
+      return builder(context, draft);
+    }
+    return Navigator.of(context).push<Note>(
+      MaterialPageRoute<Note>(
+        builder: (_) => DecisionComposerScreen(
+          allNotes: widget.allNotes,
+          auditService: widget.auditService,
+          nowProvider: widget.nowProvider,
+          initialDraft: draft,
+        ),
+      ),
+    );
   }
 
   void _openAiSettings() {
@@ -711,39 +771,52 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
   }
 }
 
+/// 预览弹窗的操作结果：落盘成功，或转去手动决策单微调。
+class _PreviewOutcome {
+  const _PreviewOutcome.created(Note this.note) : editInForm = false;
+
+  const _PreviewOutcome.editInForm()
+      : note = null,
+        editInForm = true;
+
+  final Note? note;
+  final bool editInForm;
+}
+
 /// 确认预览：未点「保存」之前不会写库。
 class _DecisionPreviewSheet extends StatefulWidget {
   const _DecisionPreviewSheet({
     required this.summary,
     required this.reminderDelay,
+    this.allNotes,
     this.nowProvider,
   });
 
   final DecisionChatSummary summary;
   final Duration reminderDelay;
+  final List<Note>? allNotes;
   final DateTime Function()? nowProvider;
 
-  static Future<Note?> show(
+  static Future<_PreviewOutcome?> show(
     BuildContext context, {
     required DecisionChatSummary summary,
     required Duration reminderDelay,
+    List<Note>? allNotes,
     DateTime Function()? nowProvider,
   }) {
-    final theme = Theme.of(context);
-    return showModalBottomSheet<Note>(
+    return showModalBottomSheet<_PreviewOutcome>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       isDismissible: false,
       enableDrag: false,
-      backgroundColor: theme.scaffoldBackgroundColor,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.94,
-        child: _DecisionPreviewSheet(
-          summary: summary,
-          reminderDelay: reminderDelay,
-          nowProvider: nowProvider,
-        ),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      builder: (_) => _DecisionPreviewSheet(
+        summary: summary,
+        reminderDelay: reminderDelay,
+        allNotes: allNotes,
+        nowProvider: nowProvider,
       ),
     );
   }
@@ -754,7 +827,12 @@ class _DecisionPreviewSheet extends StatefulWidget {
 
 class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
   late final DateTime _reminderTime = _now().add(widget.reminderDelay);
-  late final String _markdown = widget.summary.toMarkdown();
+
+  /// 可供关联的生效原则（筛选规则与手动决策单一致）。
+  List<Note> _principles = const [];
+
+  /// 已勾选的关联原则：id → 引用。
+  final Map<String, PrincipleLinkItem> _selectedLinks = {};
 
   bool _reminderEnabled = true;
   bool _saving = false;
@@ -767,183 +845,250 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
       AppLocalizationsSimple(Localizations.localeOf(context));
 
   @override
+  void initState() {
+    super.initState();
+    final provided = widget.allNotes;
+    if (provided != null) {
+      _principles = _activePrinciples(provided);
+    } else {
+      unawaited(_loadPrinciples());
+    }
+  }
+
+  Future<void> _loadPrinciples() async {
+    try {
+      final notes = await context.read<AppProvider>().loadAllNotesSnapshot();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _principles = _activePrinciples(notes));
+    } on Object {
+      // 原则只是可选的补充信息，读不到就不显示，不打断预览。
+      if (!mounted) {
+        return;
+      }
+      setState(() => _principles = const []);
+    }
+  }
+
+  List<Note> _activePrinciples(List<Note> notes) {
+    return notes
+        .where(
+          (note) =>
+              !note.isDeleted &&
+              note.deletedAt == null &&
+              PrincipleDecisionHelper.isPrincipleNote(note) &&
+              PrincipleDecisionHelper.getPrincipleStatus(note) ==
+                  PrincipleStatus.active,
+        )
+        .toList(growable: false);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = _l10n;
     final theme = Theme.of(context);
     final summary = widget.summary;
 
-    return PopScope<Note>(
+    return PopScope<_PreviewOutcome>(
       canPop: !_saving,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          key: const Key('decision-preview-sheet'),
-          children: [
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 8, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.decisionPreviewTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          l10n.decisionPreviewHint,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('decision-preview-close'),
-                    tooltip: l10n.cancel,
-                    onPressed:
-                        _saving ? null : () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      summary.displayTitle,
-                      key: const Key('decision-preview-title'),
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        height: 1.35,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    if (summary.background.isNotEmpty)
-                      _buildField(
-                        l10n.decisionDilemmaLabel,
-                        summary.background,
-                      ),
-                    if (summary.options.isNotEmpty)
-                      _buildField(l10n.decisionOptionsLabel, summary.options),
-                    if (summary.choice.isNotEmpty)
-                      _buildField(l10n.decisionChoiceLabel, summary.choice),
-                    if (summary.reasoning.isNotEmpty)
-                      _buildField(
-                        l10n.decisionPreviewReasoning,
-                        summary.reasoning,
-                      ),
-                    if (summary.expectation.isNotEmpty)
-                      _buildField(
-                        l10n.decisionExpectationLabel,
-                        summary.expectation,
-                      ),
-                    if (summary.topic.isNotEmpty)
-                      _buildField(
-                        l10n.decisionTopicLabel,
-                        summary.topic,
-                      ),
-                  ],
+      child: PdSheetFrame(
+        key: const Key('decision-preview-sheet'),
+        scrollable: false,
+        title: l10n.decisionPreviewTitle,
+        subtitle: l10n.decisionPreviewHint,
+        onClose: _saving ? null : () => Navigator.of(context).pop(),
+        closeTooltip: l10n.cancel,
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+        footer: _buildFooter(l10n, theme),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                summary.displayTitle,
+                key: const Key('decision-preview-title'),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
                 ),
               ),
+              const SizedBox(height: 14),
+              if (summary.background.isNotEmpty)
+                _buildField(l10n.decisionDilemmaLabel, summary.background),
+              if (summary.options.isNotEmpty)
+                _buildField(l10n.decisionOptionsLabel, summary.options),
+              if (summary.choice.isNotEmpty)
+                _buildField(l10n.decisionChoiceLabel, summary.choice),
+              if (summary.reasoning.isNotEmpty)
+                _buildField(l10n.decisionPreviewReasoning, summary.reasoning),
+              if (summary.expectation.isNotEmpty)
+                _buildField(l10n.decisionExpectationLabel, summary.expectation),
+              if (summary.topic.isNotEmpty)
+                _buildField(l10n.decisionTopicLabel, summary.topic),
+              _buildPrincipleLinks(l10n, theme),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFooter(AppLocalizationsSimple l10n, ThemeData theme) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 底部表单外壳自带底色，SwitchListTile 的水波纹要画在自己的 Material 上。
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const Key('decision-preview-reminder'),
+            value: _reminderEnabled,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() => _reminderEnabled = value),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              l10n.decisionPreviewReminder,
+              style: theme.textTheme.bodyMedium,
             ),
-            const Divider(height: 1),
-            SwitchListTile(
-              key: const Key('decision-preview-reminder'),
-              value: _reminderEnabled,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() => _reminderEnabled = value),
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: Text(
-                l10n.decisionPreviewReminder,
-                style: theme.textTheme.bodyMedium,
+            subtitle: Text(
+              _reminderEnabled
+                  ? l10n.decisionPreviewReminderOn(
+                      _formatDateTime(_reminderTime),
+                    )
+                  : l10n.decisionReminderNone,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              subtitle: Text(
-                _reminderEnabled
-                    ? l10n.decisionPreviewReminderOn(
-                        _formatDateTime(_reminderTime),
-                      )
-                    : l10n.decisionReminderNone,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            key: const Key('decision-preview-error'),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 15,
+                  color: theme.colorScheme.error,
                 ),
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                key: const Key('decision-preview-error'),
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      size: 15,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _error!,
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: OutlinedButton.icon(
+            key: const Key('decision-preview-edit'),
+            onPressed: _saving ? null : _editInForm,
+            icon: const Icon(Icons.edit_note, size: 18),
+            label: Text(l10n.decisionPreviewEditInForm),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 48,
+                child: TextButton(
+                  key: const Key('decision-preview-back'),
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  child: Text(l10n.decisionPreviewBack),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextButton(
-                      key: const Key('decision-preview-back'),
-                      onPressed:
-                          _saving ? null : () => Navigator.of(context).pop(),
-                      child: Text(l10n.decisionPreviewBack),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: SizedBox(
-                      height: 46,
-                      child: FilledButton.icon(
-                        key: const Key('decision-preview-save'),
-                        onPressed: _saving ? null : _save,
-                        icon: _saving
-                            ? const SizedBox(
-                                width: 15,
-                                height: 15,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.check, size: 18),
-                        label: Text(l10n.decisionPreviewSave),
-                      ),
-                    ),
-                  ),
-                ],
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  key: const Key('decision-preview-save'),
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check, size: 18),
+                  label: Text(l10n.decisionPreviewSave),
+                ),
               ),
             ),
           ],
         ),
+      ],
+    );
+  }
+
+  Widget _buildPrincipleLinks(AppLocalizationsSimple l10n, ThemeData theme) {
+    if (_principles.isEmpty) {
+      // 没有生效原则时不制造噪声。
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.decisionPreviewLinkPrinciples,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final note in _principles)
+                FilterChip(
+                  key: Key('decision-preview-principle-${note.id}'),
+                  label: Text(
+                    PrincipleDecisionHelper.extractNoteTitle(note),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  selected: _selectedLinks.containsKey(note.id),
+                  onSelected: _saving
+                      ? null
+                      : (selected) => _togglePrinciple(note, selected),
+                ),
+            ],
+          ),
+        ],
       ),
     );
+  }
+
+  void _togglePrinciple(Note note, bool selected) {
+    setState(() {
+      if (!selected) {
+        _selectedLinks.remove(note.id);
+        return;
+      }
+      _selectedLinks[note.id] = PrincipleLinkItem(
+        principleId: note.id,
+        title: PrincipleDecisionHelper.extractNoteTitle(note),
+      );
+    });
   }
 
   Widget _buildField(String label, String value) {
@@ -969,30 +1114,55 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
     );
   }
 
+  void _editInForm() {
+    if (_saving) {
+      return;
+    }
+    Navigator.of(context).pop(const _PreviewOutcome.editInForm());
+  }
+
   Future<void> _save() async {
     if (_saving) {
       return;
     }
     final l10n = _l10n;
     final provider = context.read<AppProvider>();
+    final markdown = widget.summary.toMarkdown(
+      principleLinks: _selectedLinks.values.toList(growable: false),
+    );
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final created = await provider.createNote(_markdown);
+      final created = await provider.createNote(markdown);
+      var reminderScheduled = false;
       if (_reminderEnabled) {
         try {
-          await provider.setNoteReminder(created.id, _reminderTime);
+          reminderScheduled = await provider.setNoteReminder(
+            created.id,
+            _reminderTime,
+          );
         } on Object {
           // 提醒只是附加动作：排不上提醒也不能把已经写好的决策弄丢。
+          reminderScheduled = false;
         }
       }
       if (!mounted) {
         return;
       }
-      SnackBarUtils.showSuccess(context, l10n.decisionCreated);
-      Navigator.of(context).pop(created);
+      // 按真实提醒结果给准确反馈，别在失败时说「已提醒」。
+      if (!_reminderEnabled) {
+        SnackBarUtils.showSuccess(context, l10n.decisionCreatedNoReminder);
+      } else if (reminderScheduled) {
+        SnackBarUtils.showSuccess(context, l10n.decisionCreated);
+      } else {
+        SnackBarUtils.showWarning(
+          context,
+          l10n.decisionCreatedReminderFailed,
+        );
+      }
+      Navigator.of(context).pop(_PreviewOutcome.created(created));
     } on Object {
       if (!mounted) {
         return;

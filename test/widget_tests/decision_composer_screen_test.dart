@@ -171,6 +171,12 @@ class _GatedFollowUpService extends _FakeDecisionAuditService {
   }
 }
 
+AppConfig _aiConfig() => AppConfig(
+      aiEnabled: true,
+      aiApiUrl: 'https://api.example.com/v1/chat/completions',
+      aiApiKey: 'sk-test',
+    );
+
 DecisionAuditResult _result({
   required String rawText,
   required DecisionAuditContextSnapshot snapshot,
@@ -220,6 +226,7 @@ Future<void> _openComposer(
   DecisionAuditService? auditService,
   DateTime? now,
   bool settleAfterPush = true,
+  DecisionChatSummary? initialDraft,
 }) async {
   await tester.pumpWidget(
     _app(
@@ -235,6 +242,7 @@ Future<void> _openComposer(
                     allNotes: allNotes,
                     auditService: auditService,
                     nowProvider: now == null ? null : () => now,
+                    initialDraft: initialDraft,
                   ),
                 ),
               ),
@@ -980,6 +988,199 @@ void main() {
           )
           .onPressed,
       isNotNull,
+    );
+  });
+
+  testWidgets('决策单：只在底部保留唯一保存按钮，空表单报错不落盘', (tester) async {
+    _useTallSurface(tester);
+    final notes = [_note(id: 'p-active', content: '## 长期主义\n\n#原则')];
+    final provider = _FakeAppProvider(config: AppConfig(), snapshot: notes);
+    addTearDown(provider.dispose);
+
+    await _openComposer(tester, provider, allNotes: notes);
+
+    expect(find.byKey(const Key('decision-save-appbar')), findsNothing);
+    expect(find.byKey(const Key('decision-save-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('decision-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(provider.createdContents, isEmpty);
+    expect(find.text('请填写决策标题'), findsOneWidget);
+    expect(find.text('请写下背景与困境'), findsOneWidget);
+    expect(find.text('请写下最终选择'), findsOneWidget);
+
+    // 补上标题后，对应错误提示随输入消失。
+    await tester.enterText(
+      find.byKey(const Key('decision-title-field')),
+      '补上标题',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('请填写决策标题'), findsNothing);
+    expect(find.text('请写下背景与困境'), findsOneWidget);
+  });
+
+  testWidgets('审视面板：引用来源芯片可点击查看标题与分类', (tester) async {
+    _useTallSurface(tester);
+    final notes = [
+      _note(id: 'p-1', content: '## 先验证再投入\n\n#原则/职业'),
+    ];
+    const dilemma = '手上的项目已经很满，但机会难得';
+    final snapshot = DecisionAuditService.buildContext(
+      dilemma: dilemma,
+      allNotes: notes,
+    );
+    final service = _FakeDecisionAuditService(
+      onAudit: (_) => _result(
+        rawText: '【命中的生效原则】\n[P1] 先验证再投入：先验证再承诺。',
+        snapshot: snapshot,
+        matched: const ['p-1'],
+      ),
+    );
+    final provider = _FakeAppProvider(config: _aiConfig(), snapshot: notes);
+    addTearDown(provider.dispose);
+
+    await _openComposer(
+      tester,
+      provider,
+      allNotes: notes,
+      auditService: service,
+      now: DateTime(2026, 1, 1, 9),
+    );
+    await _fillRequiredFields(tester);
+    await _tapVisible(
+      tester,
+      find.byKey(const Key('decision-audit-start-button')),
+    );
+
+    expect(find.text('引用来源'), findsOneWidget);
+    final chip = find.byKey(const Key('decision-audit-source-P1'));
+    expect(chip, findsOneWidget);
+    expect(
+      find.descendant(
+        of: chip,
+        matching: find.text('[P1] 先验证再投入'),
+      ),
+      findsOneWidget,
+    );
+
+    await _tapVisible(tester, chip);
+
+    final dialog = find.byKey(const Key('decision-audit-source-detail'));
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.text('[P1] 先验证再投入'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('#原则/职业')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.descendant(of: dialog, matching: find.text('关闭')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('decision-audit-source-detail')), findsNothing);
+  });
+
+  testWidgets('决策单：有未保存输入时返回要先确认放弃', (tester) async {
+    _useTallSurface(tester);
+    final notes = [_note(id: 'p-active', content: '## 长期主义\n\n#原则')];
+    final provider = _FakeAppProvider(config: AppConfig(), snapshot: notes);
+    addTearDown(provider.dispose);
+
+    await _openComposer(tester, provider, allNotes: notes);
+    await tester.enterText(
+      find.byKey(const Key('decision-title-field')),
+      '半截草稿',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存内容？'), findsOneWidget);
+    expect(find.byType(DecisionComposerScreen), findsOneWidget);
+
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionComposerScreen), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃离开'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecisionComposerScreen), findsNothing);
+  });
+
+  testWidgets('决策单：initialDraft 预填字段与审视摘要并保存', (tester) async {
+    _useTallSurface(tester);
+    final notes = [
+      _note(id: 'p-1', content: '## 先验证再投入\n\n#原则/职业'),
+    ];
+    final provider = _FakeAppProvider(config: AppConfig(), snapshot: notes);
+    addTearDown(provider.dispose);
+    const draft = DecisionChatSummary(
+      title: '接不接这个新项目',
+      background: '手上的事已经很满，但机会难得。',
+      options: '- 先做两周小规模验证\n- 直接接下来',
+      choice: '先做两周小规模验证再决定',
+      reasoning: '担心一次性投入太多精力。',
+      expectation: '两周后能看清真实投入。',
+      topic: '职业',
+      decided: true,
+    );
+
+    await _openComposer(
+      tester,
+      provider,
+      allNotes: notes,
+      now: DateTime(2026, 1, 1, 9),
+      initialDraft: draft,
+    );
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('decision-title-field')))
+          .controller
+          ?.text,
+      '接不接这个新项目',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('decision-dilemma-field')))
+          .controller
+          ?.text,
+      '手上的事已经很满，但机会难得。',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('decision-topic-field')))
+          .controller
+          ?.text,
+      '职业',
+    );
+    expect(find.byKey(const Key('decision-audit-summary')), findsOneWidget);
+    expect(
+      find.textContaining('整理自本次对话的取舍理由', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('decision-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(provider.createdContents, hasLength(1));
+    final markdown = provider.createdContents.single;
+    expect(markdown, contains('## 接不接这个新项目'));
+    expect(markdown, contains('### 背景与困境'));
+    expect(markdown, contains('先做两周小规模验证再决定'));
+    expect(markdown, contains('整理自本次对话的取舍理由'));
+    expect(markdown, contains('#决策/职业'));
+    expect(provider.reminders, hasLength(1));
+    expect(
+      provider.reminders.single.reminderTime,
+      DateTime(2026, 1, 31, 9),
     );
   });
 }
