@@ -2677,6 +2677,65 @@ class AppLocalizationsSimple {
   String get decisionReviewDraftNewPrinciple =>
       _t('decisionReviewDraftNewPrinciple');
   String get decisionReviewDone => _t('decisionReviewDone');
+  String get principleCreateFailed => _t('principleCreateFailed');
+  String get decisionCreateFailed => _t('decisionCreateFailed');
+  String get decisionAttributionRequired => _t('decisionAttributionRequired');
+  String get decisionReviewSaveFailed => _t('decisionReviewSaveFailed');
+  String get principleStatusUpdateFailed => _t('principleStatusUpdateFailed');
+  String decisionViolationReason(String reason) => _t(
+        'decisionViolationReasonPrefix',
+      ).replaceAll('{reason}', reason);
+  String get decisionAuditNotesLoading => _t('decisionAuditNotesLoading');
+  String get decisionAuditNotesLoadFailed => _t('decisionAuditNotesLoadFailed');
+  String get decisionAuditSectionMatched => _t('decisionAuditSectionMatched');
+  String get decisionAuditSectionViolations =>
+      _t('decisionAuditSectionViolations');
+  String get decisionAuditSectionBlindSpots =>
+      _t('decisionAuditSectionBlindSpots');
+  String get principlesDecisionsLoadFailed =>
+      _t('principlesDecisionsLoadFailed');
+  String get filterNoMatches => _t('filterNoMatches');
+  String get clearFilterAndSearch => _t('clearFilterAndSearch');
+  String get clearSearchTooltip => _t('clearSearchTooltip');
+  String get decisionCreatedNoReminder => _t('decisionCreatedNoReminder');
+  String get decisionCreatedReminderFailed =>
+      _t('decisionCreatedReminderFailed');
+  String get discardChangesTitle => _t('discardChangesTitle');
+  String get discardChangesMessage => _t('discardChangesMessage');
+  String get keepEditing => _t('keepEditing');
+  String get discardAndLeave => _t('discardAndLeave');
+  String get decisionSectionBackground => _t('decisionSectionBackground');
+  String get decisionSectionChoiceAndExpectation =>
+      _t('decisionSectionChoiceAndExpectation');
+  String decisionSelectedPrinciplesCount(int count) => _t(
+        'decisionSelectedPrinciplesCount',
+      ).replaceAll('{count}', '$count');
+  String get decisionPrincipleSearchEmpty => _t('decisionPrincipleSearchEmpty');
+  String get decisionPreviewEditInForm => _t('decisionPreviewEditInForm');
+  String get decisionPreviewLinkPrinciples =>
+      _t('decisionPreviewLinkPrinciples');
+  String get decisionAuditSourcesTitle => _t('decisionAuditSourcesTitle');
+  String decisionOverdueBanner(int count) => _t(
+        'decisionOverdueBanner',
+      ).replaceAll('{count}', '$count');
+  String get decisionOverdueGoReview => _t('decisionOverdueGoReview');
+  String get decisionReviewOriginalContext =>
+      _t('decisionReviewOriginalContext');
+  String get decisionReviewAttributionGoodGoodSummary =>
+      _t('decisionReviewAttributionGoodGoodSummary');
+  String get decisionReviewAttributionGoodBadSummary =>
+      _t('decisionReviewAttributionGoodBadSummary');
+  String get decisionReviewAttributionBadGoodSummary =>
+      _t('decisionReviewAttributionBadGoodSummary');
+  String get decisionReviewAttributionBadBadSummary =>
+      _t('decisionReviewAttributionBadBadSummary');
+  String get decisionReviewQualityGood => _t('decisionReviewQualityGood');
+  String get decisionReviewQualityBad => _t('decisionReviewQualityBad');
+  String get decisionReviewOutcomeGood => _t('decisionReviewOutcomeGood');
+  String get decisionReviewOutcomeBad => _t('decisionReviewOutcomeBad');
+  String get drawerOpenTooltip => _t('drawerOpenTooltip');
+  String get treeToggleExpandTooltip => _t('treeToggleExpandTooltip');
+  String get treeToggleCollapseTooltip => _t('treeToggleCollapseTooltip');
 }
 
 class _AppLocalizationsDelegate

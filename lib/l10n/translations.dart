@@ -2895,6 +2895,134 @@ class Translations {
       'en': 'Draft a new principle',
     },
     'decisionReviewDone': {'zh': '完成', 'en': 'Done'},
+    'principleCreateFailed': {
+      'zh': '创建原则失败，请重试',
+      'en': 'Failed to create principle, please try again',
+    },
+    'decisionCreateFailed': {
+      'zh': '创建决策失败，请重试',
+      'en': 'Failed to create decision, please try again',
+    },
+    'decisionAttributionRequired': {
+      'zh': '请选择归因',
+      'en': 'Please choose an attribution',
+    },
+    'decisionReviewSaveFailed': {
+      'zh': '复盘保存失败，请重试',
+      'en': 'Failed to save review, please try again',
+    },
+    'principleStatusUpdateFailed': {
+      'zh': '原则状态更新失败',
+      'en': 'Failed to update principle status',
+    },
+    'decisionViolationReasonPrefix': {
+      'zh': '破例原因：{reason}',
+      'en': 'Exception reason: {reason}',
+    },
+    'decisionAuditNotesLoading': {
+      'zh': '原则还在读取，请稍候再开始审视',
+      'en': 'Loading principles — wait a moment before auditing',
+    },
+    'decisionAuditNotesLoadFailed': {
+      'zh': '原则列表加载失败，请先重新加载再审视',
+      'en': 'Failed to load principles — reload before auditing',
+    },
+    'decisionAuditSectionMatched': {
+      'zh': '【命中的生效原则】',
+      'en': 'Matched active principles',
+    },
+    'decisionAuditSectionViolations': {
+      'zh': '【潜在违背与历史老坑】',
+      'en': 'Potential conflicts & past pitfalls',
+    },
+    'decisionAuditSectionBlindSpots': {
+      'zh': '【盲区反问】',
+      'en': 'Blind-spot questions',
+    },
+    'principlesDecisionsLoadFailed': {
+      'zh': '加载原则与决策失败',
+      'en': 'Failed to load principles & decisions',
+    },
+    'filterNoMatches': {
+      'zh': '当前筛选下没有匹配内容',
+      'en': 'No matching items',
+    },
+    'clearFilterAndSearch': {
+      'zh': '清空筛选与搜索',
+      'en': 'Clear filters & search',
+    },
+    'clearSearchTooltip': {'zh': '清空搜索', 'en': 'Clear search'},
+    'decisionCreatedNoReminder': {'zh': '决策已创建', 'en': 'Decision created'},
+    'decisionCreatedReminderFailed': {
+      'zh': '决策已保存，但提醒设置失败，可在详情页重设',
+      'en': 'Decision saved, but reminder failed — set it on the detail page',
+    },
+    'discardChangesTitle': {
+      'zh': '放弃未保存内容？',
+      'en': 'Discard unsaved changes?',
+    },
+    'discardChangesMessage': {
+      'zh': '离开后当前输入或对话内容不会保留。',
+      'en': 'Leaving now will discard your current draft or conversation.',
+    },
+    'keepEditing': {'zh': '继续编辑', 'en': 'Keep editing'},
+    'discardAndLeave': {'zh': '放弃离开', 'en': 'Discard'},
+    'decisionSectionBackground': {
+      'zh': '背景与方案',
+      'en': 'Context & options',
+    },
+    'decisionSectionChoiceAndExpectation': {
+      'zh': '决定与预期',
+      'en': 'Choice & expectation',
+    },
+    'decisionSelectedPrinciplesCount': {
+      'zh': '已选原则（{count}）',
+      'en': 'Selected principles ({count})',
+    },
+    'decisionPrincipleSearchEmpty': {
+      'zh': '没有匹配的原则',
+      'en': 'No matching principles',
+    },
+    'decisionPreviewEditInForm': {'zh': '在决策单中微调', 'en': 'Edit in form'},
+    'decisionPreviewLinkPrinciples': {
+      'zh': '关联原则（可选）',
+      'en': 'Link principles (optional)',
+    },
+    'decisionAuditSourcesTitle': {'zh': '引用来源', 'en': 'Cited sources'},
+    'decisionOverdueBanner': {
+      'zh': '{count} 条决策已到期复盘',
+      'en': '{count} decisions due for review',
+    },
+    'decisionOverdueGoReview': {'zh': '去处理', 'en': 'Review'},
+    'decisionReviewOriginalContext': {
+      'zh': '当时的决定与预期',
+      'en': 'Original choice & expectation',
+    },
+    'decisionReviewAttributionGoodGoodSummary': {
+      'zh': '好决策带来了好结果，这套判断值得继续坚持。',
+      'en': 'A sound decision paid off — keep trusting this judgment.',
+    },
+    'decisionReviewAttributionGoodBadSummary': {
+      'zh': '这是外部噪音导致的坏结果，不必因为运气轻易改写原则。',
+      'en':
+          'External noise hurt the outcome — no need to rewrite a sound principle.',
+    },
+    'decisionReviewAttributionBadGoodSummary': {
+      'zh': '结果侥幸不错，但决策过程存在隐患，值得警惕幸存者偏差。',
+      'en': 'Luck helped this time — watch out for survivorship bias.',
+    },
+    'decisionReviewAttributionBadBadSummary': {
+      'zh': '决策过程和结果都不理想，建议趁现在修订关联原则。',
+      'en':
+          'Both process and outcome fell short — consider revising the related principle now.',
+    },
+    'decisionReviewQualityGood': {'zh': '好决策', 'en': 'Good decision'},
+    'decisionReviewQualityBad': {'zh': '坏决策', 'en': 'Bad decision'},
+    'decisionReviewOutcomeGood': {'zh': '好结果', 'en': 'Good outcome'},
+    'decisionReviewOutcomeBad': {'zh': '坏结果', 'en': 'Bad outcome'},
+    'drawerOpenTooltip': {'zh': '打开侧边栏', 'en': 'Open navigation drawer'},
+    'treeToggleExpandTooltip': {'zh': '展开分类', 'en': 'Expand category'},
+    'treeToggleCollapseTooltip': {'zh': '收起分类', 'en': 'Collapse category'},
   };
 
   /// 获取翻译文本
