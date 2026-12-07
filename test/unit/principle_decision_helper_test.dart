@@ -948,4 +948,155 @@ void main() {
       expect(stats.violationReasonsByDecisionId, {'d4': '时间不够'});
     });
   });
+
+  group('extractDecisionSections', () {
+    const fullDecision = '''
+## 要不要接新项目
+
+### 背景与困境
+精力已经排满，但机会难得。
+
+### 备选方案
+- 直接接
+- 先做两周验证
+
+### 最终选择
+先做两周小规模验证。
+
+### 预期结果
+两周后能看清真实投入。
+
+### 关联原则
+- 遵循：[[p1]]
+
+### AI 原则审视摘要
+取舍理由：验证成本更低。
+
+### 事后复盘（2026-03-01）
+- 归因：好决策坏结果
+- 实际结果：拖了两周。''';
+
+    test('完整决策正文：各小节互不串味，事后复盘不算原上下文', () {
+      final sections =
+          PrincipleDecisionHelper.extractDecisionSections(fullDecision);
+
+      expect(sections.dilemma, '精力已经排满，但机会难得。');
+      expect(sections.options, '- 直接接\n- 先做两周验证');
+      expect(sections.choice, '先做两周小规模验证。');
+      expect(sections.expectation, '两周后能看清真实投入。');
+      expect(sections.aiAuditSummary, '取舍理由：验证成本更低。');
+      expect(sections.hasOriginalContext, isTrue);
+    });
+
+    test('部分缺失返回空串，尾部纯标签行被剔除', () {
+      final sections = PrincipleDecisionHelper.extractDecisionSections(
+        '### 最终选择：\n先不搬家。\n\n'
+        '#决策 #决策状态/待复盘\n'
+        '### 事后复盘（2026-02-01）\n'
+        '- 实际结果：拖了两周。',
+      );
+
+      expect(sections.dilemma, '');
+      expect(sections.options, '');
+      expect(sections.choice, '先不搬家。');
+      expect(sections.expectation, '');
+      expect(sections.aiAuditSummary, '');
+      expect(sections.hasOriginalContext, isTrue);
+    });
+
+    test('空串、只剩标签与乱序内容都不抛异常', () {
+      final empty = PrincipleDecisionHelper.extractDecisionSections('');
+      expect(empty.dilemma, '');
+      expect(empty.choice, '');
+      expect(empty.hasOriginalContext, isFalse);
+
+      final onlyTags = PrincipleDecisionHelper.extractDecisionSections(
+        '## 标题\n\n#决策 #决策状态/待复盘',
+      );
+      expect(onlyTags.hasOriginalContext, isFalse);
+
+      final outOfOrder = PrincipleDecisionHelper.extractDecisionSections(
+        '### 预期结果\n\n### 背景与困境\n背景。',
+      );
+      expect(outOfOrder.expectation, '');
+      expect(outOfOrder.dilemma, '背景。');
+      expect(outOfOrder.choice, '');
+    });
+
+    test('能读回 buildDecisionMarkdown 生成的正文', () {
+      final markdown = PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '接不接新项目',
+        dilemma: '精力已满。',
+        choice: '先做两周验证。',
+        options: '- 直接接\n- 先验证',
+        expectation: '两周后看清投入。',
+        aiAuditSummary: '取舍理由：验证成本低。',
+        principleLinks: const [
+          PrincipleLinkItem(principleId: 'p1', title: '小步快跑'),
+        ],
+      );
+
+      final sections =
+          PrincipleDecisionHelper.extractDecisionSections(markdown);
+      expect(sections.dilemma, '精力已满。');
+      expect(sections.options, '- 直接接\n- 先验证');
+      expect(sections.choice, '先做两周验证。');
+      expect(sections.expectation, '两周后看清投入。');
+      expect(sections.aiAuditSummary, '取舍理由：验证成本低。');
+    });
+  });
+
+  group('extractPrincipleScenario', () {
+    test('优先取「适用场景」小节并折叠为一行', () {
+      final markdown = PrincipleDecisionHelper.buildPrincipleMarkdown(
+        title: '小步快跑',
+        scenario: '不确定方向时，\n先做最小可逆验证。\n\n再决定要不要加码。',
+        boundary: '不可逆的高风险决定不适用。',
+      );
+
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(markdown),
+        '不确定方向时， 先做最小可逆验证。 再决定要不要加码。',
+      );
+    });
+
+    test('小节内遇到下一个标题或纯标签行即停止', () {
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(
+          '### 适用场景：\n先算现金流。\n\n### 边界与例外\n不适用。',
+        ),
+        '先算现金流。',
+      );
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(
+          '### 适用场景\n先算现金流。\n#原则 #原则状态/草案\n',
+        ),
+        '先算现金流。',
+      );
+    });
+
+    test('没有「适用场景」时回退第一段正文并去掉标签', () {
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(
+          '## 小步快跑\n\n#原则/方法论 #原则状态/草案\n\n'
+          '不确定方向时先做最小验证， #踩坑\n再决定要不要加码。\n\n第二段不算。',
+        ),
+        '不确定方向时先做最小验证， 再决定要不要加码。',
+      );
+    });
+
+    test('只有标题和标签（或空串）时返回空串', () {
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(
+          '## 小步快跑\n\n#原则 #原则状态/草案',
+        ),
+        '',
+      );
+      expect(PrincipleDecisionHelper.extractPrincipleScenario(''), '');
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario('### 适用场景'),
+        '',
+      );
+    });
+  });
 }

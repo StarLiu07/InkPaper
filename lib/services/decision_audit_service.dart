@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:inkpaper/models/app_config_model.dart';
@@ -333,7 +337,11 @@ class DecisionChatSummary {
   static const String reasoningPrefix = '整理自本次对话的取舍理由：';
 
   /// 生成决策笔记正文，沿用既有格式与标签。
-  String toMarkdown() {
+  ///
+  /// [principleLinks] 为空时正文与旧版完全一致，便于无参调用向后兼容。
+  String toMarkdown({
+    List<PrincipleLinkItem> principleLinks = const [],
+  }) {
     final trimmedReasoning = reasoning.trim();
     return PrincipleDecisionHelper.buildDecisionMarkdown(
       title: displayTitle,
@@ -342,6 +350,7 @@ class DecisionChatSummary {
       options: options,
       expectation: expectation,
       topic: topic,
+      principleLinks: principleLinks,
       aiAuditSummary: trimmedReasoning.isEmpty
           ? null
           : '$reasoningPrefix\n$trimmedReasoning',
@@ -823,7 +832,7 @@ class DecisionAuditService {
       return _buildResult(content, reply.reasoning, snapshot);
     } on Object catch (error) {
       return DecisionAuditResult.error(
-        'AI 原则审视失败：$error',
+        _friendlyError(error, prefix: 'AI 原则审视失败'),
         contextSnapshot: snapshot,
       );
     }
@@ -870,7 +879,7 @@ class DecisionAuditService {
         reasoning: reply.reasoning.trim(),
       );
     } on Object catch (error) {
-      return DecisionChatReply.error('AI 回复失败：$error');
+      return DecisionChatReply.error(_friendlyError(error, prefix: 'AI 回复失败'));
     }
   }
 
@@ -925,7 +934,9 @@ class DecisionAuditService {
       }
       return DecisionSummaryResult(summary: summary, rawText: content);
     } on Object catch (error) {
-      return DecisionSummaryResult.error('整理为决策失败：$error');
+      return DecisionSummaryResult.error(
+        _friendlyError(error, prefix: '整理为决策失败'),
+      );
     }
   }
 
@@ -1040,11 +1051,42 @@ class DecisionAuditService {
       return _buildResult(content, reply.reasoning, contextSnapshot);
     } on Object catch (error) {
       return DecisionAuditResult.error(
-        'AI 原则审视失败：$error',
+        _friendlyError(error, prefix: 'AI 原则审视失败'),
         contextSnapshot: contextSnapshot,
       );
     }
   }
+
+  /// 把底层异常收敛成一句用户能读的话。
+  ///
+  /// 原始异常的技术细节（类名、接口地址、堆栈）只参与分类，不拼进文案。
+  /// 注意：`DeepSeekApiService` 已经消化过的 `reply.error` 不经过这里，
+  /// 保留它给出的具体提示。
+  static String _friendlyError(Object error, {required String prefix}) {
+    final detail = '${error.runtimeType} $error'.toLowerCase();
+    if (error is TimeoutException ||
+        detail.contains('timeout') ||
+        detail.contains('timed out')) {
+      return '$prefix：请求超时，请稍后重试';
+    }
+    if (error is SocketException ||
+        error is http.ClientException ||
+        error is HandshakeException ||
+        detail.contains('socketexception') ||
+        detail.contains('failed host lookup') ||
+        detail.contains('connection')) {
+      return '$prefix：网络连接失败，请检查网络或接口地址后重试';
+    }
+    if (error is FormatException) {
+      return '$prefix：服务返回格式异常，请稍后重试';
+    }
+    return '$prefix，请稍后重试';
+  }
+
+  /// 单测专用：catch 分支在集成路径上不好构造，直接覆盖四类收敛结果。
+  @visibleForTesting
+  static String friendlyErrorMessage(Object error, {required String prefix}) =>
+      _friendlyError(error, prefix: prefix);
 
   static DecisionAuditResult _buildResult(
     String content,
