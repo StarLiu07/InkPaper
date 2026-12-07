@@ -636,5 +636,69 @@ void main() {
       expect(find.text('已下载 v1.1.77'), findsOneWidget);
       expect(installer.installCalls, 0);
     });
+
+    testWidgets('UD-22 自动下载失败后关闭，也算推迟这个版本', (tester) async {
+      var postponed = 0;
+      final installer = _FakeInstaller(
+        downloadError: const UpdateDownloadException('下载失败（HTTP 500）'),
+      );
+      await _open(
+        tester,
+        _result(),
+        autoDownload: true,
+        onPostpone: () => postponed++,
+        installer: installer,
+      );
+
+      expect(find.text('更新没能完成'), findsOneWidget);
+      expect(postponed, 0);
+
+      // 不记的话下次开屏还会自己再拉一遍同样下不动的包。
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(postponed, 1);
+      expect(find.text('更新没能完成'), findsNothing);
+    });
+
+    testWidgets('UD-23 自动下载失败后按系统返回，同样记推迟', (tester) async {
+      var postponed = 0;
+      final installer = _FakeInstaller(
+        downloadError: const UpdateDownloadException('下载失败（HTTP 500）'),
+      );
+      await _open(
+        tester,
+        _result(),
+        autoDownload: true,
+        onPostpone: () => postponed++,
+        installer: installer,
+      );
+      expect(find.text('更新没能完成'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(postponed, 1);
+      expect(find.text('更新没能完成'), findsNothing);
+    });
+
+    testWidgets('UD-24 手动检查下载失败后关闭不算推迟，保持原契约', (tester) async {
+      var postponed = 0;
+      final installer = _FakeInstaller(
+        downloadError: const UpdateDownloadException('下载失败（HTTP 500）'),
+      );
+      await _open(
+        tester,
+        _result(),
+        onPostpone: () => postponed++,
+        installer: installer,
+      );
+
+      await tester.tap(find.text('立即更新'));
+      await tester.pumpAndSettle();
+      expect(find.text('更新没能完成'), findsOneWidget);
+
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(postponed, 0);
+    });
   });
 }

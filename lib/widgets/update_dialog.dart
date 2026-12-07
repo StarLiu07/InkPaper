@@ -297,9 +297,19 @@ class _UpdateDialogState extends State<_UpdateDialog>
     widget.onPostpone?.call();
   }
 
+  /// 关上弹窗要不要记「这个版本先静默 72 小时」。
+  ///
+  /// 「稍后再说」「稍后安装」当然算；自动下载失败后用户直接关掉也算 —— 不记
+  /// 的话下次开屏还会自己再拉一遍同样下不动的包。手动检查的失败态不算，它的
+  /// 契约是等用户自己再决定什么时候重试。
+  bool get _closingCountsAsPostpone =>
+      _phase == _UpdatePhase.prompt ||
+      _phase == _UpdatePhase.downloaded ||
+      (widget.autoDownload && _phase == _UpdatePhase.blocked);
+
   void _close() {
     // 「稍后再说」和「稍后安装」都算推迟：已下好的包留在缓存里，下次还能直接用。
-    if (_phase == _UpdatePhase.prompt || _phase == _UpdatePhase.downloaded) {
+    if (_closingCountsAsPostpone) {
       _notifyPostpone();
     }
     Navigator.of(context).pop();
@@ -631,9 +641,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
           _phase != _UpdatePhase.installing &&
           _phase != _UpdatePhase.cancelling,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop &&
-            (_phase == _UpdatePhase.prompt ||
-                _phase == _UpdatePhase.downloaded)) {
+        if (didPop && _closingCountsAsPostpone) {
           _notifyPostpone();
         }
       },
