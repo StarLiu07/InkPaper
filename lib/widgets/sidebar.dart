@@ -11,8 +11,10 @@ import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/sidebar_config.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/tag_stats_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/heatmap.dart';
@@ -142,6 +144,18 @@ class _SidebarState extends State<Sidebar> {
   int _cachedTagCount = 0;
   String? _lastSelectedTagPath;
 
+  // 「原则与决策」的待复盘角标。
+  //
+  // 计数只能走 `AppProvider.loadAllNotesSnapshot()`：首页 `notes` 是分页切片，
+  // 用它数会把深页的决策漏掉。读库代价不小，所以用 [DatabaseService.notesRevision]
+  // 做门禁：翻页、切筛选也会 notifyListeners，但只有真写库了才需要重读。
+  late final AppProvider _appProvider;
+  int _decisionRevision = -1;
+  int _pendingDecisionCount = 0;
+  int _overdueDecisionCount = 0;
+  bool _decisionCountLoading = false;
+  bool _decisionCountRefreshQueued = false;
+
   static const int _tagPreviewLimit = 12;
 
   // 置顶标签（路径），显示在标签区顶部、“全部标签”之上
@@ -150,6 +164,9 @@ class _SidebarState extends State<Sidebar> {
   @override
   void initState() {
     super.initState();
+    _appProvider = context.read<AppProvider>();
+    _appProvider.addListener(_onAppProviderChanged);
+    _decisionRevision = DatabaseService.notesRevision;
     // 🎯 不再需要单独加载热力图偏好，直接从AppConfig读取
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -157,6 +174,7 @@ class _SidebarState extends State<Sidebar> {
           _isLoading = false;
         });
         unawaited(_loadPinnedTags());
+        unawaited(_loadDecisionCounts());
       }
     });
 
@@ -181,6 +199,12 @@ class _SidebarState extends State<Sidebar> {
     // BackdropFilter 在低端机/抽屉切换场景非常容易造成掉帧。
     // 这里默认关闭模糊（保留半透明背景），后续如需可做成设置开关。
     _blurEnabled = false;
+  }
+
+  @override
+  void dispose() {
+    _appProvider.removeListener(_onAppProviderChanged);
+    super.dispose();
   }
 
   // 🎯 大厂级丝滑导航：侧边栏与页面切换的黄金节奏（精确调试版）
@@ -266,6 +290,7 @@ class _SidebarState extends State<Sidebar> {
     required String path,
     required bool isSelected,
     required int index, // 添加索引参数
+    Widget? trailing,
     VoidCallback? onTapExtra,
   }) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
@@ -310,14 +335,22 @@ class _SidebarState extends State<Sidebar> {
             children: [
               Icon(icon, color: itemColor, size: _sidebarIconSize),
               const SizedBox(width: _sidebarIconGap),
-              Text(
-                title,
-                style: AppTextStyles.titleMedium(
-                  context,
-                  color: itemColor,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.titleMedium(
+                    context,
+                    color: itemColor,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  ),
                 ),
               ),
+              if (trailing != null) ...[
+                const SizedBox(width: 6),
+                trailing,
+              ],
             ],
           ),
         ),
@@ -337,6 +370,75 @@ class _SidebarState extends State<Sidebar> {
       return menuItem;
     }
     return AnimatedMenuWidget(index: index, child: menuItem);
+  }
+
+  /// 「原则与决策」右侧的待复盘角标。
+  ///
+  /// 未逾期时用主题色（选中态跟行文字同色）；有逾期时换成告警红并加一个
+  /// 感叹号，让「有过期未复盘」在扫一眼侧边栏时就能区分出来。读库未完成 / 读
+  /// 失败 / 没有待复盘时都不占位。
+  Widget _buildDecisionCountBadge(
+    BuildContext context, {
+    required bool isSelected,
+    required bool isDarkMode,
+  }) {
+    if (_pendingDecisionCount <= 0) {
+      return const SizedBox.shrink();
+    }
+    final overdue = _overdueDecisionCount;
+    final hasOverdue = overdue > 0;
+    final color = hasOverdue
+        ? AppTheme.errorColor
+        : (isSelected
+            ? _selectedForeground(isDarkMode)
+            : (isDarkMode
+                ? AppTheme.primaryLightColor
+                : AppTheme.primaryColor));
+    final label = _pendingDecisionCount > 99 ? '99+' : '$_pendingDecisionCount';
+    final message = hasOverdue
+        ? _localizedText(
+            context,
+            zh: '$_pendingDecisionCount 条决策待复盘，其中 $overdue 条已逾期',
+            en: '$_pendingDecisionCount pending review, $overdue overdue',
+          )
+        : _localizedText(
+            context,
+            zh: '$_pendingDecisionCount 条决策待复盘',
+            en: '$_pendingDecisionCount pending review',
+          );
+
+    return Tooltip(
+      message: message,
+      child: Container(
+        key: const ValueKey('sidebarDecisionPendingBadge'),
+        constraints: const BoxConstraints(minWidth: 22),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: isDarkMode ? 0.24 : 0.12),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasOverdue) ...[
+              Icon(Icons.priority_high_rounded, size: 12, color: color),
+              const SizedBox(width: 1),
+            ],
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.15,
+                letterSpacing: 0,
+                color: color,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildTagTree({
@@ -1308,6 +1410,70 @@ class _SidebarState extends State<Sidebar> {
     return filter == null || filter == active;
   }
 
+  /// Provider 的通知大多与写库无关（翻页、切筛选），只认语料版本号。
+  void _onAppProviderChanged() {
+    if (!mounted) {
+      return;
+    }
+    if (_decisionRevision == DatabaseService.notesRevision) {
+      return;
+    }
+    if (_decisionCountLoading) {
+      _decisionCountRefreshQueued = true;
+      return;
+    }
+    unawaited(_loadDecisionCounts());
+  }
+
+  /// 刷新「原则与决策」的待复盘 / 逾期角标。
+  ///
+  /// 读失败时保留上一次的角标而不是清零：一次读库失败不能表现成「没有待
+  /// 复盘」。快照飞在路上的时候又写库了，就把这份结果丢掉、排队重读，避免
+  /// 把旧数字显示出来。抽屉关掉（State 销毁）后回来的结果一律丢弃。
+  Future<void> _loadDecisionCounts() async {
+    final config = _appProvider.appConfig.sidebarConfig;
+    if (!config.isItemVisible(SidebarMenuItem.principlesDecisions.id)) {
+      // 菜单项被用户关掉了，算出来也没人看。
+      return;
+    }
+    if (_decisionCountLoading) {
+      _decisionCountRefreshQueued = true;
+      return;
+    }
+    _decisionCountLoading = true;
+    final revision = DatabaseService.notesRevision;
+    try {
+      final notes = await _appProvider.loadAllNotesSnapshot();
+      if (!mounted) {
+        return;
+      }
+      if (revision != DatabaseService.notesRevision) {
+        // 快照已过期，别拿旧数据覆盖角标。
+        _decisionCountRefreshQueued = true;
+        return;
+      }
+      final pending = PrincipleDecisionHelper.countPendingDecisions(notes);
+      final overdue = PrincipleDecisionHelper.countDueDecisions(notes);
+      _decisionRevision = revision;
+      if (pending == _pendingDecisionCount &&
+          overdue == _overdueDecisionCount) {
+        return;
+      }
+      setState(() {
+        _pendingDecisionCount = pending;
+        _overdueDecisionCount = overdue;
+      });
+    } on Object catch (e) {
+      debugPrint('Sidebar: 统计待复盘决策失败: $e');
+    } finally {
+      _decisionCountLoading = false;
+      if (_decisionCountRefreshQueued && mounted) {
+        _decisionCountRefreshQueued = false;
+        unawaited(_loadDecisionCounts());
+      }
+    }
+  }
+
   // 🎯 动态生成菜单项（基于用户配置）
   List<Widget> _buildDynamicMenuItems(
     BuildContext context,
@@ -1317,6 +1483,7 @@ class _SidebarState extends State<Sidebar> {
   ) {
     final items = <Widget>[];
     final visibleMenuItems = config.getOrderedVisibleItems();
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final activeMediaFilter =
         Provider.of<AppProvider>(context, listen: false).mediaFilter;
 
@@ -1357,18 +1524,26 @@ class _SidebarState extends State<Sidebar> {
         continue;
       }
 
+      final isSelected = _isMenuItemSelected(
+        menuItem,
+        currentPath,
+        activeMediaFilter,
+      );
       items.add(
         _buildMenuItem(
           context: context,
           icon: menuItem.icon as IconData,
           title: _getMenuItemTitle(context, menuItem),
           path: menuItem.path,
-          isSelected: _isMenuItemSelected(
-            menuItem,
-            currentPath,
-            activeMediaFilter,
-          ),
+          isSelected: isSelected,
           index: menuIndex++,
+          trailing: menuItem.id == SidebarMenuItem.principlesDecisions.id
+              ? _buildDecisionCountBadge(
+                  context,
+                  isSelected: isSelected,
+                  isDarkMode: isDarkMode,
+                )
+              : null,
           onTapExtra: menuItem.mediaFilter == null
               ? null
               : () => unawaited(
@@ -1596,6 +1771,8 @@ class _SidebarState extends State<Sidebar> {
         return l10n?.allTags ?? '全部标签';
       case 'periodic_review':
         return l10n?.periodicReview ?? '周期回顾';
+      case 'principles_decisions':
+        return l10n?.principlesDecisions ?? '原则与决策';
       case 'settings':
         return l10n?.settings ?? '设置';
       default:

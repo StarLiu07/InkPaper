@@ -31,6 +31,7 @@ import 'package:inkpaper/screens/onboarding_screen.dart';
 import 'package:inkpaper/screens/performance_dashboard_screen.dart';
 import 'package:inkpaper/screens/periodic_review_screen.dart';
 import 'package:inkpaper/screens/preferences_screen.dart';
+import 'package:inkpaper/screens/principles_decisions_screen.dart';
 
 import 'package:inkpaper/screens/random_review_screen.dart';
 import 'package:inkpaper/screens/random_walk_screen.dart';
@@ -542,6 +543,18 @@ class AppRouter {
             child: const AiInsightScreen(),
           );
         },
+      ),
+
+      // 🎯 主功能页面 - 原则与决策工作台
+      // 顶级路由，和随机回顾 / 周期回顾同级：从侧边栏进，走交叉溶解转场。
+      GoRoute(
+        path: '/principles-decisions',
+        name: 'principlesDecisions',
+        pageBuilder: (context, state) => buildDrawerTransition(
+          context: context,
+          state: state,
+          child: const PrinciplesDecisionsScreen(),
+        ),
       ),
 
       // 🎯 主功能页面 - 全部标签（Tab式主页之一）

@@ -57,6 +57,13 @@ enum SidebarMenuItem {
     Icons.auto_awesome_outlined,
     true,
   ),
+  principlesDecisions(
+    'principles_decisions',
+    '原则与决策',
+    '/principles-decisions',
+    Icons.balance_outlined,
+    true,
+  ),
   settings('settings', '设置', '/settings', Icons.settings_outlined, true);
 
   const SidebarMenuItem(
@@ -101,6 +108,8 @@ enum SidebarMenuItem {
         return l10n?.periodicReview ?? label;
       case 'ai_insight':
         return l10n?.aiInsight ?? label;
+      case 'principles_decisions':
+        return l10n?.principlesDecisions ?? label;
       case 'settings':
         return l10n?.settings ?? label;
       default:
@@ -140,6 +149,13 @@ class SidebarConfig {
     // 🎯 迁移逻辑：确保新增的菜单项（如 settings）被添加到旧配置中
     final allItemIds = SidebarMenuItem.values.map((item) => item.id).toList();
 
+    // 「原则与决策」是本版新增项：老配置里根本没这个 id，要一次性插到
+    // 「设置」前面。两个列表里已经出现过的配置视为迁移完成，完全不动 ——
+    // 用户可能把它拖到别处或直接关掉，再「纠正」一次等于改人家的设置。
+    final newItemId = SidebarMenuItem.principlesDecisions.id;
+    final alreadyMigrated = (savedVisibleItems?.contains(newItemId) ?? false) ||
+        (savedItemOrder?.contains(newItemId) ?? false);
+
     if (savedVisibleItems != null) {
       // 已被移除的菜单项（如「帮助中心」）要从旧配置里清掉，否则会留下脏 id
       savedVisibleItems.removeWhere((id) => !allItemIds.contains(id));
@@ -149,6 +165,9 @@ class SidebarConfig {
           // 新增的菜单项默认添加到可见列表
           savedVisibleItems.add(itemId);
         }
+      }
+      if (!alreadyMigrated) {
+        _insertBeforeSettings(savedVisibleItems, newItemId);
       }
     }
 
@@ -181,6 +200,10 @@ class SidebarConfig {
           savedItemOrder.insert(savedItemOrder.indexOf(settingsId), id);
         }
       }
+
+      if (!alreadyMigrated) {
+        _insertBeforeSettings(savedItemOrder, newItemId);
+      }
     }
 
     return SidebarConfig(
@@ -189,6 +212,19 @@ class SidebarConfig {
       visibleItems: savedVisibleItems,
       itemOrder: savedItemOrder,
     );
+  }
+
+  /// 把新增菜单项插到「设置」前面；没有「设置」时退回追加到末尾。
+  ///
+  /// 只用于一次性迁移，不参与读取路径：已经迁移过的配置直接原样返回。
+  static void _insertBeforeSettings(List<String> ids, String itemId) {
+    ids.remove(itemId);
+    final settingsIndex = ids.indexOf(SidebarMenuItem.settings.id);
+    if (settingsIndex >= 0) {
+      ids.insert(settingsIndex, itemId);
+    } else {
+      ids.add(itemId);
+    }
   }
 
   final bool showHeatmap; // 是否显示活动记录
