@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.157] - 2026-12-07
+
+### Added
+
+- **Principle library**: Organize principles by category and keep their revision history.
+- **Decision journal**: Record choices and reasons, set reminders, and review outcomes.
+- **AI principle review**: Check which principles a proposed decision might break.
+
 ## [1.1.156] - 2026-12-05
 
 ### Improved
