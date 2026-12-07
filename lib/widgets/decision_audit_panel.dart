@@ -21,11 +21,22 @@ class DecisionAuditPanel extends StatefulWidget {
     super.key,
     this.getOptions,
     this.getChoice,
+    this.notesReady = true,
+    this.notesLoadFailed = false,
     this.auditService = const DecisionAuditService(),
   });
 
   /// 全量笔记（复盘召回原则与历史老坑都靠它）。
   final List<Note> allNotes;
+
+  /// 全量笔记快照是否已就绪。
+  ///
+  /// 父级异步读取全库时，`allNotes` 在读完前只是一个空列表；此时开始审视
+  /// 会得到「一条原则都没命中」的假结论，所以必须先等它就绪。
+  final bool notesReady;
+
+  /// 全量笔记快照是否读取失败（区别于「确实没有生效原则」）。
+  final bool notesLoadFailed;
 
   /// 实时读取决策困境。
   final String Function() getDilemma;
@@ -58,6 +69,14 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
   bool _followUpRunning = false;
   bool _adopted = false;
   bool _notConfigured = false;
+
+  /// 递增的请求序号：回包时序号变了说明已被新一轮审视 / 追问取代，直接丢弃，
+  /// 免得旧结果挂到新快照下串台。
+  int _auditSeq = 0;
+  int _followUpSeq = 0;
+
+  static const String _notesLoadingHint = '原则还在读取，请稍候再开始审视';
+  static const String _notesLoadFailedHint = '原则列表加载失败，请先重新加载再审视';
 
   String _streamingContent = '';
   String _streamingReasoning = '';
@@ -118,7 +137,8 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
               ),
               TextButton.icon(
                 key: const Key('decision-audit-start-button'),
-                onPressed: _running ? null : _startAudit,
+                // 追问未回包时重新审视会让追问结果挂到新快照下，先禁用。
+                onPressed: (_running || _followUpRunning) ? null : _startAudit,
                 icon: _running
                     ? const SizedBox(
                         width: 14,
@@ -307,6 +327,9 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
   }
 
   Future<void> _startAudit() async {
+    if (_running || _followUpRunning) {
+      return;
+    }
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final dilemma = widget.getDilemma().trim();
@@ -314,10 +337,22 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
       setState(() => _hint = l10n.decisionAuditNeedDilemma);
       return;
     }
+    // 全库快照没读完就审视等于拿空列表当「没有原则」，宁可先拦住。
+    if (widget.notesLoadFailed) {
+      setState(() => _hint = _notesLoadFailedHint);
+      return;
+    }
+    if (!widget.notesReady) {
+      setState(() => _hint = _notesLoadingHint);
+      return;
+    }
     final config = Provider.of<AppProvider>(
       context,
       listen: false,
     ).appConfig;
+    final requestId = ++_auditSeq;
+    // 新审视会让上一轮追问的上下文失效，先把在途追问请求作废。
+    _followUpSeq++;
     setState(() {
       _running = true;
       _hint = null;
@@ -327,6 +362,9 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
       _adopted = false;
       _streamingContent = '';
       _streamingReasoning = '';
+      _followUpRunning = false;
+      _followUpStreamingContent = '';
+      _followUpStreamingReasoning = '';
       _initialResult = null;
       _snapshot = null;
       _rounds.clear();
@@ -337,9 +375,10 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
       allNotes: widget.allNotes,
       options: widget.getOptions?.call(),
       choice: widget.getChoice?.call(),
-      onProgress: _onInitialProgress,
+      onProgress: (delta, {required reasoning}) =>
+          _onInitialProgress(requestId, delta, reasoning: reasoning),
     );
-    if (!mounted) {
+    if (!mounted || requestId != _auditSeq) {
       return;
     }
     setState(() {
@@ -357,8 +396,12 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
     });
   }
 
-  void _onInitialProgress(String delta, {required bool reasoning}) {
-    if (!mounted) {
+  void _onInitialProgress(
+    int requestId,
+    String delta, {
+    required bool reasoning,
+  }) {
+    if (!mounted || requestId != _auditSeq) {
       return;
     }
     setState(() {
@@ -370,8 +413,12 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
     });
   }
 
-  void _onFollowUpProgress(String delta, {required bool reasoning}) {
-    if (!mounted) {
+  void _onFollowUpProgress(
+    int requestId,
+    String delta, {
+    required bool reasoning,
+  }) {
+    if (!mounted || requestId != _followUpSeq) {
       return;
     }
     setState(() {
@@ -385,8 +432,9 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
 
   Future<void> _sendFollowUp() async {
     final snapshot = _snapshot;
+    final initial = _initialResult;
     final question = _followUpController.text.trim();
-    if (_followUpRunning || snapshot == null || question.isEmpty) {
+    if (_followUpRunning || _running || snapshot == null || question.isEmpty) {
       return;
     }
     final l10n = AppLocalizationsSimple.of(context) ??
@@ -396,6 +444,14 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
       listen: false,
     ).appConfig;
     final history = <DecisionAuditTurn>[
+      // 首轮审视回复是追问的上下文起点：缺了它，模型就看不到自己上一轮
+      // 到底说了什么，容易把刚给过的判断再推翻一遍。
+      if (initial != null && initial.rawText.trim().isNotEmpty)
+        DecisionAuditTurn(
+          role: 'assistant',
+          content: initial.rawText,
+          reasoning: initial.reasoning,
+        ),
       for (final round in _rounds) ...[
         DecisionAuditTurn(role: 'user', content: round.question),
         DecisionAuditTurn(
@@ -405,6 +461,8 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
         ),
       ],
     ];
+    final requestId = ++_followUpSeq;
+    final auditRequestId = _auditSeq;
     setState(() {
       _followUpRunning = true;
       _followUpError = null;
@@ -416,9 +474,11 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
       contextSnapshot: snapshot,
       history: history,
       question: question,
-      onProgress: _onFollowUpProgress,
+      onProgress: (delta, {required reasoning}) =>
+          _onFollowUpProgress(requestId, delta, reasoning: reasoning),
     );
-    if (!mounted) {
+    // 已被新一轮审视 / 追问取代的旧回包直接丢弃。
+    if (!mounted || requestId != _followUpSeq || auditRequestId != _auditSeq) {
       return;
     }
     setState(() {

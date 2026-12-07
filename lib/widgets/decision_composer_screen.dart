@@ -82,6 +82,7 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
 
   List<Note> _allNotes = const [];
   bool _notesLoaded = false;
+  bool _notesLoadFailed = false;
   bool _saving = false;
 
   String? _titleError;
@@ -151,6 +152,8 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
               const SizedBox(height: 14),
               DecisionAuditPanel(
                 allNotes: _allNotes,
+                notesReady: _notesLoaded,
+                notesLoadFailed: _notesLoadFailed,
                 getDilemma: () => _dilemmaController.text,
                 getOptions: () => _optionsController.text,
                 getChoice: () => _choiceController.text,
@@ -380,6 +383,26 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
+          )
+        else if (_notesLoadFailed)
+          // 读取失败不能伪装成「还没有生效中的原则」，否则用户会以为原则没了。
+          Row(
+            key: const Key('decision-notes-load-failed'),
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.loadFailed,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const Key('decision-notes-reload-button'),
+                onPressed: _saving ? null : _reloadAllNotes,
+                child: Text(l10n.retry),
+              ),
+            ],
           )
         else if (activePrinciples.isEmpty)
           Text(
@@ -727,13 +750,29 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
       setState(() {
         _allNotes = notes;
         _notesLoaded = true;
+        _notesLoadFailed = false;
       });
     } on Object {
       if (!mounted) {
         return;
       }
-      setState(() => _notesLoaded = true);
+      // 保留失败标记：主界面提示重试，审视面板也不允许拿空列表开审。
+      setState(() {
+        _notesLoadFailed = true;
+        _notesLoaded = true;
+      });
     }
+  }
+
+  void _reloadAllNotes() {
+    if (_notesLoaded && !_notesLoadFailed) {
+      return;
+    }
+    setState(() {
+      _notesLoaded = false;
+      _notesLoadFailed = false;
+    });
+    unawaited(_loadAllNotes());
   }
 
   DateTime _now() => widget.nowProvider?.call() ?? DateTime.now();
