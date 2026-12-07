@@ -27,6 +27,7 @@ class UpdateInstaller {
   static String? _cachedVersion;
 
   UpdateDownloadService? _activeDownload;
+  bool _cancelled = false;
 
   /// 当前是否有下载在跑。
   bool get isDownloading => _activeDownload != null;
@@ -66,8 +67,12 @@ class UpdateInstaller {
     List<Uri>? fallbackUrls,
     void Function(UpdateDownloadProgress progress)? onProgress,
   }) async {
+    _cancelled = false;
     final cached =
         cachedApkFor(result.latestVersion) ?? await findDownloadedApk(result);
+    if (_cancelled) {
+      throw const UpdateDownloadException('已取消下载');
+    }
     if (cached != null) {
       final size = cached.lengthSync();
       _log.info(
@@ -147,6 +152,7 @@ class UpdateInstaller {
 
   /// 中止正在进行的下载。
   void cancel() {
+    _cancelled = true;
     _activeDownload?.cancel();
   }
 

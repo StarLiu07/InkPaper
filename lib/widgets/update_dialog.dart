@@ -355,6 +355,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
   }
 
   Future<void> _startDownload() async {
+    if (_inFlight != null) {
+      return;
+    }
     final attempt = ++_attempt;
     widget.lock.holdDownload();
     setState(() {
