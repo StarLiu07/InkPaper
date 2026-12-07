@@ -10,7 +10,7 @@ class InkPaperCli {
   static const String _cloudVerifyAppId = '10002';
   static const String _cloudVerifyAppKey = 'RLu4EGglybXSgRzK';
   static const String _androidReleaseCertSha256 =
-      'D0:99:DD:07:FE:66:B0:A2:DD:6E:7E:CC:16:62:D9:1F:96:DF:9E:03:67:4E:55:6A:9E:60:FB:6C:67:AF:56:C1';
+      '91:61:4E:B8:A7:0F:F3:A5:E1:33:B1:56:9C:FE:E2:0E:FD:DF:DB:E1:03:4C:C3:D4:74:5C:A7:29:8B:E3:6E:8B';
 
   Future<int> run(List<String> args) async {
     if (args.isEmpty || args.first == 'help' || args.first == '--help') {
@@ -123,8 +123,8 @@ class InkPaperCli {
 
     await _assertFileContains(
       'android/app/build.gradle',
-      'applicationId "com.didichou.inkpaper"',
-      'Android applicationId must stay com.didichou.inkpaper.',
+      'applicationId "com.starliu07.inkpaper"',
+      'Android applicationId must stay com.starliu07.inkpaper.',
     );
     await _assertFileContains(
       'android/app/build.gradle',
@@ -172,11 +172,6 @@ class InkPaperCli {
     // 注销入口（原 accountDeletionUrl 常量与 /account-deletion 页面已于
     // 2026-11-14 移除，见 PROGRESS.md）。这里只保留「不要把账号注销相关配置
     // 硬编码进其他页面」这一历史约束的说明。
-    await _assertFileContains(
-      '.github/workflows/release.yml',
-      'android-aab',
-      'Release workflow must build the Play Store AAB.',
-    );
     await _assertFileContains(
       '.github/workflows/release.yml',
       r'::error::Missing release secret(s): ${missing[*]}',

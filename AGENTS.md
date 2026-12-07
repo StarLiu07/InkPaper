@@ -41,7 +41,7 @@
 - 仅维护 Android 单平台，不新增 iOS/macOS/Windows/Linux/Web 工程目录或跨平台分支代码。
 - 保留 `pubspec.yaml` 中 `dependency_overrides` 对 `video_player_android: 2.12.2` 的钉选（`2.13.0` 在当前 Kotlin 编译选项下会导致 Android 构建失败；升级前必须实测 `build android-release`）。
 - 禁止触碰 `key/` 与本地签名材料目录；不执行未授权的 `dart tool/inkpaper.dart release` 打 tag 或推送发布。
-- 上游官方发版校验（`dart tool/inkpaper.dart store-check`）中的包名、Gitee 镜像等规则仅供对照参考；个人二开如需改包名或调整版本，按需修改并同步更新本文件。
+- 本仓库是个人 Fork（`StarLiu07/InkPaper`）：`applicationId = com.starliu07.inkpaper`、桌面名称 `InkPaper+`（Kotlin `namespace` 仍为 `com.didichou.inkpaper`，以便与官方原版共存且不影响其数据）；发版仅构建 Android APK 并发布到 `StarLiu07/InkPaper`，由 `dart tool/inkpaper.dart release vX.Y.Z` 触发，`store-check` 已按此约束校验包名与签名证书指纹。
 
 ## 扩展文档索引（按需读取）
 - [项目结构与构建指南](docs/PROJECT_STRUCTURE_AND_BUILD.md)：查找 `lib/` 模块职责与关键业务文件时读取（注意其中旧描述仍提及 ARB，实际以 `lib/l10n/translations.dart` 为准）。

@@ -26,7 +26,7 @@ env:
   # video_player_android 2.13.0 就是这么进来的）。
   PUB_HOSTED_URL: https://pub.flutter-io.cn
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  ANDROID_RELEASE_CERT_SHA256: "D0:99:DD:07:FE:66:B0:A2:DD:6E:7E:CC:16:62:D9:1F:96:DF:9E:03:67:4E:55:6A:9E:60:FB:6C:67:AF:56:C1"
+  ANDROID_RELEASE_CERT_SHA256: "91:61:4E:B8:A7:0F:F3:A5:E1:33:B1:56:9C:FE:E2:0E:FD:DF:DB:E1:03:4C:C3:D4:74:5C:A7:29:8B:E3:6E:8B"
   UMENG_ANDROID_APPKEY: ${{ secrets.UMENG_ANDROID_APPKEY }}
   UMENG_CHANNEL: ${{ secrets.UMENG_CHANNEL }}
   SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
@@ -201,16 +201,16 @@ jobs:
           test -n "$ANDROID_STORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
           test -n "$ANDROID_KEY_PASSWORD"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/inkpaper-new-release.keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/inkpaper-release.p12
           {
-            echo "storeFile=../inkpaper-new-release.keystore"
+            echo "storeFile=../inkpaper-release.p12"
             echo "storePassword=$ANDROID_STORE_PASSWORD"
             echo "keyAlias=$ANDROID_KEY_ALIAS"
             echo "keyPassword=$ANDROID_KEY_PASSWORD"
           } > android/key.properties
-          chmod 600 android/inkpaper-new-release.keystore android/key.properties
+          chmod 600 android/inkpaper-release.p12 android/key.properties
           keytool -exportcert \
-            -keystore android/inkpaper-new-release.keystore \
+            -keystore android/inkpaper-release.p12 \
             -alias "$ANDROID_KEY_ALIAS" \
             -storepass "$ANDROID_STORE_PASSWORD" \
             -rfc > android/release-cert.pem
@@ -226,12 +226,10 @@ jobs:
           fi
           openssl x509 -in android/release-cert.pem -outform DER -out android/release-cert.der
       - run: dart tool/inkpaper.dart build android-release
-      - run: dart tool/inkpaper.dart build android-aab
       - name: Verify Android package certificate
         shell: bash
         run: |
           set -euo pipefail
-          expected="$(echo "$ANDROID_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           python3 - <<'PY'
           from pathlib import Path
 
@@ -243,29 +241,16 @@ jobs:
               )
           print(f'{apk}: expected release certificate found')
           PY
-          aab_actual="$(
-            keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab \
-              | awk -F'SHA256: ' '/SHA256:/{print $2; exit}' \
-              | tr -d ':' \
-              | tr '[:upper:]' '[:lower:]'
-          )"
-          if [ "$aab_actual" != "$expected" ]; then
-            echo "Android AAB certificate fingerprint mismatch." >&2
-            exit 1
-          fi
-          echo "build/app/outputs/bundle/release/app-release.aab: expected release certificate found"
       - name: Rename Android package
         shell: bash
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/InkPaper-${{ needs.prepare.outputs.tag }}-android.apk"
-          cp build/app/outputs/bundle/release/app-release.aab "dist/InkPaper-${{ needs.prepare.outputs.tag }}-android.aab"
       - uses: actions/upload-artifact@v6
         with:
           name: android-release
           path: |
             dist/*.apk
-            dist/*.aab
 
   # 目前只发 Android。以后要恢复桌面端 / iOS，从 git 历史里把对应作业搬回来，
   # 并在这里把作业名加回 needs 与 files 列表。
@@ -298,11 +283,10 @@ jobs:
           body_path: dist/release_notes.md
           files: |
             dist/*.apk
-            dist/*.aab
           draft: false
           prerelease: false
 
-  # 大陆用户直连 GitHub 太慢，同步一份到 Gitee 镜像（代码 + tag + APK，不含 AAB）。
+  # 大陆用户直连 GitHub 太慢，同步一份到 Gitee 镜像（代码 + tag + APK）。
   #
   # 单独成 job 是为了能挂 concurrency：Gitee 的附件上传通道一次只能好好服务一个
   # 50MB 的上传，两个 run 同时推时后一个的 APK 会被挤掉，Release 建好了资产却是
