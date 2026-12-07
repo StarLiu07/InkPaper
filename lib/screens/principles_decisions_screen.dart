@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -8,10 +9,10 @@ import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
 import 'package:inkpaper/services/database_service.dart';
-import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/widgets/decision_composer_screen.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
+import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:inkpaper/widgets/principle_editor_sheet.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
@@ -27,6 +28,10 @@ enum _DecisionFilter { pendingReview, reviewed, all }
 /// 数据只从 [AppProvider.loadAllNotesSnapshot] 取全库快照：首页 `notes` 是
 /// 分页切片，用它筛原则会漏掉没滑到过的笔记，计数也会错。快照用
 /// [DatabaseService.notesRevision] 做轻缓存，只有真的写库了才静默重读。
+///
+/// 每次快照都会把标题、场景摘录、状态、统计与关联原则一次性算成
+/// [_PrincipleCardData] / [_DecisionCardData]，`build()` 里只做筛选、排序与
+/// 渲染，不再重复跑正则解析。
 class PrinciplesDecisionsScreen extends StatefulWidget {
   const PrinciplesDecisionsScreen({super.key, this.nowProvider});
 
@@ -51,10 +56,12 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
   late final TabController _tabController;
 
   List<Note> _allNotes = const <Note>[];
-  Map<String, PrincipleUsageStats> _principleStats =
-      const <String, PrincipleUsageStats>{};
-  Map<String, String> _noteTitles = const <String, String>{};
-  Set<String> _principleIds = const <String>{};
+  List<_PrincipleCardData> _principles = const <_PrincipleCardData>[];
+  List<_DecisionCardData> _decisions = const <_DecisionCardData>[];
+  Map<String, _PrincipleCardData> _principleCards =
+      const <String, _PrincipleCardData>{};
+  List<PrincipleTreeNode> _principleTree = const <PrincipleTreeNode>[];
+  int _pendingDecisionCount = 0;
 
   _PrincipleFilter _principleFilter = _PrincipleFilter.active;
   _DecisionFilter _decisionFilter = _DecisionFilter.pendingReview;
@@ -126,27 +133,92 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     try {
       final notes = await _provider.loadAllNotesSnapshot();
       final sorted = List<Note>.of(notes)..sort((a, b) => a.id.compareTo(b.id));
-      final ids = <String>{};
       final titles = <String, String>{};
-      final stats = <String, PrincipleUsageStats>{};
+      final principleIds = <String>{};
+      final principleNotes = <Note>[];
       for (final note in sorted) {
         titles[note.id] = PrincipleDecisionHelper.extractNoteTitle(note);
+        if (_isDeleted(note)) {
+          continue;
+        }
         if (PrincipleDecisionHelper.isPrincipleNote(note)) {
-          ids.add(note.id);
-          stats[note.id] = PrincipleDecisionHelper.computePrincipleStats(
-            note,
-            sorted,
-          );
+          principleIds.add(note.id);
+          principleNotes.add(note);
         }
       }
+
+      final principles = <_PrincipleCardData>[];
+      final principleCards = <String, _PrincipleCardData>{};
+      for (final note in principleNotes) {
+        final stats = PrincipleDecisionHelper.computePrincipleStats(
+          note,
+          sorted,
+        );
+        final category =
+            PrincipleDecisionHelper.extractPrincipleCategoryPath(note);
+        final title = titles[note.id] ?? note.id;
+        final data = _PrincipleCardData(
+          note: note,
+          title: title,
+          scenario: PrincipleDecisionHelper.extractPrincipleScenario(
+            note.content,
+          ),
+          status: PrincipleDecisionHelper.getPrincipleStatus(note),
+          followedCount: stats.followedCount,
+          violatedCount: stats.violatedCount,
+          evidenceCount: stats.evidenceCount,
+          searchText:
+              '$title\n${category ?? ''}\n${note.content}'.toLowerCase(),
+        );
+        principles.add(data);
+        principleCards[note.id] = data;
+      }
+
+      final decisions = <_DecisionCardData>[];
+      for (final note in sorted) {
+        if (_isDeleted(note) || !PrincipleDecisionHelper.isDecisionNote(note)) {
+          continue;
+        }
+        final title = titles[note.id] ?? note.id;
+        final links = <_DecisionLinkView>[
+          for (final link in PrincipleDecisionHelper.parseDecisionLinks(
+            note.content,
+            knownPrincipleIds: principleIds,
+          ))
+            _DecisionLinkView(
+              principleId: link.principleId,
+              title: link.title.isNotEmpty
+                  ? link.title
+                  : (titles[link.principleId] ?? link.principleId),
+              violated: link.kind == PrincipleRelationKind.violated,
+            ),
+        ];
+        decisions.add(
+          _DecisionCardData(
+            note: note,
+            title: title,
+            status: PrincipleDecisionHelper.getDecisionStatus(note),
+            attribution: PrincipleDecisionHelper.parseDecisionAttribution(
+              note.content,
+            ),
+            links: links,
+            searchText: '$title\n${note.content}'.toLowerCase(),
+          ),
+        );
+      }
+
       if (!mounted) {
         return;
       }
       setState(() {
         _allNotes = sorted;
-        _principleIds = ids;
-        _noteTitles = titles;
-        _principleStats = stats;
+        _principles = List<_PrincipleCardData>.unmodifiable(principles);
+        _decisions = List<_DecisionCardData>.unmodifiable(decisions);
+        _principleCards =
+            Map<String, _PrincipleCardData>.unmodifiable(principleCards);
+        _principleTree =
+            PrincipleDecisionHelper.buildPrincipleCategoryTree(principleNotes);
+        _pendingDecisionCount = decisions.where((data) => data.pending).length;
         _loadedRevision = revision;
         _loadedOnce = true;
         _loadFailed = false;
@@ -241,27 +313,40 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     });
   }
 
+  void _resetPrincipleFilters() {
+    _principleSearchController.clear();
+    setState(() {
+      _principleFilter = _PrincipleFilter.all;
+      _principleQuery = '';
+    });
+  }
+
+  void _resetDecisionFilters() {
+    _decisionSearchController.clear();
+    setState(() {
+      _decisionFilter = _DecisionFilter.all;
+      _decisionQuery = '';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final backgroundColor =
-        isDark ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final pendingCount = PrincipleDecisionHelper.countPendingDecisions(
-      _allNotes,
-    );
+    final now = _now;
+    final pendingCount = _pendingDecisionCount;
+    final overdueCount = _decisions.where((data) => data.isOverdue(now)).length;
     final decisionsLabel = pendingCount > 0
-        ? (l10n.decisionsTabWithCount(pendingCount))
+        ? l10n.decisionsTabWithCount(pendingCount)
         : l10n.decisionsTab;
 
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: backgroundColor,
+      backgroundColor: theme.scaffoldBackgroundColor,
       drawer: const Sidebar(),
       appBar: AppBar(
-        backgroundColor: backgroundColor,
+        backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -269,37 +354,55 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
         leading: IconButton(
           key: const Key('principles-decisions-drawer-button'),
           icon: const Icon(Icons.menu),
+          tooltip: l10n.drawerOpenTooltip,
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
         title: Text(
           l10n.principlesDecisions,
-          style: TextStyle(
-            fontSize: 18,
+          style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w600,
-            color: isDark
-                ? AppTheme.darkTextPrimaryColor
-                : AppTheme.textPrimaryColor,
           ),
         ),
         bottom: TabBar(
           controller: _tabController,
-          labelColor: theme.colorScheme.primary,
-          unselectedLabelColor:
-              isDark ? AppTheme.darkTextSecondaryColor : Colors.grey,
           indicatorColor: theme.colorScheme.primary,
           tabs: [
             Tab(key: const Key('principles-tab'), text: l10n.principlesTab),
-            Tab(key: const Key('decisions-tab'), text: decisionsLabel),
+            Tab(
+              key: const Key('decisions-tab'),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(decisionsLabel),
+                  if (overdueCount > 0) ...[
+                    const SizedBox(width: 6),
+                    Semantics(
+                      label: l10n.decisionStatusOverdue,
+                      child: Icon(
+                        Icons.circle,
+                        key: const Key('decisions-tab-overdue-dot'),
+                        size: 8,
+                        color: PrincipleDecisionPalette.resolve(
+                          theme,
+                          PrincipleDecisionSemanticTone.error,
+                        ).foreground,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),
-      body: _buildBody(l10n, isDark),
+      body: _buildBody(l10n, now, overdueCount),
       floatingActionButton: FloatingActionButton.extended(
         key: Key(
           _tabController.index == 0
               ? 'principle-create-fab'
               : 'decision-create-fab',
         ),
+        shape: const StadiumBorder(),
         onPressed: _tabController.index == 0
             ? () => unawaited(_createPrinciple())
             : () => unawaited(_createDecision()),
@@ -313,49 +416,66 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     );
   }
 
-  Widget _buildBody(AppLocalizationsSimple l10n, bool isDark) {
+  Widget _buildBody(
+    AppLocalizationsSimple l10n,
+    DateTime now,
+    int overdueCount,
+  ) {
     if (_loading && !_loadedOnce) {
       return const Center(child: CircularProgressIndicator());
     }
     if (_loadFailed && _allNotes.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.principleEmpty, style: const TextStyle(fontSize: 15)),
-            const SizedBox(height: 8),
-            TextButton(
-              key: const Key('principles-decisions-retry'),
-              onPressed: () => unawaited(_loadSnapshot(showLoading: true)),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      );
+      return _buildLoadFailedState(l10n);
     }
     return TabBarView(
       controller: _tabController,
       children: [
-        _buildPrinciplesTab(l10n, isDark),
-        _buildDecisionsTab(l10n, isDark),
+        _buildPrinciplesTab(l10n, overdueCount),
+        _buildDecisionsTab(l10n, now),
       ],
+    );
+  }
+
+  Widget _buildLoadFailedState(AppLocalizationsSimple l10n) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 36,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.principlesDecisionsLoadFailed,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              key: const Key('principles-decisions-retry'),
+              onPressed: () => unawaited(_loadSnapshot(showLoading: true)),
+              child: Text(l10n.retry),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   // ── 原则库 ──────────────────────────────────────────────────────────────
 
-  Widget _buildPrinciplesTab(AppLocalizationsSimple l10n, bool isDark) {
-    final principles = _visiblePrinciples();
-    final tree = PrincipleDecisionHelper.buildPrincipleCategoryTree(principles);
-    final children = tree.isEmpty
-        ? <Widget>[
-            _EmptyState(
-              key: const Key('principle-empty-state'),
-              title: l10n.principleEmpty,
-              hint: l10n.principleEmptyHint,
-            ),
-          ]
-        : _buildTreeNodes(tree, l10n, isDark);
+  Widget _buildPrinciplesTab(
+    AppLocalizationsSimple l10n,
+    int overdueCount,
+  ) {
+    final items = _buildPrincipleItems(l10n, overdueCount);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -363,11 +483,12 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Wrap(
             spacing: 8,
-            runSpacing: 4,
+            runSpacing: 8,
             children: [
               _filterChip(
                 key: const Key('principle-filter-active'),
                 label: l10n.principleStatusActive,
+                count: _principleCount(PrincipleStatus.active),
                 selected: _principleFilter == _PrincipleFilter.active,
                 onSelected: () =>
                     setState(() => _principleFilter = _PrincipleFilter.active),
@@ -375,6 +496,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
               _filterChip(
                 key: const Key('principle-filter-draft'),
                 label: l10n.principleStatusDraft,
+                count: _principleCount(PrincipleStatus.draft),
                 selected: _principleFilter == _PrincipleFilter.draft,
                 onSelected: () =>
                     setState(() => _principleFilter = _PrincipleFilter.draft),
@@ -382,6 +504,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
               _filterChip(
                 key: const Key('principle-filter-deprecated'),
                 label: l10n.principleStatusDeprecated,
+                count: _principleCount(PrincipleStatus.deprecated),
                 selected: _principleFilter == _PrincipleFilter.deprecated,
                 onSelected: () => setState(
                   () => _principleFilter = _PrincipleFilter.deprecated,
@@ -390,6 +513,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
               _filterChip(
                 key: const Key('principle-filter-all'),
                 label: l10n.filterAll,
+                count: _principles.length,
                 selected: _principleFilter == _PrincipleFilter.all,
                 onSelected: () =>
                     setState(() => _principleFilter = _PrincipleFilter.all),
@@ -397,38 +521,74 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             ],
           ),
         ),
-        _buildSearchField(
-          key: const Key('principle-search-field'),
-          controller: _principleSearchController,
-          hintText: l10n.principleSearchHint,
-          onChanged: (value) => setState(() => _principleQuery = value),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _loadSnapshot,
-            child: ListView(
-              key: const PageStorageKey<String>('principles-workbench-list'),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-              children: children,
-            ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: PdSearchField(
+            fieldKey: const Key('principle-search-field'),
+            controller: _principleSearchController,
+            hintText: l10n.principleSearchHint,
+            clearTooltip: l10n.clearSearchTooltip,
+            onChanged: (value) => setState(() => _principleQuery = value),
           ),
+        ),
+        _buildVirtualizedList(
+          storageKey: const PageStorageKey<String>('principles-workbench-list'),
+          items: items,
+          l10n: l10n,
+          now: _now,
         ),
       ],
     );
   }
 
-  List<Note> _visiblePrinciples() {
+  int _principleCount(PrincipleStatus status) =>
+      _principles.where((data) => data.status == status).length;
+
+  List<_WorkbenchListItem> _buildPrincipleItems(
+    AppLocalizationsSimple l10n,
+    int overdueCount,
+  ) {
+    final items = <_WorkbenchListItem>[
+      if (overdueCount > 0) _OverdueBannerItem(overdueCount: overdueCount),
+    ];
+    if (_principles.isEmpty) {
+      items.add(
+        _EmptyItem(
+          emptyKey: const Key('principle-empty-state'),
+          title: l10n.principleEmpty,
+          hint: l10n.principleEmptyHint,
+        ),
+      );
+      return items;
+    }
+    final visible = _visiblePrinciples();
+    if (visible.isEmpty) {
+      items.add(
+        _EmptyItem(
+          emptyKey: const Key('principle-empty-state'),
+          title: l10n.filterNoMatches,
+          icon: Icons.filter_alt_off_outlined,
+          actionLabel: l10n.clearFilterAndSearch,
+          onAction: _resetPrincipleFilters,
+        ),
+      );
+      return items;
+    }
+    final visibleIds = <String>{
+      for (final data in visible) data.note.id,
+    };
+    items.addAll(_flattenTree(_principleTree, 0, visibleIds).items);
+    return items;
+  }
+
+  List<_PrincipleCardData> _visiblePrinciples() {
     final query = _principleQuery.trim().toLowerCase();
-    return _allNotes.where((note) {
-      if (!PrincipleDecisionHelper.isPrincipleNote(note)) {
-        return false;
-      }
-      final status = PrincipleDecisionHelper.getPrincipleStatus(note);
+    return _principles.where((data) {
       final matchesStatus = switch (_principleFilter) {
-        _PrincipleFilter.active => status == PrincipleStatus.active,
-        _PrincipleFilter.draft => status == PrincipleStatus.draft,
-        _PrincipleFilter.deprecated => status == PrincipleStatus.deprecated,
+        _PrincipleFilter.active => data.status == PrincipleStatus.active,
+        _PrincipleFilter.draft => data.status == PrincipleStatus.draft,
+        _PrincipleFilter.deprecated =>
+          data.status == PrincipleStatus.deprecated,
         _PrincipleFilter.all => true,
       };
       if (!matchesStatus) {
@@ -437,204 +597,108 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
       if (query.isEmpty) {
         return true;
       }
-      final category =
-          PrincipleDecisionHelper.extractPrincipleCategoryPath(note)
-                  ?.toLowerCase() ??
-              '';
-      return PrincipleDecisionHelper.extractNoteTitle(note)
-              .toLowerCase()
-              .contains(query) ||
-          note.content.toLowerCase().contains(query) ||
-          category.contains(query);
+      return data.searchText.contains(query);
     }).toList(growable: false);
   }
 
-  List<Widget> _buildTreeNodes(
+  /// 把分类树按当前筛选展平成强类型列表项，交给 `ListView.builder` 按需构建。
+  ({List<_WorkbenchListItem> items, int visibleCount}) _flattenTree(
     List<PrincipleTreeNode> nodes,
-    AppLocalizationsSimple l10n,
-    bool isDark, {
-    int depth = 0,
-  }) {
-    final widgets = <Widget>[];
+    int depth,
+    Set<String> visibleIds,
+  ) {
+    final items = <_WorkbenchListItem>[];
+    var visibleCount = 0;
     for (final node in nodes) {
-      final isUncategorized = node.fullPath.isEmpty;
-      final toggleKey = Key(
-        'principle-tree-toggle-'
-        '${isUncategorized ? 'uncategorized' : node.fullPath}',
-      );
-      final label = isUncategorized
-          ? l10n.principleUncategorized
-          : '#原则/${node.fullPath}';
-      final collapsed = _collapsedPaths.contains(node.fullPath);
-      widgets.add(
-        Padding(
-          padding: EdgeInsets.only(
-            left: depth * 12.0,
-            top: depth == 0 ? 10 : 4,
-            bottom: 2,
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                key: toggleKey,
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  collapsed ? Icons.chevron_right : Icons.expand_more,
-                  size: 20,
-                  color: isDark
-                      ? AppTheme.darkTextSecondaryColor
-                      : AppTheme.textSecondaryColor,
-                ),
-                onPressed: () => _togglePath(node.fullPath),
-              ),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? AppTheme.darkTextPrimaryColor
-                        : AppTheme.textPrimaryColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '${node.totalCount}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark
-                      ? AppTheme.darkTextSecondaryColor
-                      : AppTheme.textSecondaryColor,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (collapsed) {
+      final direct = <_PrincipleCardData>[
+        for (final note in node.directPrinciples)
+          if (visibleIds.contains(note.id)) _principleCards[note.id]!,
+      ];
+      final subtree = _flattenTree(node.children, depth + 1, visibleIds);
+      final nodeCount = direct.length + subtree.visibleCount;
+      if (nodeCount == 0) {
         continue;
       }
-      for (final principle in node.directPrinciples) {
-        widgets.add(
-          Padding(
-            padding: EdgeInsets.only(left: depth * 12.0),
-            child: _buildPrincipleCard(principle, l10n, isDark),
-          ),
-        );
+      visibleCount += nodeCount;
+      items.add(_TreeHeaderItem(node: node, depth: depth));
+      if (_collapsedPaths.contains(node.fullPath)) {
+        continue;
       }
-      widgets.addAll(
-        _buildTreeNodes(node.children, l10n, isDark, depth: depth + 1),
-      );
+      for (final data in direct) {
+        items.add(_PrincipleCardItem(data: data, depth: depth));
+      }
+      items.addAll(subtree.items);
     }
-    return widgets;
+    return (items: items, visibleCount: visibleCount);
   }
 
-  Widget _buildPrincipleCard(
-    Note note,
+  Widget _buildTreeHeader(
+    PrincipleTreeNode node,
+    int depth,
     AppLocalizationsSimple l10n,
-    bool isDark,
   ) {
     final theme = Theme.of(context);
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
-    final textColor =
-        isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final status = PrincipleDecisionHelper.getPrincipleStatus(note);
-    final category = PrincipleDecisionHelper.extractPrincipleCategoryPath(note);
-    final stats = _principleStats[note.id];
-
+    final isUncategorized = node.fullPath.isEmpty;
+    final toggleKey = Key(
+      'principle-tree-toggle-'
+      '${isUncategorized ? 'uncategorized' : node.fullPath}',
+    );
+    final label =
+        isUncategorized ? l10n.principleUncategorized : '#原则/${node.fullPath}';
+    final collapsed = _collapsedPaths.contains(node.fullPath);
+    final tooltip = collapsed
+        ? l10n.treeToggleExpandTooltip
+        : l10n.treeToggleCollapseTooltip;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          key: Key('principle-card-${note.id}'),
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => unawaited(_openNote(note.id)),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      padding: EdgeInsets.only(
+        left: math.min(depth, 3) * 12.0,
+        top: depth == 0 ? 10 : 4,
+      ),
+      child: Semantics(
+        button: true,
+        expanded: !collapsed,
+        label: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: toggleKey,
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _togglePath(node.fullPath),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                child: Row(
                   children: [
-                    if (note.isPinned) ...[
-                      Icon(
-                        Icons.push_pin,
-                        key: Key('principle-pin-${note.id}'),
-                        size: 15,
-                        color: theme.colorScheme.primary,
+                    Tooltip(
+                      message: tooltip,
+                      child: Icon(
+                        collapsed ? Icons.chevron_right : Icons.expand_more,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
                       child: Text(
-                        PrincipleDecisionHelper.extractNoteTitle(note),
-                        maxLines: 2,
+                        label,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
+                        style: theme.textTheme.labelLarge?.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: textColor,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _CapsuleBadge(
-                      key: Key('principle-status-${note.id}'),
-                      label: _principleStatusLabel(l10n, status),
-                      color: _principleStatusColor(status),
-                      icon: _principleStatusIcon(status),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${node.totalCount}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _CapsuleBadge(
-                      label: category == null
-                          ? l10n.principleUncategorized
-                          : '#$category',
-                      color: theme.colorScheme.primary,
-                      icon: Icons.sell_outlined,
-                    ),
-                    _CountPill(
-                      label: l10n.principleFollowedCount(
-                        stats?.followedCount ?? 0,
-                      ),
-                      color: AppTheme.successColor,
-                      icon: Icons.check_circle_outline,
-                    ),
-                    _CountPill(
-                      label: l10n.principleViolatedCount(
-                        stats?.violatedCount ?? 0,
-                      ),
-                      color: AppTheme.errorColor,
-                      icon: Icons.warning_amber_outlined,
-                    ),
-                    _CountPill(
-                      label: l10n.principleEvidenceCount(
-                        stats?.evidenceCount ?? 0,
-                      ),
-                      color: AppTheme.primaryLightColor,
-                      icon: Icons.link,
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -642,23 +706,129 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     );
   }
 
+  Widget _buildPrincipleCard(
+    _PrincipleCardData data,
+    AppLocalizationsSimple l10n,
+  ) {
+    final theme = Theme.of(context);
+    final note = data.note;
+    final showStatus = _principleFilter == _PrincipleFilter.all;
+    final quietColor = theme.colorScheme.onSurfaceVariant;
+    final violatedColor = PrincipleDecisionPalette.resolve(
+      theme,
+      PrincipleDecisionSemanticTone.error,
+    ).foreground;
+
+    return PdSurfaceCard(
+      inkKey: Key('principle-card-${note.id}'),
+      onTap: () => unawaited(_openNote(note.id)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (note.isPinned) ...[
+                Icon(
+                  Icons.push_pin,
+                  key: Key('principle-pin-${note.id}'),
+                  size: 15,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                  data.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (showStatus) ...[
+                const SizedBox(width: 8),
+                PdStatusBadge(
+                  key: Key('principle-status-${note.id}'),
+                  label: _principleStatusLabel(l10n, data.status),
+                  tone: _principleStatusTone(data.status),
+                  icon: _principleStatusIcon(data.status),
+                  bordered: true,
+                ),
+              ],
+            ],
+          ),
+          if (data.scenario.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              data.scenario,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: quietColor,
+                height: 1.5,
+              ),
+            ),
+          ],
+          if (data.hasStats) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                if (data.followedCount > 0)
+                  _buildQuietStat(
+                    icon: Icons.check_circle_outline,
+                    label: l10n.principleFollowedCount(data.followedCount),
+                    color: quietColor,
+                  ),
+                if (data.violatedCount > 0)
+                  _buildQuietStat(
+                    icon: Icons.warning_amber_outlined,
+                    label: l10n.principleViolatedCount(data.violatedCount),
+                    color: violatedColor,
+                  ),
+                if (data.evidenceCount > 0)
+                  _buildQuietStat(
+                    icon: Icons.link,
+                    label: l10n.principleEvidenceCount(data.evidenceCount),
+                    color: quietColor,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuietStat({
+    required IconData icon,
+    required String label,
+    required Color color,
+  }) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(color: color),
+        ),
+      ],
+    );
+  }
+
   // ── 决策日志 ────────────────────────────────────────────────────────────
 
-  Widget _buildDecisionsTab(AppLocalizationsSimple l10n, bool isDark) {
-    final now = _now;
-    final decisions = _visibleDecisions(now);
-    final children = decisions.isEmpty
-        ? <Widget>[
-            _EmptyState(
-              key: const Key('decision-empty-state'),
-              title: l10n.decisionEmpty,
-              hint: l10n.decisionEmptyHint,
-            ),
-          ]
-        : [
-            for (final note in decisions)
-              _buildDecisionCard(note, l10n, isDark, now),
-          ];
+  Widget _buildDecisionsTab(
+    AppLocalizationsSimple l10n,
+    DateTime now,
+  ) {
+    final items = _buildDecisionItems(l10n, now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -666,11 +836,12 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Wrap(
             spacing: 8,
-            runSpacing: 4,
+            runSpacing: 8,
             children: [
               _filterChip(
                 key: const Key('decision-filter-pending'),
                 label: l10n.decisionStatusPending,
+                count: _decisionCount(DecisionStatus.pendingReview),
                 selected: _decisionFilter == _DecisionFilter.pendingReview,
                 onSelected: () => setState(
                   () => _decisionFilter = _DecisionFilter.pendingReview,
@@ -679,6 +850,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
               _filterChip(
                 key: const Key('decision-filter-reviewed'),
                 label: l10n.decisionStatusReviewed,
+                count: _decisionCount(DecisionStatus.reviewed),
                 selected: _decisionFilter == _DecisionFilter.reviewed,
                 onSelected: () =>
                     setState(() => _decisionFilter = _DecisionFilter.reviewed),
@@ -686,6 +858,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
               _filterChip(
                 key: const Key('decision-filter-all'),
                 label: l10n.filterAll,
+                count: _decisions.length,
                 selected: _decisionFilter == _DecisionFilter.all,
                 onSelected: () =>
                     setState(() => _decisionFilter = _DecisionFilter.all),
@@ -693,37 +866,66 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             ],
           ),
         ),
-        _buildSearchField(
-          key: const Key('decision-search-field'),
-          controller: _decisionSearchController,
-          hintText: l10n.decisionSearchHint,
-          onChanged: (value) => setState(() => _decisionQuery = value),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _loadSnapshot,
-            child: ListView(
-              key: const PageStorageKey<String>('decisions-workbench-list'),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-              children: children,
-            ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: PdSearchField(
+            fieldKey: const Key('decision-search-field'),
+            controller: _decisionSearchController,
+            hintText: l10n.decisionSearchHint,
+            clearTooltip: l10n.clearSearchTooltip,
+            onChanged: (value) => setState(() => _decisionQuery = value),
           ),
+        ),
+        _buildVirtualizedList(
+          storageKey: const PageStorageKey<String>('decisions-workbench-list'),
+          items: items,
+          l10n: l10n,
+          now: now,
         ),
       ],
     );
   }
 
-  List<Note> _visibleDecisions(DateTime now) {
+  int _decisionCount(DecisionStatus status) =>
+      _decisions.where((data) => data.status == status).length;
+
+  List<_WorkbenchListItem> _buildDecisionItems(
+    AppLocalizationsSimple l10n,
+    DateTime now,
+  ) {
+    final decisions = _visibleDecisions(now);
+    if (_decisions.isEmpty) {
+      return [
+        _EmptyItem(
+          emptyKey: const Key('decision-empty-state'),
+          title: l10n.decisionEmpty,
+          hint: l10n.decisionEmptyHint,
+        ),
+      ];
+    }
+    if (decisions.isEmpty) {
+      return [
+        _EmptyItem(
+          emptyKey: const Key('decision-empty-state'),
+          title: l10n.filterNoMatches,
+          icon: Icons.filter_alt_off_outlined,
+          actionLabel: l10n.clearFilterAndSearch,
+          onAction: _resetDecisionFilters,
+        ),
+      ];
+    }
+    return [
+      for (final data in decisions) _DecisionCardItem(data: data),
+    ];
+  }
+
+  List<_DecisionCardData> _visibleDecisions(DateTime now) {
     final query = _decisionQuery.trim().toLowerCase();
-    final decisions = _allNotes.where((note) {
-      if (!PrincipleDecisionHelper.isDecisionNote(note)) {
-        return false;
-      }
-      final status = PrincipleDecisionHelper.getDecisionStatus(note);
+    final decisions = _decisions.where((data) {
       final matchesStatus = switch (_decisionFilter) {
-        _DecisionFilter.pendingReview => status == DecisionStatus.pendingReview,
-        _DecisionFilter.reviewed => status == DecisionStatus.reviewed,
+        _DecisionFilter.pendingReview =>
+          data.status == DecisionStatus.pendingReview,
+        _DecisionFilter.reviewed => data.status == DecisionStatus.reviewed,
         _DecisionFilter.all => true,
       };
       if (!matchesStatus) {
@@ -732,39 +934,34 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
       if (query.isEmpty) {
         return true;
       }
-      return PrincipleDecisionHelper.extractNoteTitle(note)
-              .toLowerCase()
-              .contains(query) ||
-          note.content.toLowerCase().contains(query);
+      return data.searchText.contains(query);
     }).toList();
 
     decisions.sort((a, b) {
-      final aOverdue = PrincipleDecisionHelper.isDecisionOverdue(a, now: now);
-      final bOverdue = PrincipleDecisionHelper.isDecisionOverdue(b, now: now);
+      final aOverdue = a.isOverdue(now);
+      final bOverdue = b.isOverdue(now);
       if (aOverdue != bOverdue) {
         return aOverdue ? -1 : 1;
       }
       if (aOverdue && bOverdue) {
-        final aReminder = a.reminderTime;
-        final bReminder = b.reminderTime;
+        final aReminder = a.note.reminderTime;
+        final bReminder = b.note.reminderTime;
         if (aReminder != null && bReminder != null) {
           final byReminder = aReminder.compareTo(bReminder);
           if (byReminder != 0) {
             return byReminder;
           }
         }
-        return b.updatedAt.compareTo(a.updatedAt);
+        return b.note.updatedAt.compareTo(a.note.updatedAt);
       }
-      final aPending = PrincipleDecisionHelper.getDecisionStatus(a) ==
-          DecisionStatus.pendingReview;
-      final bPending = PrincipleDecisionHelper.getDecisionStatus(b) ==
-          DecisionStatus.pendingReview;
+      final aPending = a.pending;
+      final bPending = b.pending;
       if (aPending != bPending) {
         return aPending ? -1 : 1;
       }
       if (aPending) {
-        final aReminder = a.reminderTime;
-        final bReminder = b.reminderTime;
+        final aReminder = a.note.reminderTime;
+        final bReminder = b.note.reminderTime;
         if (aReminder != null && bReminder != null) {
           final byReminder = aReminder.compareTo(bReminder);
           if (byReminder != 0) {
@@ -776,324 +973,413 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
           return 1;
         }
       }
-      return b.updatedAt.compareTo(a.updatedAt);
+      return b.note.updatedAt.compareTo(a.note.updatedAt);
     });
     return decisions;
   }
 
   Widget _buildDecisionCard(
-    Note note,
+    _DecisionCardData data,
     AppLocalizationsSimple l10n,
-    bool isDark,
     DateTime now,
   ) {
     final theme = Theme.of(context);
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
-    final textColor =
-        isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final status = PrincipleDecisionHelper.getDecisionStatus(note);
-    final overdue = PrincipleDecisionHelper.isDecisionOverdue(note, now: now);
-    final overdueDays = PrincipleDecisionHelper.overdueDays(note, now: now);
-    final attribution = PrincipleDecisionHelper.parseDecisionAttribution(
-      note.content,
-    );
-    final links = PrincipleDecisionHelper.parseDecisionLinks(
-      note.content,
-      knownPrincipleIds: _principleIds,
-    );
+    final note = data.note;
+    final overdue = data.isOverdue(now);
+    final overdueDays = data.overdueDays(now);
     final reminder = note.reminderTime;
-    final pending = status == DecisionStatus.pendingReview;
 
-    final (statusLabel, statusColor, statusIcon) = switch (status) {
+    final (statusLabel, statusTone, statusIcon) = switch (data.status) {
       DecisionStatus.reviewed => (
           l10n.decisionStatusReviewed,
-          AppTheme.successColor,
+          PrincipleDecisionSemanticTone.success,
           Icons.check_circle_outline,
         ),
       DecisionStatus.pendingReview when overdue => (
-          '${l10n.decisionStatusOverdue} · ${l10n.decisionOverdueDays(overdueDays)}',
-          AppTheme.errorColor,
+          '${l10n.decisionStatusOverdue} · '
+              '${l10n.decisionOverdueDays(overdueDays)}',
+          PrincipleDecisionSemanticTone.error,
           Icons.notification_important_outlined,
         ),
       DecisionStatus.pendingReview => (
           l10n.decisionStatusPending,
-          AppTheme.warningColor,
+          PrincipleDecisionSemanticTone.warning,
           Icons.schedule,
         ),
     };
+    final attribution = data.attribution;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          key: Key('decision-card-${note.id}'),
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => unawaited(_openNote(note.id)),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: overdue
-                    ? AppTheme.errorColor.withValues(alpha: 0.5)
-                    : borderColor,
+    return PdSurfaceCard(
+      inkKey: Key('decision-card-${note.id}'),
+      onTap: () => unawaited(_openNote(note.id)),
+      borderColor: overdue
+          ? PrincipleDecisionPalette.resolve(
+              theme,
+              PrincipleDecisionSemanticTone.error,
+            ).border
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              PdStatusBadge(
+                key: Key(
+                  overdue
+                      ? 'decision-overdue-${note.id}'
+                      : 'decision-status-${note.id}',
+                ),
+                label: statusLabel,
+                tone: statusTone,
+                icon: statusIcon,
+                bordered: true,
               ),
+              if (attribution != null)
+                PdStatusBadge(
+                  key: Key('decision-attribution-${note.id}'),
+                  label: _attributionLabel(l10n, attribution),
+                  tone: _attributionTone(attribution),
+                  icon: Icons.insights_outlined,
+                  bordered: true,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            data.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          if (data.pending && reminder != null) ...[
+            const SizedBox(height: 6),
+            Row(
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: _CapsuleBadge(
-                        key: Key(
-                          overdue
-                              ? 'decision-overdue-${note.id}'
-                              : 'decision-status-${note.id}',
-                        ),
-                        label: statusLabel,
-                        color: statusColor,
-                        icon: statusIcon,
-                      ),
+                Icon(
+                  Icons.alarm,
+                  size: 14,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    '${l10n.decisionReminderTimePrefix} '
+                    '${_formatReminderTime(reminder)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    if (attribution != null) ...[
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: _CapsuleBadge(
-                          key: Key('decision-attribution-${note.id}'),
-                          label: _attributionLabel(l10n, attribution),
-                          color: _attributionColor(attribution),
-                          icon: Icons.insights_outlined,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  PrincipleDecisionHelper.extractNoteTitle(note),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: textColor,
                   ),
                 ),
-                if (pending && reminder != null) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.alarm,
-                        size: 14,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          '${l10n.decisionReminderTimePrefix} '
-                          '${_formatReminderTime(reminder)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (links.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final link in links)
-                        _buildDecisionLinkCapsule(note, link, l10n),
-                    ],
-                  ),
-                ],
-                if (pending) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
+              ],
+            ),
+          ],
+          if (data.links.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final link in data.links)
+                  _buildDecisionLinkBadge(data, link, l10n),
+              ],
+            ),
+          ],
+          if (data.pending) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: overdue
+                  ? FilledButton.icon(
+                      key: Key('decision-review-${note.id}'),
+                      onPressed: () => unawaited(_reviewDecision(note)),
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      label: Text(l10n.decisionReviewNow),
+                    )
+                  : OutlinedButton.icon(
                       key: Key('decision-review-${note.id}'),
                       onPressed: () => unawaited(_reviewDecision(note)),
                       icon: const Icon(Icons.fact_check_outlined, size: 17),
                       label: Text(l10n.decisionReviewNow),
                     ),
-                  ),
-                ],
-              ],
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _buildDecisionLinkCapsule(
-    Note note,
-    PrincipleLinkItem link,
+  Widget _buildDecisionLinkBadge(
+    _DecisionCardData data,
+    _DecisionLinkView link,
     AppLocalizationsSimple l10n,
   ) {
-    final violated = link.kind == PrincipleRelationKind.violated;
-    final title = link.title.isNotEmpty
-        ? link.title
-        : (_noteTitles[link.principleId] ?? link.principleId);
-    final relation = violated
+    final relation = link.violated
         ? l10n.decisionRelationViolated
         : l10n.decisionRelationFollowed;
-    return _CapsuleBadge(
-      key: Key('decision-link-${note.id}-${link.principleId}'),
-      label: '$relation · $title',
-      color: violated ? AppTheme.errorColor : AppTheme.successColor,
-      icon: violated ? Icons.link_off : Icons.link,
+    return PdStatusBadge(
+      key: Key('decision-link-${data.note.id}-${link.principleId}'),
+      label: '$relation · ${link.title}',
+      tone: link.violated
+          ? PrincipleDecisionSemanticTone.error
+          : PrincipleDecisionSemanticTone.success,
+      icon: link.violated ? Icons.link_off : Icons.link,
+      bordered: true,
     );
   }
 
   // ── 公共小部件 ──────────────────────────────────────────────────────────
 
+  Widget _buildVirtualizedList({
+    required Key storageKey,
+    required List<_WorkbenchListItem> items,
+    required AppLocalizationsSimple l10n,
+    required DateTime now,
+  }) {
+    return Expanded(
+      child: RefreshIndicator(
+        onRefresh: _loadSnapshot,
+        child: ListView.builder(
+          key: storageKey,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+          itemCount: items.length,
+          itemBuilder: (context, index) =>
+              _buildListItem(items[index], l10n, now),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildListItem(
+    _WorkbenchListItem item,
+    AppLocalizationsSimple l10n,
+    DateTime now,
+  ) {
+    switch (item) {
+      case _OverdueBannerItem(:final overdueCount):
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: PdNoticeBanner(
+            key: const Key('principles-overdue-banner'),
+            text: l10n.decisionOverdueBanner(overdueCount),
+            tone: PrincipleDecisionSemanticTone.error,
+            icon: Icons.notification_important_outlined,
+            actionLabel: l10n.decisionOverdueGoReview,
+            actionKey: const Key('principles-overdue-go-review'),
+            onAction: () => _tabController.animateTo(1),
+          ),
+        );
+      case _TreeHeaderItem(:final node, :final depth):
+        return _buildTreeHeader(node, depth, l10n);
+      case _PrincipleCardItem(:final data, :final depth):
+        return Padding(
+          padding: EdgeInsets.only(
+            left: math.min(depth, 3) * 12.0,
+            bottom: 10,
+          ),
+          child: _buildPrincipleCard(data, l10n),
+        );
+      case _DecisionCardItem(:final data):
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _buildDecisionCard(data, l10n, now),
+        );
+      case final _EmptyItem emptyItem:
+        return _EmptyState(
+          key: emptyItem.emptyKey,
+          title: emptyItem.title,
+          hint: emptyItem.hint,
+          icon: emptyItem.icon,
+          actionLabel: emptyItem.actionLabel,
+          onAction: emptyItem.onAction,
+        );
+    }
+  }
+
   Widget _filterChip({
     required Key key,
     required String label,
+    required int count,
     required bool selected,
     required VoidCallback onSelected,
   }) {
     return ChoiceChip(
       key: key,
-      label: Text(label),
+      label: Text(count > 0 ? '$label ($count)' : label),
       selected: selected,
       onSelected: (_) => onSelected(),
-      visualDensity: VisualDensity.compact,
-    );
-  }
-
-  Widget _buildSearchField({
-    required Key key,
-    required TextEditingController controller,
-    required String hintText,
-    required ValueChanged<String> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: TextField(
-        key: key,
-        controller: controller,
-        onChanged: onChanged,
-        decoration: InputDecoration(
-          hintText: hintText,
-          isDense: true,
-          prefixIcon: const Icon(Icons.search, size: 20),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
     );
   }
 }
 
-class _CapsuleBadge extends StatelessWidget {
-  const _CapsuleBadge({
-    required this.label,
-    required this.color,
-    required this.icon,
-    super.key,
-  });
-
-  final String label;
-  final Color color;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: color,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+/// 工作台列表里的一个强类型条目。
+sealed class _WorkbenchListItem {
+  const _WorkbenchListItem();
 }
 
-class _CountPill extends StatelessWidget {
-  const _CountPill({
-    required this.label,
-    required this.color,
-    required this.icon,
+/// 原则 Tab 顶部的逾期直达横幅。
+class _OverdueBannerItem extends _WorkbenchListItem {
+  const _OverdueBannerItem({required this.overdueCount});
+
+  final int overdueCount;
+}
+
+/// 分类树头。
+class _TreeHeaderItem extends _WorkbenchListItem {
+  const _TreeHeaderItem({required this.node, required this.depth});
+
+  final PrincipleTreeNode node;
+  final int depth;
+}
+
+/// 原则卡。
+class _PrincipleCardItem extends _WorkbenchListItem {
+  const _PrincipleCardItem({required this.data, required this.depth});
+
+  final _PrincipleCardData data;
+  final int depth;
+}
+
+/// 决策卡。
+class _DecisionCardItem extends _WorkbenchListItem {
+  const _DecisionCardItem({required this.data});
+
+  final _DecisionCardData data;
+}
+
+/// 首次空态 / 筛选无匹配空态。
+class _EmptyItem extends _WorkbenchListItem {
+  const _EmptyItem({
+    required this.emptyKey,
+    required this.title,
+    this.hint,
+    this.icon = Icons.auto_awesome_outlined,
+    this.actionLabel,
+    this.onAction,
   });
 
-  final String label;
-  final Color color;
+  final Key emptyKey;
+  final String title;
+  final String? hint;
   final IconData icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+}
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
+/// 原则卡的预计算视图数据（快照加载时一次性算好）。
+class _PrincipleCardData {
+  const _PrincipleCardData({
+    required this.note,
+    required this.title,
+    required this.scenario,
+    required this.status,
+    required this.followedCount,
+    required this.violatedCount,
+    required this.evidenceCount,
+    required this.searchText,
+  });
+
+  final Note note;
+  final String title;
+  final String scenario;
+  final PrincipleStatus status;
+  final int followedCount;
+  final int violatedCount;
+  final int evidenceCount;
+
+  /// 已小写化的标题 + 分类 + 正文，供搜索直接 `contains`。
+  final String searchText;
+
+  bool get hasStats =>
+      followedCount > 0 || violatedCount > 0 || evidenceCount > 0;
+}
+
+/// 决策卡里「关联原则」的预计算视图数据。
+class _DecisionLinkView {
+  const _DecisionLinkView({
+    required this.principleId,
+    required this.title,
+    required this.violated,
+  });
+
+  final String principleId;
+  final String title;
+  final bool violated;
+}
+
+/// 决策卡的预计算视图数据（快照加载时一次性算好）。
+class _DecisionCardData {
+  const _DecisionCardData({
+    required this.note,
+    required this.title,
+    required this.status,
+    required this.attribution,
+    required this.links,
+    required this.searchText,
+  });
+
+  final Note note;
+  final String title;
+  final DecisionStatus status;
+  final DecisionAttribution? attribution;
+  final List<_DecisionLinkView> links;
+
+  /// 已小写化的标题 + 正文，供搜索直接 `contains`。
+  final String searchText;
+
+  bool get pending => status == DecisionStatus.pendingReview;
+
+  bool isOverdue(DateTime now) {
+    if (!pending) {
+      return false;
+    }
+    final reminder = note.reminderTime;
+    return reminder != null && reminder.isBefore(now);
+  }
+
+  int overdueDays(DateTime now) {
+    final reminder = note.reminderTime;
+    if (reminder == null || !isOverdue(now)) {
+      return 0;
+    }
+    final difference = now.difference(reminder);
+    return difference.inHours < 24 ? 1 : math.max(difference.inDays, 1);
   }
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.title, required this.hint, super.key});
+  const _EmptyState({
+    required this.title,
+    this.hint,
+    this.icon = Icons.auto_awesome_outlined,
+    this.actionLabel,
+    this.onAction,
+    super.key,
+  });
 
   final String title;
-  final String hint;
+  final String? hint;
+  final IconData icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hintText = hint;
+    final label = actionLabel;
+    final handler = onAction;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 64, 24, 24),
       child: Column(
         children: [
           Icon(
-            Icons.auto_awesome_outlined,
+            icon,
             size: 36,
             color: theme.colorScheme.primary.withValues(alpha: 0.6),
           ),
@@ -1105,19 +1391,33 @@ class _EmptyState extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            hint,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          if (hintText != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              hintText,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
+          ],
+          if (label != null && handler != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: handler,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 48),
+              ),
+              child: Text(label),
+            ),
+          ],
         ],
       ),
     );
   }
 }
+
+bool _isDeleted(Note note) => note.isDeleted || note.deletedAt != null;
 
 String _principleStatusLabel(
   AppLocalizationsSimple l10n,
@@ -1130,11 +1430,11 @@ String _principleStatusLabel(
   };
 }
 
-Color _principleStatusColor(PrincipleStatus status) {
+PrincipleDecisionSemanticTone _principleStatusTone(PrincipleStatus status) {
   return switch (status) {
-    PrincipleStatus.active => AppTheme.successColor,
-    PrincipleStatus.draft => AppTheme.warningColor,
-    PrincipleStatus.deprecated => AppTheme.textSecondaryColor,
+    PrincipleStatus.active => PrincipleDecisionSemanticTone.success,
+    PrincipleStatus.draft => PrincipleDecisionSemanticTone.warning,
+    PrincipleStatus.deprecated => PrincipleDecisionSemanticTone.neutral,
   };
 }
 
@@ -1161,12 +1461,18 @@ String _attributionLabel(
   };
 }
 
-Color _attributionColor(DecisionAttribution attribution) {
+PrincipleDecisionSemanticTone _attributionTone(
+  DecisionAttribution attribution,
+) {
   return switch (attribution) {
-    DecisionAttribution.goodDecisionGoodOutcome => AppTheme.successColor,
-    DecisionAttribution.goodDecisionBadOutcome => AppTheme.warningColor,
-    DecisionAttribution.badDecisionGoodOutcome => AppTheme.primaryLightColor,
-    DecisionAttribution.badDecisionBadOutcome => AppTheme.errorColor,
+    DecisionAttribution.goodDecisionGoodOutcome =>
+      PrincipleDecisionSemanticTone.success,
+    DecisionAttribution.goodDecisionBadOutcome =>
+      PrincipleDecisionSemanticTone.warning,
+    DecisionAttribution.badDecisionGoodOutcome =>
+      PrincipleDecisionSemanticTone.info,
+    DecisionAttribution.badDecisionBadOutcome =>
+      PrincipleDecisionSemanticTone.error,
   };
 }
 
