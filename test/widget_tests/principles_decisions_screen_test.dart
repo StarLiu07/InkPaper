@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
@@ -41,10 +42,17 @@ Note _note({
 /// 只要工作台碰一下首页分页切片，这里就会立刻报错 —— 比“断言列表内容”
 /// 更能钉死「严禁读 `appProvider.notes`」这条约束。
 class _WorkbenchAppProvider extends AppProvider {
-  _WorkbenchAppProvider({this.snapshot = const []});
+  _WorkbenchAppProvider({
+    this.snapshot = const [],
+    AppConfig? appConfig,
+  }) : _appConfig = appConfig ?? AppConfig();
 
   final List<Note> snapshot;
+  final AppConfig _appConfig;
   int snapshotCalls = 0;
+
+  @override
+  AppConfig get appConfig => _appConfig;
 
   @override
   List<Note> get notes => throw StateError(
@@ -54,6 +62,28 @@ class _WorkbenchAppProvider extends AppProvider {
   @override
   Future<List<Note>> loadAllNotesSnapshot() async {
     snapshotCalls++;
+    return snapshot;
+  }
+}
+
+/// 首次加载失败、重试后成功的替身。
+class _FlakyWorkbenchAppProvider extends AppProvider {
+  _FlakyWorkbenchAppProvider({required this.snapshot});
+
+  final List<Note> snapshot;
+  int failuresRemaining = 1;
+
+  @override
+  List<Note> get notes => throw StateError(
+        '工作台不应读取首页分页切片 appProvider.notes',
+      );
+
+  @override
+  Future<List<Note>> loadAllNotesSnapshot() async {
+    if (failuresRemaining > 0) {
+      failuresRemaining--;
+      throw StateError('snapshot failed');
+    }
     return snapshot;
   }
 }
@@ -85,7 +115,7 @@ void _useTallSurface(WidgetTester tester) {
 
 Future<void> _pumpScreen(
   WidgetTester tester,
-  _WorkbenchAppProvider provider, {
+  AppProvider provider, {
   DateTime? now,
 }) async {
   await tester.pumpWidget(
@@ -427,6 +457,12 @@ void main() {
     );
     final provider = _WorkbenchAppProvider(
       snapshot: [reviewedGoodGood, reviewedBadBad, pending],
+      // 离线直达改动后，FAB 需要已配置 AI 才直接进入对话页。
+      appConfig: AppConfig(
+        aiEnabled: true,
+        aiApiUrl: 'https://api.deepseek.com',
+        aiApiKey: 'sk-test',
+      ),
     );
     addTearDown(provider.dispose);
 
@@ -479,11 +515,228 @@ void main() {
       find.byKey(const Key('principles-decisions-drawer-button')),
       findsOneWidget,
     );
+    expect(find.byTooltip('打开侧边栏'), findsOneWidget);
     expect(find.byKey(const Key('principle-empty-state')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('decisions-tab')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('decision-empty-state')), findsOneWidget);
     expect(find.text('决策'), findsOneWidget);
+  });
+
+  testWidgets('原则库：加载失败展示错误态与重试按钮，重试后恢复', (tester) async {
+    _useTallSurface(tester);
+    final provider = _FlakyWorkbenchAppProvider(
+      snapshot: [
+        _note(id: 'p-1', content: '## 先想清楚再承诺\n\n#原则/职业'),
+      ],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider);
+
+    expect(find.text('加载原则与决策失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.byKey(const Key('principles-decisions-retry')), findsOneWidget);
+    // 错误态不能被误渲染成「还没有原则」。
+    expect(find.text('还没有原则'), findsNothing);
+    expect(find.byKey(const Key('principle-empty-state')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('principles-decisions-retry')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('加载原则与决策失败'), findsNothing);
+    expect(_card('p-1'), findsOneWidget);
+  });
+
+  testWidgets('原则卡：隐藏零值统计并展示适用场景摘录', (tester) async {
+    _useTallSurface(tester);
+    final withScenario = _note(
+      id: 'p-1',
+      content: '## 先想清楚再承诺\n\n### 适用场景\n\n签约前留一晚冷静期\n\n'
+          '#原则/职业',
+    );
+    final quiet = _note(
+      id: 'p-2',
+      content: '## 每周留半天复盘\n\n#原则/职业',
+    );
+    final provider = _WorkbenchAppProvider(snapshot: [withScenario, quiet]);
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider);
+
+    // 卡片外已有分类树头，卡内不再重复「#分类」胶囊。
+    expect(find.text('#职业'), findsNothing);
+    expect(find.text('#原则/职业'), findsOneWidget);
+    expect(find.text('签约前留一晚冷静期'), findsOneWidget);
+    // 零值统计不再制造噪声。
+    expect(find.text('破例 0 次'), findsNothing);
+    expect(find.text('遵循 0 次'), findsNothing);
+    expect(find.text('0 条证据'), findsNothing);
+    // 单状态筛选下不再重复状态胶囊。
+    expect(find.byKey(const Key('principle-status-p-1')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('principle-filter-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('principle-status-p-1')), findsOneWidget);
+  });
+
+  testWidgets('原则库：筛选与搜索无匹配时可一键清空', (tester) async {
+    _useTallSurface(tester);
+    final active = _note(id: 'p-1', content: '## 生效原则\n\n#原则/职业');
+    final draft = _note(
+      id: 'p-draft',
+      content: '## 草案原则\n\n#原则/职业 #原则状态/草案',
+    );
+    final provider = _WorkbenchAppProvider(snapshot: [active, draft]);
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider);
+
+    await tester.enterText(
+      find.byKey(const Key('principle-search-field')),
+      '搜不到的原则',
+    );
+    await tester.tap(find.byKey(const Key('principle-filter-deprecated')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前筛选下没有匹配内容'), findsOneWidget);
+    expect(find.byKey(const Key('principle-empty-state')), findsOneWidget);
+    expect(find.text('清空筛选与搜索'), findsOneWidget);
+
+    await tester.tap(find.text('清空筛选与搜索'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前筛选下没有匹配内容'), findsNothing);
+    expect(_card('p-1'), findsOneWidget);
+    expect(_card('p-draft'), findsOneWidget);
+  });
+
+  testWidgets('原则库：逾期横幅可直达决策 Tab', (tester) async {
+    _useTallSurface(tester);
+    final now = DateTime(2026, 12, 10, 12);
+    final principle = _note(
+      id: 'p-1',
+      content: '## 先想清楚再承诺\n\n#原则/职业',
+    );
+    final overdue = _note(
+      id: 'd-overdue',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '逾期决策',
+        dilemma: '对方催得急',
+        choice: '先留一晚冷静期',
+      ),
+      reminderTime: DateTime(2026, 12, 7, 9),
+    );
+    final provider = _WorkbenchAppProvider(snapshot: [principle, overdue]);
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider, now: now);
+
+    expect(find.byKey(const Key('principles-overdue-banner')), findsOneWidget);
+    expect(find.text('1 条决策已到期复盘'), findsOneWidget);
+    expect(find.byKey(const Key('decisions-tab-overdue-dot')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('principles-overdue-go-review')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('decision-create-fab')), findsOneWidget);
+    expect(find.text('决策 1'), findsOneWidget);
+    expect(_decisionCard('d-overdue'), findsOneWidget);
+  });
+
+  testWidgets('决策卡：逾期用高强调按钮，未到期降级为描边按钮', (tester) async {
+    _useTallSurface(tester);
+    final now = DateTime(2026, 12, 10, 12);
+    final overdue = _note(
+      id: 'd-overdue',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '逾期决策',
+        dilemma: '对方催得急',
+        choice: '先留一晚冷静期',
+      ),
+      reminderTime: DateTime(2026, 12, 7, 9),
+    );
+    final upcoming = _note(
+      id: 'd-upcoming',
+      content: PrincipleDecisionHelper.buildDecisionMarkdown(
+        title: '未逾期决策',
+        dilemma: '时间还充足',
+        choice: '先做小规模验证',
+      ),
+      reminderTime: DateTime(2026, 12, 20, 9),
+    );
+    final provider = _WorkbenchAppProvider(snapshot: [overdue, upcoming]);
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider, now: now);
+    await _openDecisionsTab(tester);
+
+    expect(
+      find.descendant(
+        of: _decisionCard('d-overdue'),
+        matching: find.byType(FilledButton),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _decisionCard('d-overdue'),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: _decisionCard('d-upcoming'),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _decisionCard('d-upcoming'),
+        matching: find.byType(FilledButton),
+      ),
+      findsNothing,
+    );
+    // 按钮触控热区不小于 48dp。
+    expect(
+      tester.getSize(find.byKey(const Key('decision-review-d-overdue'))).height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const Key('decision-review-d-upcoming')))
+          .height,
+      greaterThanOrEqualTo(48),
+    );
+  });
+
+  testWidgets('原则树：点击分类头整行即可折叠与展开', (tester) async {
+    _useTallSurface(tester);
+    final principle = _note(
+      id: 'p-1',
+      content: '## 先想清楚再承诺\n\n#原则/职业',
+    );
+    final provider = _WorkbenchAppProvider(snapshot: [principle]);
+    addTearDown(provider.dispose);
+
+    await _pumpScreen(tester, provider);
+
+    expect(_card('p-1'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('principle-tree-toggle-职业'))).height,
+      greaterThanOrEqualTo(48),
+    );
+
+    // 点击文字区域（整行 InkWell）即可折叠。
+    await tester.tap(find.text('#原则/职业'));
+    await tester.pumpAndSettle();
+    expect(_card('p-1'), findsNothing);
+
+    await tester.tap(find.text('#原则/职业'));
+    await tester.pumpAndSettle();
+    expect(_card('p-1'), findsOneWidget);
   });
 }
