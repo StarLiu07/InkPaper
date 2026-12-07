@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/screens/note_edit_history_screen.dart';
 import 'package:inkpaper/services/ai_enhanced_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_utils.dart';
@@ -14,16 +15,19 @@ import 'package:inkpaper/utils/logger.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/note_timestamp_format.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/utils/todo_parser.dart';
+import 'package:inkpaper/widgets/decision_review_sheet.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_more_options_menu.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:inkpaper/widgets/note_video_card.dart';
+import 'package:inkpaper/widgets/principle_decision_banners.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -56,6 +60,12 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
 
   /// 正文字数：只数看得见的字，图片/视频/链接的 Markdown 语法不算。
   int _wordCount = 0;
+
+  /// 全库笔记快照，只给原则横幅算反向引用（遵循 / 破例 / 证据）。
+  ///
+  /// 不能用 `appProvider.notes`：那是首屏分页切片，只含已加载的那几十条，
+  /// 用它算引用次数会随滚动条位置变化。非原则笔记不额外查库，保持空列表。
+  List<Note> _allNotesSnapshot = const <Note>[];
 
   @override
   void initState() {
@@ -102,10 +112,26 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     if (!mounted) {
       return;
     }
+    // 只有原则横幅需要全库快照（算反向引用），普通笔记不白跑一次全表查询。
+    // 精简 mock Provider 没实现数据库时这里会抛错，兜底成空列表即可——
+    // 横幅少显示几条引用，不能连正文都打不开。
+    var snapshot = const <Note>[];
+    if (note != null && PrincipleDecisionHelper.isPrincipleNote(note)) {
+      try {
+        snapshot = await appProvider.loadAllNotesSnapshot();
+      } on Object catch (error) {
+        debugPrint('NoteDetailScreen: 加载全量笔记快照失败: $error');
+        snapshot = const <Note>[];
+      }
+      if (!mounted) {
+        return;
+      }
+    }
     final removed = !failed && note == null && _note != null;
     setState(() {
       _loadingNote = false;
       _noteLoadFailed = failed;
+      _allNotesSnapshot = snapshot;
       _setNote(note);
     });
     if (removed) {
@@ -236,6 +262,79 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       },
     );
     if (!mounted) {
+      return;
+    }
+    await _loadNote();
+  }
+
+  /// 单击正文 / 正文下方的空白＝进编辑态（阅读态唯一的点击入口）。
+  void _enterEditor() {
+    final note = _note;
+    if (note == null) {
+      return;
+    }
+    unawaited(_openEditor(note));
+  }
+
+  /// 原则横幅的「查看演进史」：有路由表走命名路由，没有就退回本页路由。
+  ///
+  /// 详情页会被挂到不带 GoRouter 的宿主里（测试、二次开发嵌入），
+  /// 直接 `context.push` 在那里只会抛 “No GoRouter found in context”。
+  Future<void> _openHistory() async {
+    final note = _note;
+    if (note == null) {
+      return;
+    }
+    if (GoRouter.maybeOf(context) != null) {
+      await context.push('/note-history/${note.id}');
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NoteEditHistoryScreen(noteId: note.id),
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    await _loadNote();
+  }
+
+  /// 原则横幅里的反向引用：与正文引用同一套跳转。
+  void _openReferencedNote(String noteId) {
+    if (noteId.isEmpty) {
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NoteDetailScreen(noteId: noteId),
+        ),
+      ),
+    );
+  }
+
+  /// 决策横幅的「立即复盘」：拉起复盘表单，保存后刷新正文与状态徽标。
+  Future<void> _startDecisionReview() async {
+    final note = _note;
+    if (note == null) {
+      return;
+    }
+    final navigator = Navigator.of(context);
+    final reviewed = await DecisionReviewSheet.show(
+      context,
+      decisionNote: note,
+      // 复盘收尾要跳到关联原则：这里固定走 Navigator，详情页可能被挂在
+      // 没有 GoRouter 的宿主里（测试 / 二次开发嵌入），不能依赖路由表。
+      onOpenPrinciple: (principleId) => unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => NoteDetailScreen(noteId: principleId),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || reviewed != true) {
       return;
     }
     await _loadNote();
@@ -384,6 +483,10 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final hasMedia =
         _renderImagePaths.isNotEmpty || _renderVideoPaths.isNotEmpty;
+    final isPrinciple = PrincipleDecisionHelper.isPrincipleNote(_note!);
+    // 原则与决策互斥：#原则/决策… 也是原则笔记，不能再挂决策横幅。
+    final isDecision =
+        !isPrinciple && PrincipleDecisionHelper.isDecisionNote(_note!);
 
     return Scaffold(
       backgroundColor: surfaceColor,
@@ -405,205 +508,260 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
               // 顶边距 8 与编辑页正文输入框的 top:8 对齐：两边切换时正文起点不跳；
               // 底边距同样取 8，对齐输入框的 bottom:8
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                // 单击正文＝编辑。原来要双击，等于把「能改」藏起来了：
-                // 点一下没反应，绝大多数人就不会再点第二下。
-                // 长按仍是复制全文（与首页卡片同一套手势）
-                onTap: () => _openEditor(_note!),
-                onLongPress: _copyNoteContent,
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // AI 摘要卡片
-                      if (_showSummary)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: isDarkMode
-                                  ? [
-                                      AppTheme.primaryColor
-                                          .withValues(alpha: 0.1),
-                                      AppTheme.accentColor
-                                          .withValues(alpha: 0.1),
-                                    ]
-                                  : [
-                                      AppTheme.primaryColor
-                                          .withValues(alpha: 0.05),
-                                      AppTheme.accentColor
-                                          .withValues(alpha: 0.05),
-                                    ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
+              child: Stack(
+                children: [
+                  // 背景手势层：短笔记正文下方的空白也属于「点一下进编辑」。
+                  // 滚动区只占内容高度（SingleChildScrollView 本身就会收缩），
+                  // 正文下方的空白才落得到这一层；横幅与正文各自带手势，
+                  // 永远不会串到这里。
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _enterEditor,
+                      onLongPress: _copyNoteContent,
+                    ),
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 原则 / 决策横幅挂在滚动区最上面、且在正文手势之外：
+                          // 横幅里的状态切换、反向引用、立即复盘都不会穿透成
+                          // 详情页的「进入编辑态」。
+                          if (isPrinciple) ...[
+                            PrincipleDetailBanner(
+                              note: _note!,
+                              allNotes: _allNotesSnapshot,
+                              onStatusChanged: (_) => unawaited(_loadNote()),
+                              onOpenHistory: () => unawaited(_openHistory()),
+                              onOpenNote: _openReferencedNote,
                             ),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: iconColor.withValues(alpha: 0.3),
-                              width: 1.5,
+                            const SizedBox(height: 12),
+                          ] else if (isDecision) ...[
+                            DecisionDetailBanner(
+                              note: _note!,
+                              onStartReview: () =>
+                                  unawaited(_startDecisionReview()),
                             ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
+                            const SizedBox(height: 12),
+                          ],
+                          GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            // 单击正文＝编辑。原来要双击，等于把「能改」藏起来了：
+                            // 点一下没反应，绝大多数人就不会再点第二下。
+                            // 长按仍是复制全文（与首页卡片同一套手势）
+                            onTap: _enterEditor,
+                            onLongPress: _copyNoteContent,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // AI 摘要卡片
+                                if (_showSummary)
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 300),
+                                    margin: const EdgeInsets.only(bottom: 16),
+                                    padding: const EdgeInsets.all(16),
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
-                                        colors: [
-                                          iconColor,
-                                          AppTheme.accentColor,
-                                        ],
+                                        colors: isDarkMode
+                                            ? [
+                                                AppTheme.primaryColor
+                                                    .withValues(alpha: 0.1),
+                                                AppTheme.accentColor
+                                                    .withValues(alpha: 0.1),
+                                              ]
+                                            : [
+                                                AppTheme.primaryColor
+                                                    .withValues(alpha: 0.05),
+                                                AppTheme.accentColor
+                                                    .withValues(alpha: 0.05),
+                                              ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
                                       ),
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: iconColor.withValues(alpha: 0.3),
+                                        width: 1.5,
+                                      ),
                                     ),
-                                    child: const Icon(
-                                      Icons.auto_awesome,
-                                      color: Colors.white,
-                                      size: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    AppLocalizationsSimple.of(context)
-                                            ?.aiSummary ??
-                                        'AI Summary',
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  IconButton(
-                                    icon: const Icon(Icons.close, size: 18),
-                                    onPressed: () => setState(
-                                      () => _showSummary = false,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              if (_isGeneratingSummary)
-                                Center(
-                                  child: Column(
-                                    children: [
-                                      SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                            iconColor,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: [
+                                                    iconColor,
+                                                    AppTheme.accentColor,
+                                                  ],
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: const Icon(
+                                                Icons.auto_awesome,
+                                                color: Colors.white,
+                                                size: 16,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Text(
+                                              AppLocalizationsSimple.of(context)
+                                                      ?.aiSummary ??
+                                                  'AI Summary',
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            const Spacer(),
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.close,
+                                                size: 18,
+                                              ),
+                                              onPressed: () => setState(
+                                                () => _showSummary = false,
+                                              ),
+                                              padding: EdgeInsets.zero,
+                                              constraints:
+                                                  const BoxConstraints(),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 12),
+                                        if (_isGeneratingSummary)
+                                          Center(
+                                            child: Column(
+                                              children: [
+                                                SizedBox(
+                                                  width: 24,
+                                                  height: 24,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    valueColor:
+                                                        AlwaysStoppedAnimation<
+                                                            Color>(
+                                                      iconColor,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 8),
+                                                Text(
+                                                  '正在生成摘要...',
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: secondaryTextColor,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        else if (_aiSummary != null)
+                                          Text(
+                                            _aiSummary!,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              height: 1.6,
+                                              color: textColor,
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        '正在生成摘要...',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: secondaryTextColor,
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                )
-                              else if (_aiSummary != null)
-                                Text(
-                                  _aiSummary!,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    height: 1.6,
-                                    color: textColor,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
 
-                      // 原有的笔记内容：与首页卡片同源（NotePreviewText
-                      // 轻量渲染），图片单独走九宫格
-                      Builder(
-                        builder: (context) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // 这里刻意不用 SelectableText /
-                              // SelectionArea：两者都会把单击吞进选区逻辑，
-                              // 正文就再也点不进编辑态了（实测 SelectionArea
-                              // 同样吃单击）。想复制片段就点进编辑态复制
-                              NotePreviewText(
-                                content: _note!.content,
-                                trimTrailingWhitespace: hasMedia,
-                                style: AppTextStyles.bodyLarge(
-                                  context,
-                                  height: 1.6,
-                                  color: textColor,
+                                // 原有的笔记内容：与首页卡片同源（NotePreviewText
+                                // 轻量渲染），图片单独走九宫格
+                                Builder(
+                                  builder: (context) {
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        // 这里刻意不用 SelectableText /
+                                        // SelectionArea：两者都会把单击吞进选区逻辑，
+                                        // 正文就再也点不进编辑态了（实测 SelectionArea
+                                        // 同样吃单击）。想复制片段就点进编辑态复制
+                                        NotePreviewText(
+                                          content: _note!.content,
+                                          trimTrailingWhitespace: hasMedia,
+                                          style: AppTextStyles.bodyLarge(
+                                            context,
+                                            height: 1.6,
+                                            color: textColor,
+                                          ),
+                                          // 空行按完整行高走：编辑页是普通 TextField，
+                                          // 空行占满一行，这里压成 8px 会显得比编辑态紧
+                                          compactBlankLines: false,
+                                          // 详情页要看全文：卡片预览的 2400 字上限会把
+                                          // 长笔记从中间截断，而编辑页是完整内容
+                                          parseLimit: _note!.content.length,
+                                          accentColor: isDarkMode
+                                              ? AppTheme.primaryLightColor
+                                              : AppTheme.primaryColor,
+                                          onCheckboxTap: _toggleTodoInNote,
+                                          onTagTap: (tagName) {
+                                            try {
+                                              final tagPath =
+                                                  normalizeIncomingTagPath(
+                                                tagName,
+                                              );
+                                              if (tagPath == null) {
+                                                return;
+                                              }
+                                              context.pushNamed(
+                                                'tag-notes',
+                                                queryParameters: {
+                                                  'tag': tagPath,
+                                                },
+                                              );
+                                            } on Object catch (e, stackTrace) {
+                                              Log.ui.error(
+                                                'Failed to navigate from note detail tag',
+                                                error: e,
+                                                stackTrace: stackTrace,
+                                                data: {'tagName': tagName},
+                                              );
+                                            }
+                                          },
+                                          onLinkTap: _handleLinkTap,
+                                        ),
+                                        if (hasMedia)
+                                          const SizedBox(height: 10),
+                                        // 视频与图片互斥：有视频就只显示视频卡片，
+                                        // 点开走全屏播放器
+                                        if (_renderVideoPaths.isNotEmpty)
+                                          NoteVideoCard(
+                                            videoPath: _renderVideoPaths.first,
+                                          )
+                                        // 图片统一走九宫格，长按弹保存菜单
+                                        else if (_renderImagePaths.isNotEmpty)
+                                          NoteImageGrid(
+                                            imagePaths: _renderImagePaths,
+                                            onLongPress:
+                                                _showGridImageSaveDialog,
+                                          ),
+                                      ],
+                                    );
+                                  },
                                 ),
-                                // 空行按完整行高走：编辑页是普通 TextField，
-                                // 空行占满一行，这里压成 8px 会显得比编辑态紧
-                                compactBlankLines: false,
-                                // 详情页要看全文：卡片预览的 2400 字上限会把
-                                // 长笔记从中间截断，而编辑页是完整内容
-                                parseLimit: _note!.content.length,
-                                accentColor: isDarkMode
-                                    ? AppTheme.primaryLightColor
-                                    : AppTheme.primaryColor,
-                                onCheckboxTap: _toggleTodoInNote,
-                                onTagTap: (tagName) {
-                                  try {
-                                    final tagPath = normalizeIncomingTagPath(
-                                      tagName,
-                                    );
-                                    if (tagPath == null) {
-                                      return;
-                                    }
-                                    context.pushNamed(
-                                      'tag-notes',
-                                      queryParameters: {
-                                        'tag': tagPath,
-                                      },
-                                    );
-                                  } on Object catch (e, stackTrace) {
-                                    Log.ui.error(
-                                      'Failed to navigate from note detail tag',
-                                      error: e,
-                                      stackTrace: stackTrace,
-                                      data: {'tagName': tagName},
-                                    );
-                                  }
-                                },
-                                onLinkTap: _handleLinkTap,
-                              ),
-                              if (hasMedia) const SizedBox(height: 10),
-                              // 视频与图片互斥：有视频就只显示视频卡片，
-                              // 点开走全屏播放器
-                              if (_renderVideoPaths.isNotEmpty)
-                                NoteVideoCard(
-                                  videoPath: _renderVideoPaths.first,
-                                )
-                              // 图片统一走九宫格，长按弹保存菜单
-                              else if (_renderImagePaths.isNotEmpty)
-                                NoteImageGrid(
-                                  imagePaths: _renderImagePaths,
-                                  onLongPress: _showGridImageSaveDialog,
-                                ),
-                            ],
-                          );
-                        },
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),

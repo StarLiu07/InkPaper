@@ -8,9 +8,12 @@ import 'package:inkpaper/config/app_config.dart' as Config;
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/utils/note_reference.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/note_action_card.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
+import 'package:inkpaper/widgets/principle_editor_sheet.dart';
 import 'package:provider/provider.dart';
 
 /// 🎨 笔记更多选项菜单（flomo 式悬浮卡片）
@@ -172,6 +175,22 @@ class NoteMoreOptionsMenu {
             note: currentNote,
           );
           break;
+        case 'distill_principle':
+          {
+            // 把当前笔记预挂成新原则的「来源证据」，用户不用再手找一遍。
+            final evidenceRef = NoteReference(
+              currentNote.id,
+              title: PrincipleDecisionHelper.extractNoteTitle(currentNote),
+            );
+            final created = await PrincipleEditorSheet.show(
+              context,
+              initialEvidenceRefs: [evidenceRef],
+            );
+            if (created != null) {
+              onNoteUpdated?.call();
+            }
+            break;
+          }
         case 'reminder':
           final result = await NoteActionsUi.showReminderSettings(
             context: context,
@@ -236,6 +255,8 @@ class NoteMoreOptionsMenu {
   }) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final secondaryText = isDarkMode ? Colors.grey[500] : Colors.grey[600];
+    // 原则笔记自己不能再「提炼为原则」（避免自我引用的套娃）。
+    final isPrinciple = PrincipleDecisionHelper.isPrincipleNote(note);
 
     void select(String value) => Navigator.of(context).pop(value);
 
@@ -299,6 +320,13 @@ class NoteMoreOptionsMenu {
                     isDarkMode: isDarkMode,
                     onTap: () => select('reference'),
                   ),
+                  if (!isPrinciple)
+                    _buildSheetAction(
+                      icon: Icons.lightbulb_outline_rounded,
+                      label: localizations?.principleDistillFromNote ?? '提炼为原则',
+                      isDarkMode: isDarkMode,
+                      onTap: () => select('distill_principle'),
+                    ),
                   if (Config.AppConfig.enableReminders)
                     _buildSheetAction(
                       icon: Icons.alarm_add,
