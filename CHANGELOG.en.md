@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.158] - 2026-12-07
+
+### Added
+
+- **AI decision chat**: Talk through trade-offs with AI, then confirm and save the decision.
+- **Automatic update downloads**: Turn on downloads and resume installation the next time you open the app.
+
 ## [1.1.157] - 2026-12-07
 
 ### Added
