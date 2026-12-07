@@ -2529,6 +2529,129 @@ class AppLocalizationsSimple {
         'noteCardSplitErrorInvalidOutput',
         fallback: 'AI 返回的内容读不出来，可以重试一次',
       );
+
+  // ===== 原则与决策（路线 A） =====
+  String get principlesDecisions => _t('principlesDecisions');
+  String get principlesTab => _t('principlesTab');
+  String get decisionsTab => _t('decisionsTab');
+  String decisionsTabWithCount(int count) =>
+      _t('decisionsTabWithCount').replaceAll('{count}', '$count');
+  String get principleSearchHint => _t('principleSearchHint');
+  String get decisionSearchHint => _t('decisionSearchHint');
+  String get filterAll => _t('filterAll');
+
+  String get principleStatusActive => _t('principleStatusActive');
+  String get principleStatusDraft => _t('principleStatusDraft');
+  String get principleStatusDeprecated => _t('principleStatusDeprecated');
+  String get principleUncategorized => _t('principleUncategorized');
+  String get principleCreate => _t('principleCreate');
+  String get principleDistillFromNote => _t('principleDistillFromNote');
+  String get principleTitleLabel => _t('principleTitleLabel');
+  String get principleTitleHint => _t('principleTitleHint');
+  String get principleTitleRequired => _t('principleTitleRequired');
+  String get principleCategoryLabel => _t('principleCategoryLabel');
+  String get principleCategoryHint => _t('principleCategoryHint');
+  String get principleStatusLabel => _t('principleStatusLabel');
+  String get principleScenarioLabel => _t('principleScenarioLabel');
+  String get principleScenarioHint => _t('principleScenarioHint');
+  String get principleBoundaryLabel => _t('principleBoundaryLabel');
+  String get principleBoundaryHint => _t('principleBoundaryHint');
+  String get principleEvidenceLabel => _t('principleEvidenceLabel');
+  String get principleCreated => _t('principleCreated');
+  String get principleStatusUpdated => _t('principleStatusUpdated');
+  String get principleViewHistory => _t('principleViewHistory');
+  String get principleHistoryPermanentBanner =>
+      _t('principleHistoryPermanentBanner');
+  String get principleHistoryPermanentHint =>
+      _t('principleHistoryPermanentHint');
+  String principleFollowedCount(int count) =>
+      _t('principleFollowedCount').replaceAll('{count}', '$count');
+  String principleViolatedCount(int count) =>
+      _t('principleViolatedCount').replaceAll('{count}', '$count');
+  String principleEvidenceCount(int count) =>
+      _t('principleEvidenceCount').replaceAll('{count}', '$count');
+  String get principleBacklinksFollowed => _t('principleBacklinksFollowed');
+  String get principleBacklinksViolated => _t('principleBacklinksViolated');
+  String get principleBacklinksEvidence => _t('principleBacklinksEvidence');
+  String get principleEmpty => _t('principleEmpty');
+  String get principleEmptyHint => _t('principleEmptyHint');
+
+  String get decisionStatusPending => _t('decisionStatusPending');
+  String get decisionStatusReviewed => _t('decisionStatusReviewed');
+  String get decisionStatusOverdue => _t('decisionStatusOverdue');
+  String decisionOverdueDays(int days) =>
+      _t('decisionOverdueDays').replaceAll('{days}', '$days');
+  String get decisionCreate => _t('decisionCreate');
+  String get decisionTitleLabel => _t('decisionTitleLabel');
+  String get decisionTitleHint => _t('decisionTitleHint');
+  String get decisionTitleRequired => _t('decisionTitleRequired');
+  String get decisionDilemmaLabel => _t('decisionDilemmaLabel');
+  String get decisionDilemmaHint => _t('decisionDilemmaHint');
+  String get decisionDilemmaRequired => _t('decisionDilemmaRequired');
+  String get decisionOptionsLabel => _t('decisionOptionsLabel');
+  String get decisionOptionsHint => _t('decisionOptionsHint');
+  String get decisionChoiceLabel => _t('decisionChoiceLabel');
+  String get decisionChoiceHint => _t('decisionChoiceHint');
+  String get decisionChoiceRequired => _t('decisionChoiceRequired');
+  String get decisionExpectationLabel => _t('decisionExpectationLabel');
+  String get decisionExpectationHint => _t('decisionExpectationHint');
+  String get decisionTopicLabel => _t('decisionTopicLabel');
+  String get decisionTopicHint => _t('decisionTopicHint');
+  String get decisionLinkedPrinciplesLabel =>
+      _t('decisionLinkedPrinciplesLabel');
+  String get decisionPickPrinciple => _t('decisionPickPrinciple');
+  String get decisionNoActivePrinciples => _t('decisionNoActivePrinciples');
+  String get decisionRelationFollowed => _t('decisionRelationFollowed');
+  String get decisionRelationViolated => _t('decisionRelationViolated');
+  String get decisionExceptionReasonHint => _t('decisionExceptionReasonHint');
+  String get decisionReminderLabel => _t('decisionReminderLabel');
+  String get decisionReminder7d => _t('decisionReminder7d');
+  String get decisionReminder30d => _t('decisionReminder30d');
+  String get decisionReminder90d => _t('decisionReminder90d');
+  String get decisionReminderCustom => _t('decisionReminderCustom');
+  String get decisionReminderNone => _t('decisionReminderNone');
+  String get decisionCreated => _t('decisionCreated');
+  String get decisionEmpty => _t('decisionEmpty');
+  String get decisionEmptyHint => _t('decisionEmptyHint');
+  String get decisionReminderTimePrefix => _t('decisionReminderTimePrefix');
+
+  String get decisionAuditTitle => _t('decisionAuditTitle');
+  String get decisionAuditStart => _t('decisionAuditStart');
+  String get decisionAuditRunning => _t('decisionAuditRunning');
+  String get decisionAuditThinking => _t('decisionAuditThinking');
+  String get decisionAuditFollowUpHint => _t('decisionAuditFollowUpHint');
+  String get decisionAuditSend => _t('decisionAuditSend');
+  String get decisionAuditAdopt => _t('decisionAuditAdopt');
+  String get decisionAuditAdopted => _t('decisionAuditAdopted');
+  String get decisionAuditTruncatedHint => _t('decisionAuditTruncatedHint');
+  String get decisionAuditNotConfigured => _t('decisionAuditNotConfigured');
+  String get decisionAuditFailed => _t('decisionAuditFailed');
+  String get decisionAuditNeedDilemma => _t('decisionAuditNeedDilemma');
+
+  String get decisionReviewNow => _t('decisionReviewNow');
+  String get decisionReviewTitle => _t('decisionReviewTitle');
+  String get decisionReviewActualOutcomeLabel =>
+      _t('decisionReviewActualOutcomeLabel');
+  String get decisionReviewActualOutcomeHint =>
+      _t('decisionReviewActualOutcomeHint');
+  String get decisionReviewActualOutcomeRequired =>
+      _t('decisionReviewActualOutcomeRequired');
+  String get decisionReviewReflectionLabel =>
+      _t('decisionReviewReflectionLabel');
+  String get decisionReviewReflectionHint => _t('decisionReviewReflectionHint');
+  String get decisionAttributionLabel => _t('decisionAttributionLabel');
+  String get decisionAttributionGoodGood => _t('decisionAttributionGoodGood');
+  String get decisionAttributionGoodBad => _t('decisionAttributionGoodBad');
+  String get decisionAttributionBadGood => _t('decisionAttributionBadGood');
+  String get decisionAttributionBadBad => _t('decisionAttributionBadBad');
+  String get decisionReviewSubmit => _t('decisionReviewSubmit');
+  String get decisionReviewSaved => _t('decisionReviewSaved');
+  String get decisionReviewNextStepTitle => _t('decisionReviewNextStepTitle');
+  String get decisionReviewRevisePrinciple =>
+      _t('decisionReviewRevisePrinciple');
+  String get decisionReviewDraftNewPrinciple =>
+      _t('decisionReviewDraftNewPrinciple');
+  String get decisionReviewDone => _t('decisionReviewDone');
 }
 
 class _AppLocalizationsDelegate

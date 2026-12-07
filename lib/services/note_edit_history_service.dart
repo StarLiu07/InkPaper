@@ -28,6 +28,10 @@ class NoteEditHistoryEntry {
 ///   中途崩溃/杀进程也能回到几分钟前。
 ///
 /// 每条笔记最多保留 [maxPerNote] 份，超过 30 天的自动清理。
+///
+/// 「原则」笔记是例外：原则的演进史本身就是最有价值的资产（一条原则半年前
+/// 怎么写、为什么收紧边界），所以调用方传 `permanent: true` 时不清理、
+/// 读的时候也不做时间过滤。
 class NoteEditHistoryService {
   NoteEditHistoryService._();
 
@@ -45,9 +49,13 @@ class NoteEditHistoryService {
   Future<Database> get _db => DatabaseService().database;
 
   /// 写入一份快照；与该笔记最新一份内容相同则跳过。
+  ///
+  /// [permanent] 为 `true` 时跳过 [maxPerNote] / [retention] 的裁剪（原则
+  /// 笔记永久保留演进史）。
   Future<void> addSnapshot({
     required String noteId,
     required String content,
+    bool permanent = false,
   }) async {
     if (noteId.isEmpty) {
       return;
@@ -70,21 +78,32 @@ class NoteEditHistoryService {
         'content': content,
         'created_at': DateTime.now().toIso8601String(),
       });
-      await _prune(db, noteId);
+      if (!permanent) {
+        await _prune(db, noteId);
+      }
     } on Object catch (e) {
       debugPrint('⚠️ 写入编辑历史失败: $e');
     }
   }
 
   /// 某条笔记的历史版本（新的在前），已剔除超过保留期的。
-  Future<List<NoteEditHistoryEntry>> listSnapshots(String noteId) async {
+  ///
+  /// [permanent] 为 `true` 时不做 30 天过滤，返回全部快照。
+  Future<List<NoteEditHistoryEntry>> listSnapshots(
+    String noteId, {
+    bool permanent = false,
+  }) async {
     try {
-      final cutoff = DateTime.now().subtract(retention).toIso8601String();
       final db = await _db;
       final rows = await db.query(
         DatabaseService.tableEditHistory,
-        where: 'note_id = ? AND created_at > ?',
-        whereArgs: [noteId, cutoff],
+        where: permanent ? 'note_id = ?' : 'note_id = ? AND created_at > ?',
+        whereArgs: permanent
+            ? [noteId]
+            : [
+                noteId,
+                DateTime.now().subtract(retention).toIso8601String(),
+              ],
         orderBy: 'created_at DESC, id DESC',
       );
       return rows.map(_fromRow).toList();

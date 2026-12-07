@@ -20,6 +20,7 @@ import 'package:inkpaper/utils/live_photo_utils.dart';
 import 'package:inkpaper/utils/media_paths.dart';
 import 'package:inkpaper/utils/note_image_anchor.dart';
 import 'package:inkpaper/utils/note_reference.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_input_helper.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
@@ -918,8 +919,14 @@ class _NoteEditorState extends State<NoteEditor>
       return;
     }
     _lastSnapshotContent = content;
-    await NoteEditHistoryService.instance
-        .addSnapshot(noteId: noteId, content: content);
+    // 原则笔记的演进史永久保留：记录自己怎么长出来的比「最近 20 份」更值钱。
+    final permanent = PrincipleDecisionHelper.isPrincipleContent(content) ||
+        PrincipleDecisionHelper.isPrincipleContent(_initialSavedContent);
+    await NoteEditHistoryService.instance.addSnapshot(
+      noteId: noteId,
+      content: content,
+      permanent: permanent,
+    );
   }
 
   /// 编辑中的定时快照：只在有未保存改动时落一份。
