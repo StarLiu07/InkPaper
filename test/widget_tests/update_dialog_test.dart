@@ -85,10 +85,14 @@ Future<void> _open(
 
 /// 假的下载/安装链路：只记录调用次数，并把异步完成时机交给测试控制。
 class _FakeInstaller extends UpdateInstaller {
-  _FakeInstaller({this.downloadCompleter});
+  _FakeInstaller({this.downloadCompleter, this.downloadError});
 
   /// 为 null 时下载立即完成；给一个未完成的 Completer 就能把弹窗钉在下载态。
   final Completer<File>? downloadCompleter;
+
+  /// 非 null 时第一次下载直接以这个异常失败，用来模拟目录创建、改名这类
+  /// 会绕过下载服务、直接抛 FileSystemException 的写盘错误。
+  final Object? downloadError;
 
   int downloadCalls = 0;
   int installCalls = 0;
@@ -102,6 +106,10 @@ class _FakeInstaller extends UpdateInstaller {
     void Function(UpdateDownloadProgress progress)? onProgress,
   }) {
     downloadCalls++;
+    final error = downloadError;
+    if (error != null && downloadCalls == 1) {
+      return Future<File>.error(error);
+    }
     final completer = downloadCompleter;
     if (completer == null) {
       onProgress?.call(
@@ -141,6 +149,29 @@ Finder _sourceOption(String label) => find.ancestor(
         (widget) => widget is CheckedPopupMenuItem<dynamic>,
       ),
     );
+
+/// 一个只有入口按钮的空页面；换 [key] 重建就能模拟 Navigator 整棵树被替换。
+Future<BuildContext> _pumpPage(
+  WidgetTester tester, {
+  String key = 'page',
+}) async {
+  late BuildContext captured;
+  await tester.pumpWidget(
+    MaterialApp(
+      key: ValueKey(key),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) {
+            captured = context;
+            return const Text('page');
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return captured;
+}
 
 void main() {
   setUp(() {
@@ -446,9 +477,11 @@ void main() {
       expect(installer.downloadCalls, 1);
 
       await tester.tap(find.text('取消下载'));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(installer.cancelCalls, 1);
-      expect(find.text('立即更新'), findsOneWidget);
+      // 等旧链路收尾期间不给重试入口。
+      expect(find.text('立即更新'), findsNothing);
+      expect(find.text('正在取消下载'), findsOneWidget);
 
       // 下载器在取消之后才「成功」返回：旧实现会拿这个结果继续安装。
       completer.complete(File('InkPaper-1.1.77.apk'));
@@ -469,7 +502,8 @@ void main() {
       );
 
       await tester.tap(find.text('取消下载'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(find.text('立即更新'), findsNothing);
 
       completer.completeError(const UpdateDownloadException('已取消下载'));
       await tester.pumpAndSettle();
@@ -480,19 +514,7 @@ void main() {
 
     testWidgets('UD-18 两个入口同时返回时只保留一个弹窗', (tester) async {
       final installer = _FakeInstaller(downloadCompleter: Completer<File>());
-      late BuildContext pageContext;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                pageContext = context;
-                return const Text('page');
-              },
-            ),
-          ),
-        ),
-      );
+      final pageContext = await _pumpPage(tester);
 
       unawaited(
         showUpdateDialog(
@@ -514,6 +536,105 @@ void main() {
       expect(find.text('发现新版本 v1.1.77'), findsOneWidget);
       expect(find.text('下载源'), findsNothing);
       expect(installer.downloadCalls, 1);
+    });
+
+    testWidgets('UD-19 取消后先等旧下载收尾，期间不能重试', (tester) async {
+      final completer = Completer<File>();
+      final installer = _FakeInstaller(downloadCompleter: completer);
+      await _open(
+        tester,
+        _result(),
+        autoDownload: true,
+        installer: installer,
+      );
+      expect(installer.downloadCalls, 1);
+
+      await tester.tap(find.text('取消下载'));
+      await tester.pump();
+
+      // 等待终止态：取消按钮没了，重试和关闭也都不给。
+      expect(find.text('取消下载'), findsNothing);
+      expect(find.text('立即更新'), findsNothing);
+      expect(find.text('稍后再说'), findsNothing);
+      expect(find.text('正在结束上一轮下载…'), findsOneWidget);
+      expect(installer.downloadCalls, 1);
+
+      // 旧链路收尾后才回到提示态，这时重试才不会和它抢同一个 .part 文件。
+      completer.complete(File('InkPaper-1.1.77.apk'));
+      await tester.pumpAndSettle();
+      expect(find.text('立即更新'), findsOneWidget);
+
+      await tester.tap(find.text('立即更新'));
+      await tester.pumpAndSettle();
+      expect(installer.downloadCalls, 2);
+      expect(find.text('已下载 v1.1.77'), findsOneWidget);
+    });
+
+    testWidgets('UD-20 下载没收尾前，换一个版本也开不出新弹窗', (tester) async {
+      final completer = Completer<File>();
+      final installer = _FakeInstaller(downloadCompleter: completer);
+      final context = await _pumpPage(tester);
+      unawaited(
+        showUpdateDialog(
+          context,
+          _result(),
+          autoDownload: true,
+          installer: installer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(installer.downloadCalls, 1);
+
+      // Navigator 整棵树被换掉：弹窗没走 pop 就没了，下载链路还在跑。
+      final fresh = await _pumpPage(tester, key: 'rebuilt');
+      expect(find.text('发现新版本 v1.1.77'), findsNothing);
+
+      // 换一个版本也不行：安装器下完会删掉别的版本安装包，同样会互删文件。
+      unawaited(
+        showUpdateDialog(
+          fresh,
+          _result(latest: '1.1.78'),
+          installer: installer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('发现新版本 v1.1.78'), findsNothing);
+      expect(installer.downloadCalls, 1);
+
+      // 旧链路收尾后，新版本才允许再弹。
+      completer.complete(File('InkPaper-1.1.77.apk'));
+      await tester.pumpAndSettle();
+      unawaited(
+        showUpdateDialog(
+          fresh,
+          _result(latest: '1.1.78'),
+          installer: installer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('发现新版本 v1.1.78'), findsOneWidget);
+      expect(installer.downloadCalls, 1);
+    });
+
+    testWidgets('UD-21 写盘失败（FileSystemException）给提示和重试入口', (tester) async {
+      // 目录创建、改名由 UpdateDownloadService 直接抛出，不走 UpdateDownloadException。
+      final installer = _FakeInstaller(
+        downloadError: const FileSystemException('目录创建失败', '/cache/updates'),
+      );
+      await _open(tester, _result(), autoDownload: true, installer: installer);
+
+      expect(installer.downloadCalls, 1);
+      expect(find.text('更新没能完成'), findsOneWidget);
+      expect(find.textContaining('安装包没能保存到本地'), findsOneWidget);
+      expect(find.text('重新下载'), findsOneWidget);
+      expect(find.text('取消下载'), findsNothing);
+
+      await tester.tap(find.text('重新下载'));
+      await tester.pumpAndSettle();
+      expect(installer.downloadCalls, 2);
+      // 第二次成功：自动下载流程停在「已下载」等用户确认装。
+      expect(find.text('已下载 v1.1.77'), findsOneWidget);
+      expect(installer.installCalls, 0);
     });
   });
 }

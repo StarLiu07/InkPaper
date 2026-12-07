@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File;
+import 'dart:io' show File, FileSystemException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -13,36 +13,55 @@ import 'package:inkpaper/utils/release_notes_formatter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// 同一时间只允许一个更新弹窗在跑。
+/// 同一时间只允许一份更新弹窗、一条下载链路。
 ///
-/// 开屏自动检查和关于页手动检查可能几乎同时拿到同一个版本的结果，各开一个
-/// 弹窗就会各自拉一份安装包、抢写同一个 APK 文件。按版本号上锁：后到的入口
-/// 直接放弃，保证只有一条下载链路。
-final Map<String, _UpdateDialogLock> _updateDialogLocks =
-    <String, _UpdateDialogLock>{};
+/// 开屏自动检查和关于页手动检查可能几乎同时拿到版本结果，各开一个弹窗就会
+/// 各自拉一份安装包、抢写同一个 `.part` 文件。锁不按版本分开：下载完会把其他
+/// 版本的安装包一起删掉（prune），两个版本同时下载同样会互删文件。
+_UpdateDialogLock? _activeDialogLock;
 
-/// 占锁凭证。弹窗一般不经过 pop 就直接被拆掉（Navigator 整棵树被替换），
-/// 靠这个对象才能在 dispose 时安全释放，同时不会误删之后新开的同名弹窗的锁。
+/// 占锁凭证。弹窗一般不经过 pop 就直接被拆掉（Navigator 整棵树被替换），取消
+/// 下载后也还要清理半成品 `.part` 才算真正收尾，所以锁由两个持有者共同决定
+/// 何时放开：弹窗自己，以及它发起的那一轮下载。
 class _UpdateDialogLock {
-  _UpdateDialogLock();
+  bool _dialogAttached = true;
+  bool _downloadRunning = false;
+
+  /// 抢锁。[_activeDialogLock] 已经有人占着（弹窗还在，或者上一轮下载还没
+  /// 收尾）就直接放弃，别开第二份。
+  bool claim() {
+    if (_activeDialogLock != null) {
+      return false;
+    }
+    _activeDialogLock = this;
+    return true;
+  }
+
+  /// 弹窗这一份松手：正常关闭、被 Navigator 拆掉、甚至压根没打开都走这里。
+  void detachDialog() {
+    _dialogAttached = false;
+    _releaseIfIdle();
+  }
+
+  /// 下载这一份：点「立即更新」时占上，直到下载（含取消后的清理）落地。
+  void holdDownload() => _downloadRunning = true;
+
+  void releaseDownload() {
+    _downloadRunning = false;
+    _releaseIfIdle();
+  }
+
+  void _releaseIfIdle() {
+    if (!_dialogAttached &&
+        !_downloadRunning &&
+        identical(_activeDialogLock, this)) {
+      _activeDialogLock = null;
+    }
+  }
 }
 
 @visibleForTesting
-void resetUpdateDialogGuards() => _updateDialogLocks.clear();
-
-bool _claimUpdateDialogLock(String version, _UpdateDialogLock lock) {
-  if (_updateDialogLocks.containsKey(version)) {
-    return false;
-  }
-  _updateDialogLocks[version] = lock;
-  return true;
-}
-
-void _releaseUpdateDialogLock(String version, _UpdateDialogLock lock) {
-  if (identical(_updateDialogLocks[version], lock)) {
-    _updateDialogLocks.remove(version);
-  }
-}
+void resetUpdateDialogGuards() => _activeDialogLock = null;
 
 /// 弹出版本更新提示，下载进度直接在弹窗里滚动。
 ///
@@ -65,7 +84,7 @@ Future<void> showUpdateDialog(
   UpdateInstaller? installer,
 }) async {
   final lock = _UpdateDialogLock();
-  if (!_claimUpdateDialogLock(result.latestVersion, lock)) {
+  if (!lock.claim()) {
     return;
   }
   try {
@@ -88,7 +107,9 @@ Future<void> showUpdateDialog(
       ),
     );
   } finally {
-    _releaseUpdateDialogLock(result.latestVersion, lock);
+    // 弹窗可能压根没打开；下载还在跑时这里只松掉弹窗那一份，锁留给下载链
+    // 路收尾时再放，否则下一条链路会去碰同一个 `.part` 文件。
+    lock.detachDialog();
   }
 }
 
@@ -99,6 +120,9 @@ enum _UpdatePhase {
 
   /// 正在下载安装包
   downloading,
+
+  /// 已经叫停，等安装器把半成品清完（这期间不允许重试或关闭）
+  cancelling,
 
   /// 安装包已经下好，等用户点「安装更新」确认（只用于自动下载流程）
   downloaded,
@@ -124,9 +148,9 @@ class _UpdateDialog extends StatefulWidget {
     required this.result,
     required this.giteeEnabled,
     required this.autoDownload,
+    required this.lock,
     this.onPostpone,
     this.installer,
-    this.lock,
   });
 
   final UpdateCheckResult result;
@@ -136,7 +160,7 @@ class _UpdateDialog extends StatefulWidget {
   final bool autoDownload;
   final VoidCallback? onPostpone;
   final UpdateInstaller? installer;
-  final _UpdateDialogLock? lock;
+  final _UpdateDialogLock lock;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -156,6 +180,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
   UpdateDownloadProgress? _progress;
   String? _error;
   File? _apk;
+
+  /// 这一轮下载的落地 Future（含安装器内部清理）。
+  ///
+  /// 取消后要等它真正结束才能重新开始，否则新下载会和旧的抢同一个 `.part`。
+  Future<void>? _inFlight;
 
   _DownloadSource _source = _DownloadSource.github;
 
@@ -189,10 +218,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
     // 弹窗关掉时不该留一个后台下载继续烧流量，也不能让它在关闭后再安装。
     _attempt++;
     _installer.cancel();
-    final lock = widget.lock;
-    if (lock != null) {
-      _releaseUpdateDialogLock(widget.result.latestVersion, lock);
-    }
+    // 下载还在跑就先不放开锁，_startDownload 收尾时会把下载那一份也松掉。
+    widget.lock.detachDialog();
     super.dispose();
   }
 
@@ -319,6 +346,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   Future<void> _startDownload() async {
     final attempt = ++_attempt;
+    widget.lock.holdDownload();
     setState(() {
       _phase = _UpdatePhase.downloading;
       _error = null;
@@ -330,13 +358,16 @@ class _UpdateDialogState extends State<_UpdateDialog>
         total: widget.result.apkSizeBytes,
       );
     });
+    Future<File>? pending;
     try {
-      final file = await _installer.download(
+      pending = _installer.download(
         widget.result,
         sourceUrl: _selectedUrl,
         fallbackUrls: _selectedFallbacks,
         onProgress: (progress) => _onProgress(progress, attempt),
       );
+      _inFlight = pending;
+      final file = await pending;
       // 取消后下载器可能还会「成功」返回，不能再接着装。
       if (!mounted || attempt != _attempt) {
         return;
@@ -360,7 +391,32 @@ class _UpdateDialogState extends State<_UpdateDialog>
         _phase = _UpdatePhase.blocked;
         _error = e.message;
       });
+    } on FileSystemException catch (e) {
+      // 建目录、改名字这类写盘错误由下载服务直接抛出，不接住就会变成未捕获
+      // 异常，界面永远停在「下载中」。重试入口在失败态的「重新下载」上。
+      if (!mounted || attempt != _attempt) {
+        return;
+      }
+      setState(() {
+        _phase = _UpdatePhase.blocked;
+        _error = '安装包没能保存到本地（${_fsReason(e)}），请重试或改用浏览器下载。';
+      });
+    } finally {
+      if (identical(_inFlight, pending)) {
+        _inFlight = null;
+      }
+      // 到这里安装器已经收尾（含删掉自己的 .part），可以放开下一条链路了。
+      widget.lock.releaseDownload();
     }
+  }
+
+  /// 把写盘异常翻成一句用户看得懂的原因。
+  static String _fsReason(FileSystemException e) {
+    final os = e.osError?.message;
+    if (os != null && os.isNotEmpty) {
+      return os;
+    }
+    return e.message.isEmpty ? '未知原因' : e.message;
   }
 
   // ==================== 安装 ====================
@@ -445,10 +501,28 @@ class _UpdateDialogState extends State<_UpdateDialog>
     }
   }
 
-  void _cancelDownload() {
+  /// 取消下载。
+  ///
+  /// 真实安装器在 await 期间仍然握着自己的下载服务，而删除半成品 `.part` 是在
+  /// 它收尾时才做的。这里如果在 cancel 后立刻回到提示态，用户抬手重点一次就会
+  /// 起第二条链路写同一个文件名，随后被第一条的清理删掉。所以先进入等待终止态，
+  /// 等遇到的那一轮下载真正结束再放开重试。
+  Future<void> _cancelDownload() async {
     // 先作废这一轮的序号，再断连接：之后无论下载器回什么都不会再动界面。
     _attempt++;
+    setState(() {
+      _phase = _UpdatePhase.cancelling;
+      _error = null;
+    });
     _installer.cancel();
+    final pending = _inFlight;
+    if (pending != null) {
+      try {
+        await pending;
+      } on Object {
+        // 被取消的下载必然以异常收尾，这里只关心它什么时候结束。
+      }
+    }
     if (!mounted) {
       return;
     }
@@ -465,6 +539,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   String get _headerTitle => switch (_phase) {
         _UpdatePhase.prompt || _UpdatePhase.downloading => '发现新版本 v$_version',
+        _UpdatePhase.cancelling => '正在取消下载',
         _UpdatePhase.downloaded => '已下载 v$_version',
         _UpdatePhase.installing => '正在安装 v$_version',
         _UpdatePhase.launched => '已交给系统安装',
@@ -482,9 +557,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
         }
         return parts.join(' · ');
       case _UpdatePhase.downloading:
-        return '下载完成后会自动打开系统安装界面';
+        return widget.autoDownload ? '下载完成后可点击「安装更新」' : '下载完成后会自动打开系统安装界面';
+      case _UpdatePhase.cancelling:
+        return '等上一轮下载收尾后才能重新开始';
       case _UpdatePhase.downloaded:
-        return '安装包已存到本机 · 点「安装更新」才会打开系统安装器';
+        return '点击「安装更新」后，请在系统安装界面确认';
       case _UpdatePhase.installing:
         return '正在打开系统安装界面…';
       case _UpdatePhase.launched:
@@ -497,6 +574,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
   IconData get _headerIcon => switch (_phase) {
         _UpdatePhase.prompt => Icons.system_update_alt,
         _UpdatePhase.downloading => Icons.downloading,
+        _UpdatePhase.cancelling => Icons.hourglass_top,
         _UpdatePhase.downloaded => Icons.download_done_rounded,
         _UpdatePhase.installing ||
         _UpdatePhase.launched =>
@@ -550,7 +628,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
         const Color(0xFF888888);
     return PopScope(
       canPop: _phase != _UpdatePhase.downloading &&
-          _phase != _UpdatePhase.installing,
+          _phase != _UpdatePhase.installing &&
+          _phase != _UpdatePhase.cancelling,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop &&
             (_phase == _UpdatePhase.prompt ||
@@ -745,7 +824,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
 
   List<Widget> _buildBody(ThemeData theme, Color subtle) {
     switch (_phase) {
-      case _UpdatePhase.prompt:
+      case _UpdatePhase.prompt || _UpdatePhase.downloaded:
         final notes = compactReleaseNotes(widget.result.releaseNotes);
         return [
           if (notes.isNotEmpty) ...[
@@ -776,51 +855,27 @@ class _UpdateDialogState extends State<_UpdateDialog>
               ),
             ),
           ],
-          const SizedBox(height: 12),
-          _buildSourcePicker(subtle),
-          if (_source == _DownloadSource.quark) ...[
-            const SizedBox(height: 8),
-            Text(
-              _error ?? '在网盘下载对应版本的 APK 后手动安装。',
-              style: TextStyle(
-                fontSize: 12,
-                color: _error == null ? subtle : theme.colorScheme.error,
+          if (_phase == _UpdatePhase.prompt) ...[
+            const SizedBox(height: 12),
+            _buildSourcePicker(subtle),
+            if (_source == _DownloadSource.quark) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error ?? '在网盘下载对应版本的 APK 后手动安装。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _error == null ? subtle : theme.colorScheme.error,
+                ),
               ),
-            ),
+            ],
           ],
         ];
       case _UpdatePhase.downloading:
         return [_buildProgress(subtle)];
-      case _UpdatePhase.downloaded:
-        return [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: _accentFill,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              '安装包已经下好了，不会自己安装。确定要更新就点「安装更新」，'
-              '安装器里还要再确认一次。',
-              style: TextStyle(fontSize: 13, height: 1.5, color: subtle),
-            ),
-          ),
-        ];
+      case _UpdatePhase.cancelling:
+        return [_buildBusyRow('正在结束上一轮下载…')];
       case _UpdatePhase.installing:
-        return const [
-          Row(
-            children: [
-              SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 10),
-              Text('正在唤出系统安装器…', style: TextStyle(fontSize: 13)),
-            ],
-          ),
-        ];
+        return [_buildBusyRow('正在唤出系统安装器…')];
       case _UpdatePhase.launched:
         return [
           Text(
@@ -849,6 +904,19 @@ class _UpdateDialogState extends State<_UpdateDialog>
         ];
     }
   }
+
+  /// 正在做不能打断的事。
+  Widget _buildBusyRow(String label) => Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 10),
+          Text(label, style: const TextStyle(fontSize: 13)),
+        ],
+      );
 
   Widget _buildProgress(Color subtle) {
     final fraction = _progress?.fraction;
@@ -936,6 +1004,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
             child: const Text('取消下载', style: TextStyle(fontSize: 14)),
           ),
         );
+      case _UpdatePhase.cancelling:
+        // 收尾没完不准重试也不准关，否则会留一条还在写 `.part` 的链路。
+        return const SizedBox.shrink();
       case _UpdatePhase.installing:
         return const SizedBox.shrink();
       case _UpdatePhase.downloaded:
