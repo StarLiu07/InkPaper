@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +42,7 @@ class _FakeAppProvider extends AppProvider {
   final List<Note> snapshot;
   final List<String> createdContents = [];
   final List<({String noteId, DateTime reminderTime})> reminders = [];
+  Completer<void>? createGate;
 
   @override
   AppConfig get appConfig => config;
@@ -54,6 +57,7 @@ class _FakeAppProvider extends AppProvider {
     DateTime? updatedAt,
   }) async {
     createdContents.add(content);
+    await createGate?.future;
     final now = createdAt ?? DateTime(2026, 1, 1, 9);
     return Note(
       id: 'created-${createdContents.length}',
@@ -368,7 +372,18 @@ void main() {
     // 再整理一次并确认保存。
     await tester.tap(find.byKey(const Key('decision-chat-summarize')));
     await tester.pumpAndSettle();
+    final createGate = Completer<void>();
+    provider.createGate = createGate;
     await tester.tap(find.byKey(const Key('decision-preview-save')));
+    await tester.pump();
+    await Navigator.of(
+      tester.element(find.byKey(const Key('decision-preview-sheet'))),
+    ).maybePop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('decision-preview-sheet')), findsOneWidget);
+    expect(provider.createdContents, hasLength(1));
+    createGate.complete();
     await tester.pumpAndSettle();
 
     expect(provider.createdContents, hasLength(1));

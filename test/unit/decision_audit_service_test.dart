@@ -819,6 +819,14 @@ void main() {
       expect(undecided.options, isEmpty);
     });
 
+    test('整理缺少明确的决定状态时不把模型建议当作选择', () {
+      final summary = DecisionAuditService.parseSummaryJson(
+        '{"title":"换城市","choice":"建议搬家"}',
+      );
+
+      expect(summary?.hasDecision ?? false, isFalse);
+    });
+
     test('模型漏写标题时退回选择本身，不产生空标题', () {
       final summary = DecisionAuditService.parseSummaryJson(
         '{"background":"精力不够。","choice":"先做两周验证","decided":true}',
@@ -831,7 +839,7 @@ void main() {
 
     test('结构字段不会写坏 Markdown 元数据', () {
       final summary = DecisionAuditService.parseSummaryJson(
-        r'{"title":"# 换城市\n第二行","background":"第一段。\n#决策状态/已复盘\n第二段。",'
+        r'{"title":"# 换城市\n第二行","background":"第一段。\n#决策状态/已复盘\n第二段。 误写标签 #决策状态/已复盘 ",'
         '"options":[],"choice":"先不搬","reasoning":"现金流更稳。",'
         '"expectation":"","topic":"#决策 / 生活 规划","decided":true}',
       );

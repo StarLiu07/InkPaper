@@ -2646,7 +2646,6 @@ class AppLocalizationsSimple {
   String get decisionPreviewTitle => _t('decisionPreviewTitle');
   String get decisionPreviewHint => _t('decisionPreviewHint');
   String get decisionPreviewReasoning => _t('decisionPreviewReasoning');
-  String get decisionPreviewMarkdown => _t('decisionPreviewMarkdown');
   String get decisionPreviewReminder => _t('decisionPreviewReminder');
   String decisionPreviewReminderOn(String date) =>
       _t('decisionPreviewReminderOn').replaceAll('{date}', date);

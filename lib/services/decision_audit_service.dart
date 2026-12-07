@@ -478,7 +478,7 @@ class DecisionAuditService {
 5. 用户已经说出选择时，帮他检查这个选择的代价是否想清楚了，而不是再劝一次。
 
 二、表达规则
-1. 中文，第二人称「你」，纯文本分段；不要 Markdown 标题、代码块或列表符号。
+1. 使用用户的语言，以第二人称交流，纯文本分段；不要 Markdown 标题、代码块或列表符号。
 2. 每次回复控制在 150 字以内，宁可少说一条，也不要写成分析报告。
 3. 不编造用户没说过的事实、数字、经历与动机；不确定就说不确定。
 4. 不写鼓励话、金句和「相信自己」，不复述用户原话。
@@ -976,37 +976,8 @@ class DecisionAuditService {
     Object? field(String key, [String? alias]) =>
         map[key] ?? (alias == null ? null : map[alias]);
 
-    bool readBool(Object? value, {required bool fallback}) {
-      if (value is bool) {
-        return value;
-      }
-      if (value is num) {
-        return value != 0;
-      }
-      if (value is String) {
-        final normalized = value.trim().toLowerCase();
-        if (normalized == 'true' || normalized == 'yes' || normalized == '1') {
-          return true;
-        }
-        if (normalized == 'false' || normalized == 'no' || normalized == '0') {
-          return false;
-        }
-        if (normalized == 'undecided' || normalized == 'pending') {
-          return false;
-        }
-        if (normalized == 'decided') {
-          return true;
-        }
-      }
-      return fallback;
-    }
-
-    final choice = _sanitizeBody(readText(field('choice', 'decision')));
-    final decidedField = field('decided', 'status');
-    final decided = readBool(
-      decidedField,
-      fallback: choice.isNotEmpty && decidedField == null,
-    );
+    final rawChoice = field('choice', 'decision');
+    final choice = rawChoice is String ? _sanitizeBody(rawChoice) : '';
     return DecisionChatSummary(
       title: _sanitizeInline(readText(field('title'))),
       background: _sanitizeBody(readText(field('background', 'dilemma'))),
@@ -1015,7 +986,7 @@ class DecisionAuditService {
       reasoning: _sanitizeBody(readText(field('reasoning', 'rationale'))),
       expectation: _sanitizeBody(readText(field('expectation', 'outcome'))),
       topic: _sanitizeTopic(readText(field('topic'))),
-      decided: decided,
+      decided: map['decided'] == true,
     );
   }
 
@@ -1204,26 +1175,14 @@ class DecisionAuditService {
     if (value.length > maxChars) {
       value = value.substring(0, maxChars).trim();
     }
-    return value;
+    return _sanitizeBody(value);
   }
 
-  /// 多行字段：只防御会伪装成元数据的标签行（`#决策…` / `#原则…`）。
-  ///
-  /// 模型输出里偶尔会带「#决策/职业」这类字样；原样落盘会改掉笔记的标签与
-  /// 状态，所以把行首 `#` 换成全角字符，正文保留，元数据不动。
-  static String _sanitizeBody(String raw) {
-    final lines = raw.replaceAll('\r\n', '\n').split('\n');
-    final output = <String>[];
-    for (final line in lines) {
-      final trimmed = line.trimLeft();
-      if (trimmed.startsWith('#决策') || trimmed.startsWith('#原则')) {
-        output.add(trimmed.replaceFirst('#', '＃'));
-      } else {
-        output.add(line);
-      }
-    }
-    return output.join('\n').trim();
-  }
+  /// 笔记会从正文任意位置提取标签，避免模型误写原则和决策元数据。
+  static String _sanitizeBody(String raw) => raw
+      .replaceAll('\r\n', '\n')
+      .replaceAll(RegExp(r'(?<![\w:/])#(?=决策|原则)'), '＃')
+      .trim();
 
   /// 话题直接进 `#决策/<话题>` 标签，必须不含空白与 `#`。
   static String _sanitizeTopic(String raw) {

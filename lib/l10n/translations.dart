@@ -2825,7 +2825,6 @@ class Translations {
       'en': 'Nothing is saved until you confirm',
     },
     'decisionPreviewReasoning': {'zh': '取舍理由', 'en': 'Trade-offs'},
-    'decisionPreviewMarkdown': {'zh': '笔记原文', 'en': 'Note source'},
     'decisionPreviewReminder': {
       'zh': '30 天后提醒我复盘',
       'en': 'Remind me to review in 30 days',

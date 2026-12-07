@@ -92,7 +92,6 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
   bool _summarizing = false;
 
   String _streamingContent = '';
-  String _streamingReasoning = '';
 
   String? _summaryError;
   bool _undecided = false;
@@ -139,11 +138,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
             child: TextButton(
               key: const Key('decision-chat-summarize'),
               onPressed: _canSummarize ? () => unawaited(_summarize()) : null,
-              child: Text(
-                _summarizing
-                    ? l10n.decisionChatSummarizing
-                    : l10n.decisionChatSummarize,
-              ),
+              child: Text(l10n.decisionChatSummarize),
             ),
           ),
           const SizedBox(width: 4),
@@ -350,7 +345,6 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
 
   Widget _buildReplying(ThemeData theme) {
     final text = _streamingContent.trim();
-    final reasoning = _streamingReasoning.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -373,18 +367,6 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                if (reasoning.isNotEmpty && text.isEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    reasoning,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
                 if (text.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -589,60 +571,32 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
     if (text.isEmpty || _sending || _summarizing) {
       return;
     }
-    final history = List<DecisionAuditTurn>.unmodifiable(_turns);
     _inputController.clear();
-    final entry = _ChatEntry.user(text);
-    setState(() {
-      _entries.add(entry);
-      _sending = true;
-      _streamingContent = '';
-      _streamingReasoning = '';
-    });
-    _scrollToBottom();
-
-    final result = await _service.discuss(
-      config: _appConfig,
-      history: history,
-      message: text,
-      onProgress: _onProgress,
-    );
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _sending = false;
-      _streamingContent = '';
-      _streamingReasoning = '';
-      if (result.isError) {
-        entry.error = result.error ?? _l10n.decisionChatFailed;
-        return;
-      }
-      _turns
-        ..add(DecisionAuditTurn(role: 'user', content: text))
-        ..add(DecisionAuditTurn(role: 'assistant', content: result.content));
-      _entries.add(_ChatEntry.assistant(result.content));
-    });
-    _scrollToBottom();
+    await _requestReply(_ChatEntry.user(text));
   }
 
   Future<void> _retry(int index) async {
-    if (_sending || _summarizing) {
-      return;
-    }
-    if (index < 0 || index >= _entries.length) {
+    if (_sending || _summarizing || index < 0 || index >= _entries.length) {
       return;
     }
     final entry = _entries[index];
     if (entry.error == null) {
       return;
     }
-    // 失败的这一轮从未写进历史：重试时按原来的上下文重新发一遍。
+    await _requestReply(entry);
+  }
+
+  Future<void> _requestReply(_ChatEntry entry) async {
     final history = List<DecisionAuditTurn>.unmodifiable(_turns);
     setState(() {
+      // 重发放在最新一轮，显示顺序和模型收到的上下文一致。
+      _entries.remove(entry);
+      _entries.add(entry);
       entry.error = null;
       _sending = true;
       _streamingContent = '';
-      _streamingReasoning = '';
+      _summaryError = null;
+      _undecided = false;
     });
     _scrollToBottom();
 
@@ -658,7 +612,6 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
     setState(() {
       _sending = false;
       _streamingContent = '';
-      _streamingReasoning = '';
       if (result.isError) {
         entry.error = result.error ?? _l10n.decisionChatFailed;
         return;
@@ -666,22 +619,16 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
       _turns
         ..add(DecisionAuditTurn(role: 'user', content: entry.content))
         ..add(DecisionAuditTurn(role: 'assistant', content: result.content));
-      _entries.insert(index + 1, _ChatEntry.assistant(result.content));
+      _entries.add(_ChatEntry.assistant(result.content));
     });
     _scrollToBottom();
   }
 
   void _onProgress(String delta, {required bool reasoning}) {
-    if (!mounted) {
+    if (!mounted || reasoning) {
       return;
     }
-    setState(() {
-      if (reasoning) {
-        _streamingReasoning += delta;
-      } else {
-        _streamingContent += delta;
-      }
-    });
+    setState(() => _streamingContent += delta);
   }
 
   // ── 整理为决策 ──────────────────────────────────────────────────────────
@@ -690,6 +637,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
     if (!_canSummarize) {
       return;
     }
+    FocusScope.of(context).unfocus();
     setState(() {
       _summarizing = true;
       _summaryError = null;
@@ -786,6 +734,8 @@ class _DecisionPreviewSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
       backgroundColor: theme.scaffoldBackgroundColor,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.94,
@@ -822,206 +772,176 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
     final theme = Theme.of(context);
     final summary = widget.summary;
 
-    return SafeArea(
-      top: false,
-      child: Column(
-        key: const Key('decision-preview-sheet'),
-        children: [
-          const SizedBox(height: 8),
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 8, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.decisionPreviewTitle,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        l10n.decisionPreviewHint,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: const Key('decision-preview-close'),
-                  tooltip: l10n.cancel,
-                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    summary.title.isEmpty
-                        ? l10n.decisionTitleLabel
-                        : summary.title,
-                    key: const Key('decision-preview-title'),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (summary.background.isNotEmpty)
-                    _buildField(l10n.decisionDilemmaLabel, summary.background),
-                  if (summary.options.isNotEmpty)
-                    _buildField(l10n.decisionOptionsLabel, summary.options),
-                  if (summary.choice.isNotEmpty)
-                    _buildField(l10n.decisionChoiceLabel, summary.choice),
-                  if (summary.reasoning.isNotEmpty)
-                    _buildField(
-                      l10n.decisionPreviewReasoning,
-                      summary.reasoning,
-                    ),
-                  if (summary.expectation.isNotEmpty)
-                    _buildField(
-                      l10n.decisionExpectationLabel,
-                      summary.expectation,
-                    ),
-                  if (summary.topic.isNotEmpty)
-                    _buildField(
-                      l10n.decisionTopicLabel,
-                      '#${summary.topic}',
-                    ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.decisionPreviewMarkdown,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    key: const Key('decision-preview-markdown'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color:
-                          theme.colorScheme.onSurface.withValues(alpha: 0.03),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: theme.colorScheme.outlineVariant
-                            .withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Text(
-                      _markdown,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        height: 1.6,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          SwitchListTile(
-            key: const Key('decision-preview-reminder'),
-            value: _reminderEnabled,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() => _reminderEnabled = value),
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            title: Text(
-              l10n.decisionPreviewReminder,
-              style: theme.textTheme.bodyMedium,
-            ),
-            subtitle: Text(
-              _reminderEnabled
-                  ? l10n
-                      .decisionPreviewReminderOn(_formatDateTime(_reminderTime))
-                  : l10n.decisionReminderNone,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          if (_error != null)
+    return PopScope<Note>(
+      canPop: !_saving,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          key: const Key('decision-preview-sheet'),
+          children: [
+            const SizedBox(height: 8),
             Padding(
-              key: const Key('decision-preview-error'),
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              padding: const EdgeInsets.fromLTRB(20, 10, 8, 0),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.error_outline,
-                    size: 15,
-                    color: theme.colorScheme.error,
-                  ),
-                  const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      _error!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.decisionPreviewTitle,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          l10n.decisionPreviewHint,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    key: const Key('decision-preview-back'),
+                  IconButton(
+                    key: const Key('decision-preview-close'),
+                    tooltip: l10n.cancel,
                     onPressed:
                         _saving ? null : () => Navigator.of(context).pop(),
-                    child: Text(l10n.decisionPreviewBack),
+                    icon: const Icon(Icons.close, size: 18),
                   ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      summary.displayTitle,
+                      key: const Key('decision-preview-title'),
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (summary.background.isNotEmpty)
+                      _buildField(
+                        l10n.decisionDilemmaLabel,
+                        summary.background,
+                      ),
+                    if (summary.options.isNotEmpty)
+                      _buildField(l10n.decisionOptionsLabel, summary.options),
+                    if (summary.choice.isNotEmpty)
+                      _buildField(l10n.decisionChoiceLabel, summary.choice),
+                    if (summary.reasoning.isNotEmpty)
+                      _buildField(
+                        l10n.decisionPreviewReasoning,
+                        summary.reasoning,
+                      ),
+                    if (summary.expectation.isNotEmpty)
+                      _buildField(
+                        l10n.decisionExpectationLabel,
+                        summary.expectation,
+                      ),
+                    if (summary.topic.isNotEmpty)
+                      _buildField(
+                        l10n.decisionTopicLabel,
+                        summary.topic,
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: SizedBox(
-                    height: 46,
-                    child: FilledButton.icon(
-                      key: const Key('decision-preview-save'),
-                      onPressed: _saving ? null : _save,
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.check, size: 18),
-                      label: Text(l10n.decisionPreviewSave),
+              ),
+            ),
+            const Divider(height: 1),
+            SwitchListTile(
+              key: const Key('decision-preview-reminder'),
+              value: _reminderEnabled,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _reminderEnabled = value),
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              title: Text(
+                l10n.decisionPreviewReminder,
+                style: theme.textTheme.bodyMedium,
+              ),
+              subtitle: Text(
+                _reminderEnabled
+                    ? l10n.decisionPreviewReminderOn(
+                        _formatDateTime(_reminderTime),
+                      )
+                    : l10n.decisionReminderNone,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                key: const Key('decision-preview-error'),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 15,
+                      color: theme.colorScheme.error,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextButton(
+                      key: const Key('decision-preview-back'),
+                      onPressed:
+                          _saving ? null : () => Navigator.of(context).pop(),
+                      child: Text(l10n.decisionPreviewBack),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 46,
+                      child: FilledButton.icon(
+                        key: const Key('decision-preview-save'),
+                        onPressed: _saving ? null : _save,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.check, size: 18),
+                        label: Text(l10n.decisionPreviewSave),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
