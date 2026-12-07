@@ -2561,6 +2561,271 @@ class Translations {
       'zh': 'AI 返回的内容读不出来，可以重试一次',
       'en': 'The AI reply could not be read — try again',
     },
+
+    // ===== 原则与决策（路线 A） =====
+    // 工作台与侧边栏
+    'principlesDecisions': {'zh': '原则与决策', 'en': 'Principles & Decisions'},
+    'principlesTab': {'zh': '原则', 'en': 'Principles'},
+    'decisionsTab': {'zh': '决策', 'en': 'Decisions'},
+    'decisionsTabWithCount': {'zh': '决策 {count}', 'en': 'Decisions {count}'},
+    'principleSearchHint': {'zh': '搜索原则', 'en': 'Search principles'},
+    'decisionSearchHint': {'zh': '搜索决策', 'en': 'Search decisions'},
+    'filterAll': {'zh': '全部', 'en': 'All'},
+
+    // 原则
+    'principleStatusActive': {'zh': '生效中', 'en': 'Active'},
+    'principleStatusDraft': {'zh': '草案', 'en': 'Draft'},
+    'principleStatusDeprecated': {'zh': '已废弃', 'en': 'Deprecated'},
+    'principleUncategorized': {'zh': '未分类', 'en': 'Uncategorized'},
+    'principleCreate': {'zh': '新建原则', 'en': 'New Principle'},
+    'principleDistillFromNote': {
+      'zh': '从笔记提炼原则',
+      'en': 'Distill a Principle',
+    },
+    'principleTitleLabel': {'zh': '原则标题', 'en': 'Principle title'},
+    'principleTitleHint': {
+      'zh': '一句话说清这条原则',
+      'en': 'State the principle in one sentence',
+    },
+    'principleTitleRequired': {
+      'zh': '请填写原则标题',
+      'en': 'Principle title is required',
+    },
+    'principleCategoryLabel': {'zh': '分类', 'en': 'Category'},
+    'principleCategoryHint': {
+      'zh': '如：决策/取舍',
+      'en': 'e.g. Decisions/Trade-offs',
+    },
+    'principleStatusLabel': {'zh': '状态', 'en': 'Status'},
+    'principleScenarioLabel': {'zh': '适用场景', 'en': 'When it applies'},
+    'principleScenarioHint': {
+      'zh': '什么情况下该用这条原则',
+      'en': 'When should this principle apply',
+    },
+    'principleBoundaryLabel': {
+      'zh': '边界与例外',
+      'en': 'Boundaries & exceptions',
+    },
+    'principleBoundaryHint': {
+      'zh': '什么时候不该用、允许哪些例外',
+      'en': 'When not to use it, and which exceptions are allowed',
+    },
+    'principleEvidenceLabel': {'zh': '来源证据', 'en': 'Source evidence'},
+    'principleCreated': {'zh': '原则已创建', 'en': 'Principle created'},
+    'principleStatusUpdated': {
+      'zh': '原则状态已更新',
+      'en': 'Principle status updated',
+    },
+    'principleViewHistory': {
+      'zh': '查看演进史',
+      'en': 'View evolution history',
+    },
+    'principleHistoryPermanentBanner': {
+      'zh': '原则演进史永久保留，不受 20 份 / 30 天清理限制',
+      'en':
+          'Principle history is kept forever — no 20-version / 30-day cleanup',
+    },
+    'principleHistoryPermanentHint': {
+      'zh': '原则的每一次修订都会永久留档，可以随时回看它是怎么长出来的',
+      'en':
+          'Every revision of a principle is kept forever, so you can always see how it evolved',
+    },
+    'principleFollowedCount': {
+      'zh': '遵循 {count} 次',
+      'en': 'Followed {count} times',
+    },
+    'principleViolatedCount': {
+      'zh': '破例 {count} 次',
+      'en': 'Broken {count} times',
+    },
+    'principleEvidenceCount': {
+      'zh': '{count} 条证据',
+      'en': '{count} evidence notes',
+    },
+    'principleBacklinksFollowed': {
+      'zh': '遵循这条原则的决策',
+      'en': 'Decisions that followed this principle',
+    },
+    'principleBacklinksViolated': {
+      'zh': '破例的决策',
+      'en': 'Decisions that broke this principle',
+    },
+    'principleBacklinksEvidence': {
+      'zh': '相关证据',
+      'en': 'Related evidence',
+    },
+    'principleEmpty': {'zh': '还没有原则', 'en': 'No principles yet'},
+    'principleEmptyHint': {
+      'zh': '把反复验证过的判断写成原则，决策时就有据可依',
+      'en':
+          'Turn judgments that survived repetition into principles, so decisions have a basis',
+    },
+
+    // 决策
+    'decisionStatusPending': {'zh': '待复盘', 'en': 'Pending review'},
+    'decisionStatusReviewed': {'zh': '已复盘', 'en': 'Reviewed'},
+    'decisionStatusOverdue': {'zh': '该复盘了', 'en': 'Review due'},
+    'decisionOverdueDays': {
+      'zh': '已逾期 {days} 天',
+      'en': 'Overdue by {days} days',
+    },
+    'decisionCreate': {'zh': '新建决策', 'en': 'New Decision'},
+    'decisionTitleLabel': {'zh': '决策标题', 'en': 'Decision title'},
+    'decisionTitleHint': {'zh': '这次要决定什么', 'en': 'What are you deciding'},
+    'decisionTitleRequired': {
+      'zh': '请填写决策标题',
+      'en': 'Decision title is required',
+    },
+    'decisionDilemmaLabel': {
+      'zh': '背景与困境',
+      'en': 'Context & dilemma',
+    },
+    'decisionDilemmaHint': {
+      'zh': '为什么现在必须做这个决定',
+      'en': 'Why this decision cannot wait',
+    },
+    'decisionDilemmaRequired': {
+      'zh': '请写下背景与困境',
+      'en': 'Please describe the context and dilemma',
+    },
+    'decisionOptionsLabel': {'zh': '备选方案', 'en': 'Options'},
+    'decisionOptionsHint': {
+      'zh': '当时考虑过哪些选项',
+      'en': 'Which options did you consider',
+    },
+    'decisionChoiceLabel': {'zh': '最终选择', 'en': 'Final choice'},
+    'decisionChoiceHint': {
+      'zh': '最后选了哪个，为什么',
+      'en': 'What you chose, and why',
+    },
+    'decisionChoiceRequired': {
+      'zh': '请写下最终选择',
+      'en': 'Please state the final choice',
+    },
+    'decisionExpectationLabel': {'zh': '预期结果', 'en': 'Expected outcome'},
+    'decisionExpectationHint': {
+      'zh': '你预期会发生什么',
+      'en': 'What you expect to happen',
+    },
+    'decisionTopicLabel': {'zh': '主题', 'en': 'Topic'},
+    'decisionTopicHint': {'zh': '如：招聘/技术选型', 'en': 'e.g. Hiring/Stack'},
+    'decisionLinkedPrinciplesLabel': {
+      'zh': '关联原则',
+      'en': 'Linked principles',
+    },
+    'decisionPickPrinciple': {'zh': '选择原则', 'en': 'Pick a principle'},
+    'decisionNoActivePrinciples': {
+      'zh': '还没有生效中的原则',
+      'en': 'No active principles yet',
+    },
+    'decisionRelationFollowed': {'zh': '遵循', 'en': 'Followed'},
+    'decisionRelationViolated': {'zh': '破例', 'en': 'Exception'},
+    'decisionExceptionReasonHint': {
+      'zh': '为什么这次要破例',
+      'en': 'Why you are making an exception',
+    },
+    'decisionReminderLabel': {'zh': '复盘提醒', 'en': 'Review reminder'},
+    'decisionReminder7d': {'zh': '7 天后', 'en': 'In 7 days'},
+    'decisionReminder30d': {'zh': '30 天后', 'en': 'In 30 days'},
+    'decisionReminder90d': {'zh': '90 天后', 'en': 'In 90 days'},
+    'decisionReminderCustom': {'zh': '自定义', 'en': 'Custom'},
+    'decisionReminderNone': {'zh': '不提醒', 'en': 'No reminder'},
+    'decisionCreated': {
+      'zh': '决策已创建，到期会提醒你复盘',
+      'en': 'Decision created — you will be reminded to review it',
+    },
+    'decisionEmpty': {'zh': '还没有决策记录', 'en': 'No decisions yet'},
+    'decisionEmptyHint': {
+      'zh': '记下正在纠结的选择，到期复盘，才能分清决策和运气',
+      'en':
+          'Record the choices you are wrestling with and review them later, so you can tell decisions from luck',
+    },
+    'decisionReminderTimePrefix': {'zh': '复盘时间', 'en': 'Review time'},
+
+    // AI 原则审视
+    'decisionAuditTitle': {'zh': 'AI 原则审视', 'en': 'AI principle audit'},
+    'decisionAuditStart': {'zh': '开始审视', 'en': 'Start audit'},
+    'decisionAuditRunning': {
+      'zh': '正在进行原则审视',
+      'en': 'Auditing against your principles',
+    },
+    'decisionAuditThinking': {'zh': '正在思考', 'en': 'Thinking'},
+    'decisionAuditFollowUpHint': {'zh': '继续追问', 'en': 'Ask a follow-up'},
+    'decisionAuditSend': {'zh': '发送', 'en': 'Send'},
+    'decisionAuditAdopt': {
+      'zh': '采纳为审视摘要',
+      'en': 'Adopt as audit summary',
+    },
+    'decisionAuditAdopted': {'zh': '已采纳', 'en': 'Adopted'},
+    'decisionAuditTruncatedHint': {
+      'zh': '内容较长，本次只审视了前面一部分',
+      'en': 'The text is long; only the first part was audited',
+    },
+    'decisionAuditNotConfigured': {
+      'zh': '还没有配置 AI 服务',
+      'en': 'AI service is not configured',
+    },
+    'decisionAuditFailed': {
+      'zh': '原则审视失败，请稍后重试',
+      'en': 'The principle audit failed — try again later',
+    },
+    'decisionAuditNeedDilemma': {
+      'zh': '先写下背景与困境再开始审视',
+      'en': 'Describe the context and dilemma first',
+    },
+
+    // 复盘与四象限归因
+    'decisionReviewNow': {'zh': '立即复盘', 'en': 'Review now'},
+    'decisionReviewTitle': {'zh': '事后复盘', 'en': 'Post-decision review'},
+    'decisionReviewActualOutcomeLabel': {
+      'zh': '实际结果',
+      'en': 'Actual outcome',
+    },
+    'decisionReviewActualOutcomeHint': {
+      'zh': '实际发生了什么',
+      'en': 'What actually happened',
+    },
+    'decisionReviewActualOutcomeRequired': {
+      'zh': '请写下实际结果',
+      'en': 'Please describe the actual outcome',
+    },
+    'decisionReviewReflectionLabel': {
+      'zh': '反思与迭代',
+      'en': 'Reflection & iteration',
+    },
+    'decisionReviewReflectionHint': {
+      'zh': '下次该怎么做，或原则要不要改',
+      'en': 'What to do next time, or whether the principle should change',
+    },
+    'decisionAttributionLabel': {'zh': '归因', 'en': 'Attribution'},
+    'decisionAttributionGoodGood': {
+      'zh': '好决策 × 好结果',
+      'en': 'Good decision × Good outcome',
+    },
+    'decisionAttributionGoodBad': {
+      'zh': '好决策 × 坏结果（运气/外部噪音）',
+      'en': 'Good decision × Bad outcome (luck / external noise)',
+    },
+    'decisionAttributionBadGood': {
+      'zh': '坏决策 × 好结果（幸存者偏差）',
+      'en': 'Bad decision × Good outcome (survivorship bias)',
+    },
+    'decisionAttributionBadBad': {
+      'zh': '坏决策 × 坏结果（需修订原则）',
+      'en': 'Bad decision × Bad outcome (revise the principle)',
+    },
+    'decisionReviewSubmit': {'zh': '保存复盘', 'en': 'Save review'},
+    'decisionReviewSaved': {'zh': '复盘已保存', 'en': 'Review saved'},
+    'decisionReviewNextStepTitle': {'zh': '接下来可以', 'en': 'Next steps'},
+    'decisionReviewRevisePrinciple': {
+      'zh': '修订相关原则',
+      'en': 'Revise the related principle',
+    },
+    'decisionReviewDraftNewPrinciple': {
+      'zh': '沉淀一条新原则',
+      'en': 'Draft a new principle',
+    },
+    'decisionReviewDone': {'zh': '完成', 'en': 'Done'},
   };
 
   /// 获取翻译文本

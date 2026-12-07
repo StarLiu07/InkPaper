@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/note_edit_history_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
+import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
@@ -26,19 +29,55 @@ class NoteEditHistoryScreen extends StatefulWidget {
 class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
   List<NoteEditHistoryEntry>? _entries;
 
+  /// 当前笔记是否是原则笔记（原则演进史永久保留）。
+  bool _isPrinciple = false;
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  /// 定位当前笔记。
+  ///
+  /// 先查内存里的 Provider（首页分页切片之外的笔记不在 `notes` 里，但不能
+  /// 因此判「笔记不存在」）；再回退数据库。测试环境可能既没有 Provider 也
+  /// 没有打开过数据库，任何一条链路失败都只当「定位不到」。
+  Future<Note?> _resolveNote() async {
+    try {
+      final note = Provider.of<AppProvider>(
+        context,
+        listen: false,
+      ).getNoteById(widget.noteId);
+      if (note != null) {
+        return note;
+      }
+    } on Object catch (e) {
+      debugPrint('NoteEditHistoryScreen: 从 Provider 获取笔记失败: $e');
+    }
+    try {
+      return await DatabaseService().getNoteById(widget.noteId);
+    } on Object catch (e) {
+      debugPrint('NoteEditHistoryScreen: 从数据库获取笔记失败: $e');
+      return null;
+    }
+  }
+
   Future<void> _load() async {
-    final entries =
-        await NoteEditHistoryService.instance.listSnapshots(widget.noteId);
+    final note = await _resolveNote();
+    final isPrinciple =
+        note != null && PrincipleDecisionHelper.isPrincipleNote(note);
+    final entries = await NoteEditHistoryService.instance.listSnapshots(
+      widget.noteId,
+      permanent: isPrinciple,
+    );
     if (!mounted) {
       return;
     }
-    setState(() => _entries = entries);
+    setState(() {
+      _entries = entries;
+      _isPrinciple = isPrinciple;
+    });
   }
 
   @override
@@ -92,8 +131,11 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 32),
                         child: Text(
-                          l10n?.noHistoryHint ??
-                              '每次保存和编辑过程都会自动留档，最多保留 20 份、30 天内的版本',
+                          _isPrinciple
+                              ? (l10n?.principleHistoryPermanentHint ??
+                                  '原则的演进史会永久保留，不受份数与时间限制')
+                              : (l10n?.noHistoryHint ??
+                                  '每次保存和编辑过程都会自动留档，最多保留 20 份、30 天内的版本'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,
@@ -111,11 +153,21 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                   },
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                    itemCount: _entries!.length,
+                    itemCount: _entries!.length + (_isPrinciple ? 1 : 0),
                     separatorBuilder: (context, index) =>
                         const SizedBox(height: 10),
                     itemBuilder: (context, index) {
-                      final entry = _entries![index];
+                      if (_isPrinciple && index == 0) {
+                        return _PermanentHistoryBanner(
+                          text: l10n?.principleHistoryPermanentBanner ??
+                              '原则演进史永久保留，不受 20 份 / 30 天清理限制',
+                          secondaryColor: secondaryColor,
+                          accentColor: isDarkMode
+                              ? AppTheme.primaryLightColor
+                              : AppTheme.primaryColor,
+                        );
+                      }
+                      final entry = _entries![index - (_isPrinciple ? 1 : 0)];
                       return _HistoryCard(
                         entry: entry,
                         isDarkMode: isDarkMode,
@@ -222,8 +274,10 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
   /// 恢复版本：先把当前内容存进历史（恢复可撤销），再写回笔记。
   Future<void> _restore(NoteEditHistoryEntry entry) async {
     final appProvider = Provider.of<AppProvider>(context, listen: false);
-    final note =
-        appProvider.notes.where((n) => n.id == widget.noteId).firstOrNull;
+    final note = await _resolveNote();
+    if (!mounted) {
+      return;
+    }
     final l10n = AppLocalizationsSimple.of(context);
     if (note == null) {
       if (mounted) {
@@ -232,8 +286,12 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
       return;
     }
 
-    await NoteEditHistoryService.instance
-        .addSnapshot(noteId: note.id, content: note.content);
+    await NoteEditHistoryService.instance.addSnapshot(
+      noteId: note.id,
+      content: note.content,
+      permanent: PrincipleDecisionHelper.isPrincipleNote(note) ||
+          PrincipleDecisionHelper.isPrincipleContent(entry.content),
+    );
     final ok = await appProvider.updateNote(note, entry.content);
     if (!mounted) {
       return;
@@ -251,6 +309,45 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
     return '${time.year}-${two(time.month)}-${two(time.day)} '
         '${two(time.hour)}:${two(time.minute)}';
   }
+}
+
+/// 「原则演进史永久保留」提示横幅。
+class _PermanentHistoryBanner extends StatelessWidget {
+  const _PermanentHistoryBanner({
+    required this.text,
+    required this.secondaryColor,
+    required this.accentColor,
+  });
+
+  final String text;
+  final Color secondaryColor;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: accentColor.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.all_inclusive_rounded, size: 16, color: accentColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: secondaryColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 /// 单个版本卡片：时间 + 内容预览。
