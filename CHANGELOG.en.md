@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.159] - 2026-12-08
+
+### Improved
+
+- **Principles & Decisions workbench**: Cleaner cards, higher badge contrast, and one-tap jump to overdue reviews.
+- **Offline-first decisions**: Opens manual form without AI; chat previews now support principle links and editing.
+- **Decision review & audit**: Shows your original choice and expectation during review, and maps cited AI sources.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
 ## [1.1.158] - 2026-12-07
 
 ### Added
