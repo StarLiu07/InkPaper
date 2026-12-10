@@ -1098,5 +1098,20 @@ void main() {
         '',
       );
     });
+
+    test('单行原则（无 ## 标题）不会把标题当场景复读', () {
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(
+          '睡前不刷短视频\n#原则',
+        ),
+        '',
+      );
+      expect(
+        PrincipleDecisionHelper.extractPrincipleScenario(
+          '睡前不刷短视频 #原则',
+        ),
+        '',
+      );
+    });
   });
 }
