@@ -450,8 +450,14 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                         if (rankedTags.isNotEmpty) ...[
                           Row(
                             children: [
+                              Icon(
+                                Icons.local_offer_outlined,
+                                size: 14,
+                                color: secondaryTextColor,
+                              ),
+                              const SizedBox(width: 4),
                               Text(
-                                '🏷️ 标签筛选',
+                                '标签筛选',
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: secondaryTextColor,

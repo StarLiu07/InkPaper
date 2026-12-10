@@ -162,10 +162,13 @@ class _TagsScreenState extends State<TagsScreen>
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor =
         isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondaryTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
@@ -249,10 +252,7 @@ class _TagsScreenState extends State<TagsScreen>
               decoration: BoxDecoration(
                 color: cardColor,
                 border: Border(
-                  bottom: BorderSide(
-                    color: isDarkMode ? Colors.grey[800]! : Colors.grey[300]!,
-                    width: 0.5,
-                  ),
+                  bottom: AppTheme.hairlineBorder(isDarkMode),
                 ),
               ),
               child: Row(
@@ -263,8 +263,8 @@ class _TagsScreenState extends State<TagsScreen>
                       height: 36,
                       decoration: BoxDecoration(
                         color: isDarkMode
-                            ? const Color(0xFF2C2C2E)
-                            : const Color(0xFFE5E5EA),
+                            ? AppTheme.darkSurfaceRaisedColor
+                            : AppTheme.surfaceSubtleColor,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: TextField(
@@ -276,16 +276,16 @@ class _TagsScreenState extends State<TagsScreen>
                                   '搜索标签',
                           hintStyle: TextStyle(
                             color: isDarkMode
-                                ? const Color(0xFF8E8E93)
-                                : const Color(0xFF8E8E93),
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             fontSize: 17,
                             fontWeight: FontWeight.w400,
                           ),
                           prefixIcon: Icon(
                             Icons.search,
                             color: isDarkMode
-                                ? const Color(0xFF8E8E93)
-                                : const Color(0xFF8E8E93),
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             size: 20,
                           ),
                           suffixIcon: _searchQuery.isNotEmpty
@@ -300,8 +300,8 @@ class _TagsScreenState extends State<TagsScreen>
                                     Icons.cancel,
                                     size: 18,
                                     color: isDarkMode
-                                        ? const Color(0xFF8E8E93)
-                                        : const Color(0xFF8E8E93),
+                                        ? AppTheme.darkTextTertiaryColor
+                                        : AppTheme.textTertiaryColor,
                                   ),
                                 )
                               : null,
@@ -409,10 +409,7 @@ class _TagsScreenState extends State<TagsScreen>
               decoration: BoxDecoration(
                 color: cardColor,
                 border: Border(
-                  bottom: BorderSide(
-                    color: isDarkMode ? Colors.grey[800]! : Colors.grey[300]!,
-                    width: 0.5,
-                  ),
+                  bottom: AppTheme.hairlineBorder(isDarkMode),
                 ),
               ),
               child: Row(
@@ -423,8 +420,8 @@ class _TagsScreenState extends State<TagsScreen>
                       height: 36,
                       decoration: BoxDecoration(
                         color: isDarkMode
-                            ? const Color(0xFF2C2C2E)
-                            : const Color(0xFFE5E5EA),
+                            ? AppTheme.darkSurfaceRaisedColor
+                            : AppTheme.surfaceSubtleColor,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: TextField(
@@ -436,16 +433,16 @@ class _TagsScreenState extends State<TagsScreen>
                                   '搜索标签',
                           hintStyle: TextStyle(
                             color: isDarkMode
-                                ? const Color(0xFF8E8E93)
-                                : const Color(0xFF8E8E93),
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             fontSize: 17,
                             fontWeight: FontWeight.w400,
                           ),
                           prefixIcon: Icon(
                             Icons.search,
                             color: isDarkMode
-                                ? const Color(0xFF8E8E93)
-                                : const Color(0xFF8E8E93),
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             size: 20,
                           ),
                           suffixIcon: _searchQuery.isNotEmpty
@@ -460,8 +457,8 @@ class _TagsScreenState extends State<TagsScreen>
                                     Icons.cancel,
                                     size: 18,
                                     color: isDarkMode
-                                        ? const Color(0xFF8E8E93)
-                                        : const Color(0xFF8E8E93),
+                                        ? AppTheme.darkTextTertiaryColor
+                                        : AppTheme.textTertiaryColor,
                                   ),
                                 )
                               : null,
@@ -575,10 +572,7 @@ class _TagsScreenState extends State<TagsScreen>
               decoration: BoxDecoration(
                 color: cardColor,
                 border: Border(
-                  bottom: BorderSide(
-                    color: isDarkMode ? Colors.grey[800]! : Colors.grey[300]!,
-                    width: 0.5,
-                  ),
+                  bottom: AppTheme.hairlineBorder(isDarkMode),
                 ),
               ),
               child: Row(
@@ -589,8 +583,8 @@ class _TagsScreenState extends State<TagsScreen>
                       height: 36,
                       decoration: BoxDecoration(
                         color: isDarkMode
-                            ? const Color(0xFF2C2C2E)
-                            : const Color(0xFFE5E5EA),
+                            ? AppTheme.darkSurfaceRaisedColor
+                            : AppTheme.surfaceSubtleColor,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: TextField(
@@ -602,16 +596,16 @@ class _TagsScreenState extends State<TagsScreen>
                                   '搜索标签',
                           hintStyle: TextStyle(
                             color: isDarkMode
-                                ? const Color(0xFF8E8E93)
-                                : const Color(0xFF8E8E93),
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             fontSize: 17,
                             fontWeight: FontWeight.w400,
                           ),
                           prefixIcon: Icon(
                             Icons.search,
                             color: isDarkMode
-                                ? const Color(0xFF8E8E93)
-                                : const Color(0xFF8E8E93),
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             size: 20,
                           ),
                           suffixIcon: _searchQuery.isNotEmpty
@@ -626,8 +620,8 @@ class _TagsScreenState extends State<TagsScreen>
                                     Icons.cancel,
                                     size: 18,
                                     color: isDarkMode
-                                        ? const Color(0xFF8E8E93)
-                                        : const Color(0xFF8E8E93),
+                                        ? AppTheme.darkTextTertiaryColor
+                                        : AppTheme.textTertiaryColor,
                                   ),
                                 )
                               : null,
@@ -803,7 +797,9 @@ class _TagsScreenState extends State<TagsScreen>
                     Icon(
                       Icons.unfold_more,
                       size: 20,
-                      color: _expandAll ? AppTheme.primaryColor : Colors.grey,
+                      color: _expandAll
+                          ? AppTheme.primaryColor
+                          : AppTheme.textTertiaryColor,
                     ),
                     const SizedBox(width: 12),
                     Text(
@@ -832,7 +828,9 @@ class _TagsScreenState extends State<TagsScreen>
                     Icon(
                       Icons.unfold_less,
                       size: 20,
-                      color: !_expandAll ? AppTheme.primaryColor : Colors.grey,
+                      color: !_expandAll
+                          ? AppTheme.primaryColor
+                          : AppTheme.textTertiaryColor,
                     ),
                     const SizedBox(width: 12),
                     Text(
@@ -953,35 +951,36 @@ class _TagsScreenState extends State<TagsScreen>
     IconData icon,
   ) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final primaryTextColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(40),
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // 精美插图
+            // 安静的纸墨表面 + 中性图标
             Container(
-              width: 160,
-              height: 160,
+              width: 72,
+              height: 72,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppTheme.primaryColor.withValues(alpha: 0.1),
-                    AppTheme.primaryColor.withValues(alpha: 0.05),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+                color:
+                    isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.fromBorderSide(
+                  AppTheme.hairlineBorder(isDarkMode),
                 ),
-                shape: BoxShape.circle,
               ),
               child: Icon(
                 icon,
-                size: 80,
-                color: AppTheme.primaryColor.withValues(alpha: 0.5),
+                size: 32,
+                color: isDarkMode
+                    ? AppTheme.darkTextTertiaryColor
+                    : AppTheme.textTertiaryColor,
               ),
             ),
-            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 32)),
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 20)),
             Text(
               _searchQuery.isEmpty
                   ? (AppLocalizationsSimple.of(context)?.noTagsYet ?? '还没有任何标签')
@@ -989,13 +988,13 @@ class _TagsScreenState extends State<TagsScreen>
                       '未找到匹配的标签'),
               style: AppTypography.getBodyStyle(
                 context,
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: FontWeight.w600,
-                color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
+                color: primaryTextColor,
               ),
               textAlign: TextAlign.center,
             ),
-            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 16)),
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 8)),
             Text(
               _searchQuery.isEmpty
                   ? (AppLocalizationsSimple.of(context)?.tagsHelp ??
@@ -1005,138 +1004,34 @@ class _TagsScreenState extends State<TagsScreen>
               style: AppTypography.getCaptionStyle(
                 context,
                 color: secondaryTextColor,
-              ).copyWith(fontSize: 15, height: 1.5),
+              ).copyWith(fontSize: 14, height: 1.5),
               textAlign: TextAlign.center,
             ),
             if (_searchQuery.isEmpty) ...[
-              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 48)),
-              // 使用教程卡片（优化设计）
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: isDarkMode
-                        ? [
-                            const Color(0xFF1E1E1E),
-                            const Color(0xFF2A2A2A),
-                          ]
-                        : [
-                            Colors.white,
-                            Colors.grey[50]!,
-                          ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 24)),
+              _buildTagsGuideCard(isDarkMode),
+              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 24)),
+              ElevatedButton.icon(
+                onPressed: () => context.go('/'),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: Text(
+                  AppLocalizationsSimple.of(context)?.startWriting ?? '开始写笔记',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                AppTheme.primaryColor.withValues(alpha: 0.15),
-                                AppTheme.primaryColor.withValues(alpha: 0.1),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(
-                            Icons.lightbulb_outline_rounded,
-                            size: 26,
-                            color: AppTheme.primaryColor,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          AppLocalizationsSimple.of(context)?.howToUseTags ??
-                              '如何使用标签',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isDarkMode
-                                ? Colors.grey[100]
-                                : Colors.grey[900],
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    _buildTipItem(
-                      isDarkMode,
-                      Icons.tag_rounded,
-                      AppLocalizationsSimple.of(context)?.createTagByTyping ??
-                          '在笔记中输入 #标签名 创建标签',
-                    ),
-                    const SizedBox(height: 14),
-                    _buildTipItem(
-                      isDarkMode,
-                      Icons.account_tree_rounded,
-                      AppLocalizationsSimple.of(context)?.hierarchicalTags ??
-                          '使用 / 创建层级标签，如 #工作/项目A',
-                    ),
-                    const SizedBox(height: 14),
-                    _buildTipItem(
-                      isDarkMode,
-                      Icons.touch_app_rounded,
-                      AppLocalizationsSimple.of(context)?.clickTagToView ??
-                          '点击标签查看所有相关笔记',
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 32)),
-              // CTA 按钮（优化设计）
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.3),
-                      blurRadius: 12,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: ElevatedButton.icon(
-                  onPressed: () => context.go('/'),
-                  icon: const Icon(Icons.edit_rounded, size: 22),
-                  label: Text(
-                    AppLocalizationsSimple.of(context)?.startWriting ?? '开始写笔记',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
                   ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 36,
-                      vertical: 18,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  elevation: 0,
                 ),
               ),
             ],
@@ -1146,53 +1041,98 @@ class _TagsScreenState extends State<TagsScreen>
     );
   }
 
-  Widget _buildTipItem(bool isDarkMode, IconData icon, String text) =>
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isDarkMode
-              ? Colors.grey[800]!.withValues(alpha: 0.3)
-              : Colors.grey[100]!.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDarkMode
-                ? Colors.grey[700]!.withValues(alpha: 0.3)
-                : Colors.grey[200]!,
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                icon,
+  Widget _buildTagsGuideCard(bool isDarkMode) {
+    final primaryTextColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
+        boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.lightbulb_outline_rounded,
                 size: 18,
-                color: AppTheme.primaryColor,
+                color: isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                text,
+              const SizedBox(width: 8),
+              Text(
+                AppLocalizationsSimple.of(context)?.howToUseTags ?? '如何使用标签',
                 style: TextStyle(
-                  fontSize: 14.5,
-                  color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
-                  height: 1.6,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.2,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: primaryTextColor,
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildTipItem(
+            isDarkMode,
+            Icons.tag_rounded,
+            AppLocalizationsSimple.of(context)?.createTagByTyping ??
+                '在笔记中输入 #标签名 创建标签',
+          ),
+          const SizedBox(height: 12),
+          _buildTipItem(
+            isDarkMode,
+            Icons.account_tree_rounded,
+            AppLocalizationsSimple.of(context)?.hierarchicalTags ??
+                '使用 / 创建层级标签，如 #工作/项目A',
+          ),
+          const SizedBox(height: 12),
+          _buildTipItem(
+            isDarkMode,
+            Icons.touch_app_rounded,
+            AppLocalizationsSimple.of(context)?.clickTagToView ??
+                '点击标签查看所有相关笔记',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTipItem(bool isDarkMode, IconData icon, String text) => Row(
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: isDarkMode
+                ? AppTheme.darkTextTertiaryColor
+                : AppTheme.textTertiaryColor,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 14,
+                color: isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
+                height: 1.5,
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       );
 
   Widget _buildTreeView(List<String> tags) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final tertiaryTextColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     // 🛡️ 过滤掉空标签
     final validTags =
         tags.where((tag) => tag.isNotEmpty && tag.trim().isNotEmpty).toList();
@@ -1204,7 +1144,7 @@ class _TagsScreenState extends State<TagsScreen>
           child: Text(
             '暂无标签',
             style: TextStyle(
-              color: Colors.grey[400],
+              color: tertiaryTextColor,
               fontSize: 14,
             ),
           ),
@@ -1234,7 +1174,7 @@ class _TagsScreenState extends State<TagsScreen>
           child: Text(
             '暂无标签',
             style: TextStyle(
-              color: Colors.grey[400],
+              color: tertiaryTextColor,
               fontSize: 14,
             ),
           ),

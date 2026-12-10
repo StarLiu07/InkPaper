@@ -31,9 +31,12 @@ class AboutScreen extends StatelessWidget {
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor:
+          isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor,
       appBar: AppBar(
-        backgroundColor: theme.colorScheme.surface,
+        backgroundColor: isDarkMode
+            ? AppTheme.darkBackgroundColor
+            : AppTheme.backgroundColor,
         automaticallyImplyLeading: false,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -49,9 +52,9 @@ class AboutScreen extends StatelessWidget {
         child: Column(
           children: [
             // 应用介绍
-            Container(
+            _buildSection(
+              isDarkMode: isDarkMode,
               margin: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              padding: const EdgeInsets.all(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -62,7 +65,7 @@ class AboutScreen extends StatelessWidget {
                         color: secondaryTextColor,
                         size: 20,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Text(
                         AppLocalizationsSimple.of(context)?.aboutInkPaper ??
                             '关于InkPaper',
@@ -78,30 +81,30 @@ class AboutScreen extends StatelessWidget {
                   Text(
                     AppLocalizationsSimple.of(context)?.appIntroduction ??
                         'InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签和附件都保存在你自己的手机上，不需要账号，也不会自己联网；需要备份或换设备时，可以导出加密 ZIP 或同步到 WebDAV。',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       height: 1.6,
-                      color: Color(0xFF666666),
+                      color: secondaryTextColor,
                     ),
                   ),
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizationsSimple.of(context)?.technicalDetails ??
                         '当前只发布 Android 版本。应用提供富文本式编辑、Markdown 渲染、图片、标签、搜索、提醒、随机回顾、WebDAV 备份、导入导出和可选 AI 功能。',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       height: 1.6,
-                      color: Color(0xFF666666),
+                      color: secondaryTextColor,
                     ),
                   ),
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizationsSimple.of(context)?.securityCommitment ??
                         '笔记、标签和附件都保存在这台手机上，卸载或清除数据会一并删除；WebDAV 备份与 AI 相关配置由你主动设置，只有你自己打开的联网功能才会发请求。',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       height: 1.6,
-                      color: Color(0xFF666666),
+                      color: secondaryTextColor,
                     ),
                   ),
                 ],
@@ -109,9 +112,9 @@ class AboutScreen extends StatelessWidget {
             ),
 
             // 核心功能
-            Container(
+            _buildSection(
+              isDarkMode: isDarkMode,
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              padding: const EdgeInsets.all(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -122,7 +125,7 @@ class AboutScreen extends StatelessWidget {
                         color: secondaryTextColor,
                         size: 20,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Text(
                         AppLocalizationsSimple.of(context)?.coreFeaturesTitle ??
                             '核心功能',
@@ -138,10 +141,10 @@ class AboutScreen extends StatelessWidget {
                   Text(
                     AppLocalizationsSimple.of(context)?.appTechDescription ??
                         '这些是当前版本已经开放的主要能力。全部数据都在本机数据库里，备份与恢复通过本地 ZIP 或 WebDAV 完成。',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       height: 1.6,
-                      color: Color(0xFF666666),
+                      color: secondaryTextColor,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -211,14 +214,9 @@ class AboutScreen extends StatelessWidget {
                       ),
                       _buildFeatureTag(
                         context,
-                        '移动端和桌面端',
-                        Icons.devices_outlined,
-                      ),
-                      _buildFeatureTag(
-                        context,
                         AppLocalizationsSimple.of(context)?.offlineUse ??
                             '离线使用',
-                        Icons.offline_bolt_outlined,
+                        Icons.cloud_off_outlined,
                       ),
                       _buildFeatureTag(
                         context,
@@ -245,9 +243,9 @@ class AboutScreen extends StatelessWidget {
             ),
 
             // 联系方式
-            Container(
+            _buildSection(
+              isDarkMode: isDarkMode,
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              padding: const EdgeInsets.all(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -258,7 +256,7 @@ class AboutScreen extends StatelessWidget {
                         color: secondaryTextColor,
                         size: 20,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Text(
                         AppLocalizationsSimple.of(context)?.contactUs ?? '联系我们',
                         style: TextStyle(
@@ -273,10 +271,10 @@ class AboutScreen extends StatelessWidget {
                   Text(
                     AppLocalizationsSimple.of(context)?.contactMessage ??
                         '我们非常重视用户的反馈和建议。如果您有任何问题、意见或合作意向，请随时与我们联系。',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       height: 1.6,
-                      color: Color(0xFF666666),
+                      color: secondaryTextColor,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -315,19 +313,43 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
+  /// 纸墨卡片：表面色 + hairline 描边；内部透明 Material 承接 ListTile 的水波纹。
+  Widget _buildSection({
+    required bool isDarkMode,
+    required EdgeInsets margin,
+    required Widget child,
+  }) =>
+      Container(
+        margin: margin,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
+          boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: child,
+          ),
+        ),
+      );
+
   Widget _buildFeatureTag(BuildContext context, String label, IconData icon) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final fill = isDarkMode
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.04);
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
     final textColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: fill,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -511,6 +533,9 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
     final accentColor = Theme.of(context).brightness == Brightness.dark
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
+    final hintColor = Theme.of(context).brightness == Brightness.dark
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     final skippedHint = _diagnostics.skippedHint;
     return Container(
       margin: const EdgeInsets.only(bottom: 32),
@@ -523,7 +548,7 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
                 '版本 ${AppConfig.getFullVersionInfo()}',
-                style: const TextStyle(fontSize: 13, color: Color(0xFF999999)),
+                style: TextStyle(fontSize: 13, color: hintColor),
               ),
             ),
           ),
@@ -543,12 +568,12 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
               ],
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text(
               '开启后，开屏发现新版本会自动下载安装包；下载完成后仍需要你点「安装更新」确认。',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Color(0xFF9E9E9E)),
+              style: TextStyle(fontSize: 11, color: hintColor),
             ),
           ),
           TextButton.icon(
@@ -574,7 +599,7 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
             child: Text(
               _diagnostics.describe(currentVersion: AppInfoService.version),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF9E9E9E)),
+              style: TextStyle(fontSize: 11, color: hintColor),
             ),
           ),
           if (skippedHint != null)
@@ -588,7 +613,7 @@ class _UpdateCheckFooterState extends State<_UpdateCheckFooter> {
               ),
               child: Text(
                 '$skippedHint · 恢复提醒',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF9E9E9E)),
+                style: TextStyle(fontSize: 11, color: hintColor),
               ),
             ),
         ],

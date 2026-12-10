@@ -46,22 +46,18 @@ class _FeedbackScreenState extends State<FeedbackScreen>
       {
         'text': l10n?.uiBeautiful ?? '界面很漂亮，体验很棒！',
         'icon': Icons.thumb_up_rounded,
-        'color': Colors.green,
       },
       {
         'text': l10n?.moreTemplates ?? '希望增加更多笔记模板',
         'icon': Icons.extension_rounded,
-        'color': Colors.blue,
       },
       {
         'text': l10n?.fasterSync ?? '备份速度可以更快一些',
         'icon': Icons.speed_rounded,
-        'color': Colors.orange,
       },
       {
         'text': l10n?.moreFormats ?? '希望支持更多文件格式',
         'icon': Icons.file_present_rounded,
-        'color': Colors.purple,
       },
     ];
   }
@@ -356,60 +352,49 @@ ${_feedbackController.text}
 
   Widget _buildWelcomeCard(bool isDarkMode) => Container(
         width: double.infinity,
-        padding: ResponsiveUtils.responsivePadding(context, all: 20),
+        padding: ResponsiveUtils.responsivePadding(context, all: 16),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              AppTheme.primaryColor.withValues(alpha: 0.1),
-              AppTheme.primaryLightColor.withValues(alpha: 0.05),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: AppTheme.primaryColor.withValues(alpha: 0.1),
-          ),
+          color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Container(
-                  padding: ResponsiveUtils.responsivePadding(context, all: 8),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.favorite_rounded,
-                    color: AppTheme.primaryColor,
-                    size: ResponsiveUtils.responsiveIconSize(context, 20),
-                  ),
+                Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  color: isDarkMode
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor,
+                  size: ResponsiveUtils.responsiveIconSize(context, 18),
                 ),
-                SizedBox(width: ResponsiveUtils.responsiveSpacing(context, 12)),
+                SizedBox(width: ResponsiveUtils.responsiveSpacing(context, 8)),
                 Expanded(
                   child: Text(
                     AppLocalizationsSimple.of(context)?.yourOpinionMatters ??
                         '您的意见很重要',
                     style: TextStyle(
-                      fontSize: ResponsiveUtils.responsiveFontSize(context, 18),
-                      fontWeight: FontWeight.bold,
-                      color:
-                          isDarkMode ? Colors.white : AppTheme.textPrimaryColor,
+                      fontSize: ResponsiveUtils.responsiveFontSize(context, 16),
+                      fontWeight: FontWeight.w600,
+                      color: isDarkMode
+                          ? AppTheme.darkTextPrimaryColor
+                          : AppTheme.textPrimaryColor,
                     ),
                   ),
                 ),
               ],
             ),
-            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 12)),
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 8)),
             Text(
               AppLocalizationsSimple.of(context)?.feedbackWelcome ??
-                  '我们致力于为您提供最好的体验。您的每一个建议和反馈，都是我们前进的动力！',
+                  '写下遇到的问题或建议，我们会认真查看。',
               style: TextStyle(
                 fontSize: ResponsiveUtils.responsiveFontSize(context, 14),
-                color: isDarkMode ? Colors.white70 : Colors.black54,
+                color: isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
                 height: 1.5,
               ),
             ),
@@ -437,7 +422,6 @@ ${_feedbackController.text}
                   (feedback) => _buildQuickFeedbackChip(
                     feedback['text'],
                     feedback['icon'],
-                    feedback['color'],
                     isDarkMode,
                   ),
                 )
@@ -449,49 +433,65 @@ ${_feedbackController.text}
   Widget _buildQuickFeedbackChip(
     String text,
     IconData icon,
-    Color color,
     bool isDarkMode,
-  ) =>
-      InkWell(
-        onTap: () {
+  ) {
+    final isSelected = _feedbackController.text.trim() == text;
+    final accentColor =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final idleTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+
+    return InkWell(
+      onTap: () {
+        setState(() {
           _feedbackController.text = text;
           _selectedTypeIndex = 0;
-        },
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: ResponsiveUtils.responsivePadding(
-            context,
-            horizontal: 12,
-            vertical: 8,
-          ),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: color.withValues(alpha: 0.3),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: ResponsiveUtils.responsiveIconSize(context, 16),
-                color: color,
-              ),
-              SizedBox(width: ResponsiveUtils.responsiveSpacing(context, 6)),
-              Text(
-                text,
-                style: TextStyle(
-                  fontSize: ResponsiveUtils.responsiveFontSize(context, 12),
-                  color: color,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+        });
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: ResponsiveUtils.responsivePadding(
+          context,
+          horizontal: 12,
+          vertical: 8,
+        ),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accentColor.withValues(alpha: 0.1)
+              : (isDarkMode
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected
+                ? accentColor.withValues(alpha: 0.3)
+                : AppTheme.hairlineColor(isDarkMode),
+            width: isSelected ? 1 : 0.75,
           ),
         ),
-      );
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: ResponsiveUtils.responsiveIconSize(context, 16),
+              color: isSelected ? accentColor : idleTextColor,
+            ),
+            SizedBox(width: ResponsiveUtils.responsiveSpacing(context, 8)),
+            Text(
+              text,
+              style: TextStyle(
+                fontSize: ResponsiveUtils.responsiveFontSize(context, 12),
+                color: isSelected ? accentColor : idleTextColor,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildFeedbackTypeSelector(bool isDarkMode) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -633,7 +633,7 @@ ${_feedbackController.text}
                 ' *',
                 style: TextStyle(
                   fontSize: ResponsiveUtils.responsiveFontSize(context, 16),
-                  color: Colors.red,
+                  color: AppTheme.errorColor,
                 ),
               ),
             ],
@@ -642,6 +642,12 @@ ${_feedbackController.text}
           TextFormField(
             controller: _feedbackController,
             maxLines: 6,
+            // 手动改动后取消快捷反馈的选中态
+            onChanged: (_) {
+              if (mounted) {
+                setState(() {});
+              }
+            },
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
                 return AppLocalizationsSimple.of(context)
@@ -682,7 +688,7 @@ ${_feedbackController.text}
               errorBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(
-                  color: Colors.red,
+                  color: AppTheme.errorColor,
                 ),
               ),
               contentPadding:
