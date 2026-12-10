@@ -228,7 +228,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
           child: Column(
             children: [
               if (configError != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: _buildAiHint(l10n),
@@ -264,7 +264,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
     return ListView.builder(
       key: const Key('decision-chat-transcript'),
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       itemCount: _entries.length + 1 + (showStreaming ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == 0) {
@@ -281,7 +281,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
 
   Widget _buildIntro(AppLocalizationsSimple l10n, ThemeData theme) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -293,16 +293,16 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
               borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(
-              Icons.auto_awesome,
+              Icons.forum_outlined,
               size: 15,
               color: theme.colorScheme.primary,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Container(
               key: const Key('decision-chat-intro'),
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               decoration: BoxDecoration(
                 color: theme.colorScheme.primary.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(14),
@@ -347,7 +347,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.sizeOf(context).width * 0.82,
               ),
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               decoration: BoxDecoration(
                 color: bubbleColor,
                 borderRadius: BorderRadius.only(
@@ -375,7 +375,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                   size: 14,
                   color: theme.colorScheme.error,
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     entry.error!,
@@ -391,7 +391,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                       : () => unawaited(_retry(index)),
                   style: TextButton.styleFrom(
                     minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                   ),
                   child: Text(
                     _l10n.retry,
@@ -419,7 +419,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
             height: 14,
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -431,7 +431,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                   ),
                 ),
                 if (text.isNotEmpty) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   PdMarkdownContent(
                     data: text,
                     style: theme.textTheme.bodyMedium?.copyWith(height: 1.65),
@@ -465,7 +465,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
         color: surfaceColor,
         border: Border(top: BorderSide(color: borderColor)),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -552,7 +552,7 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
             ],
           ),
           if (widget.openManualForm != null) ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerLeft,
               child: configError != null
@@ -902,7 +902,7 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
         contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
         footer: _buildFooter(l10n, theme),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.only(bottom: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -914,7 +914,7 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
                   height: 1.35,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               if (summary.background.isNotEmpty)
                 _buildField(l10n.decisionDilemmaLabel, summary.background),
               if (summary.options.isNotEmpty)
@@ -978,7 +978,7 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
                   size: 15,
                   color: theme.colorScheme.error,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _error!,
@@ -1013,7 +1013,7 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               flex: 2,
               child: SizedBox(
@@ -1054,10 +1054,10 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
+            runSpacing: 8,
             children: [
               for (final note in _principles)
                 FilterChip(
@@ -1104,7 +1104,7 @@ class _DecisionPreviewSheetState extends State<_DecisionPreviewSheet> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           Text(
             value,
             style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),

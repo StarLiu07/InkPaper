@@ -9,6 +9,7 @@ import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/memos_resource_service.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/share_image_widget.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
@@ -71,32 +72,17 @@ class ShareThemeColors {
   /// 获取主要文字颜色
   Color get primaryTextColor => isDarkMode
       ? Colors.white.withValues(alpha: 0.9)
-      : const Color(0xFF1A1A1A);
+      : AppTheme.textPrimaryColor;
 
   /// 获取次要文字颜色
   Color get secondaryTextColor => isDarkMode
       ? Colors.white.withValues(alpha: 0.7)
-      : const Color(0xFF666666);
-
-  /// 获取毛玻璃效果颜色
-  Color get glassEffectColor => isDarkMode
-      ? Colors.black.withValues(alpha: 0.15)
-      : Colors.white.withValues(alpha: 0.15);
-
-  /// 获取毛玻璃边框颜色
-  Color get glassBorderColor => isDarkMode
-      ? Colors.white.withValues(alpha: 0.1)
-      : Colors.white.withValues(alpha: 0.2);
-
-  /// 获取阴影颜色
-  Color get shadowColor => isDarkMode
-      ? Colors.black.withValues(alpha: 0.5)
-      : Colors.black.withValues(alpha: 0.15);
+      : AppTheme.textSecondaryColor;
 
   /// 获取时间戳文字颜色
   Color get timestampTextColor => isDarkMode
       ? Colors.white.withValues(alpha: 0.6)
-      : const Color(0xFF999999);
+      : AppTheme.timestampColor;
 
   /// 从BuildContext获取主题颜色
   static ShareThemeColors fromContext(BuildContext? context) {
@@ -129,7 +115,7 @@ class ShareThemeColors {
 enum ShareTemplate {
   simple, // 简约模板
   card, // 卡片模板
-  gradient, // 渐变模板
+  gradient, // 纸墨模板（枚举名沿用历史值）
   diary, // 日记模板
 }
 
@@ -762,7 +748,7 @@ class ShareUtils {
     );
   }
 
-  // 绘制渐变模板 - 精美渐变背景、毛玻璃效果
+  // 绘制纸墨模板 - 暖纸底、hairline 描边，层级只靠留白
   static Future<void> _drawGradientTemplate(
     Canvas canvas,
     Size size,
@@ -776,17 +762,14 @@ class ShareUtils {
     bool showUser = true,
     bool showBrand = true,
   }) async {
-    // 动态渐变背景 - 多色彩渐变
+    // 纸墨底色：只有极轻的中性层次，不再叠多色/粉紫渐变
     const backgroundGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
       colors: [
-        Color(0xFF667EEA),
-        Color(0xFF764BA2),
-        Color(0xFFF093FB),
-        Color(0xFFF5576C),
+        AppTheme.backgroundColor,
+        AppTheme.surfaceColor,
       ],
-      stops: [0.0, 0.3, 0.7, 1.0],
     );
     final backgroundPaint = Paint()
       ..shader = backgroundGradient
@@ -796,10 +779,7 @@ class ShareUtils {
       backgroundPaint,
     );
 
-    // 添加装饰性渐变球体
-    await _drawGradientOrbs(canvas, size);
-
-    await _drawGlassmorphismLayout(
+    await _drawPaperCardLayout(
       canvas,
       size,
       content,
@@ -814,52 +794,8 @@ class ShareUtils {
     );
   }
 
-  // 绘制装饰性渐变球体
-  static Future<void> _drawGradientOrbs(Canvas canvas, Size size) async {
-    // 大球体 - 左上
-    final orb1Paint = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x40FFFFFF), Color(0x00FFFFFF)],
-      ).createShader(
-        Rect.fromCircle(center: const Offset(-50, -50), radius: 150),
-      );
-    canvas.drawCircle(const Offset(-50, -50), 150, orb1Paint);
-
-    // 中球体 - 右下
-    final orb2Paint = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x30FF6B9D), Color(0x00FF6B9D)],
-      ).createShader(
-        Rect.fromCircle(
-          center: Offset(size.width + 30, size.height + 30),
-          radius: 120,
-        ),
-      );
-    canvas.drawCircle(
-      Offset(size.width + 30, size.height + 30),
-      120,
-      orb2Paint,
-    );
-
-    // 小球体 - 中右
-    final orb3Paint = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x25F093FB), Color(0x00F093FB)],
-      ).createShader(
-        Rect.fromCircle(
-          center: Offset(size.width - 80, size.height * 0.3),
-          radius: 80,
-        ),
-      );
-    canvas.drawCircle(
-      Offset(size.width - 80, size.height * 0.3),
-      80,
-      orb3Paint,
-    );
-  }
-
-  // 绘制毛玻璃形态布局
-  static Future<void> _drawGlassmorphismLayout(
+  // 纸面卡片布局：纸色卡 + 细描边，不发光、不叠阴影
+  static Future<void> _drawPaperCardLayout(
     Canvas canvas,
     Size size,
     String content,
@@ -871,7 +807,6 @@ class ShareUtils {
     bool showTime = true,
     bool showUser = true,
     bool showBrand = true,
-    ShareThemeColors? themeColors,
   }) async {
     const margin = 32.0;
     const cardPadding = 24.0;
@@ -885,40 +820,30 @@ class ShareUtils {
       baseUrl: baseUrl,
       token: token,
     );
-    final cardHeight = contentHeight + cardPadding * 2 + 50;
+    final cardHeight = contentHeight + cardPadding * 2 + 48;
 
     final cardY = (size.height - cardHeight) / 2;
     final cardRect = Rect.fromLTWH(margin, cardY, cardWidth, cardHeight);
-
-    final colors = themeColors ?? ShareThemeColors(isDarkMode: false);
-
-    // 毛玻璃背景效果
-    final glassPaint = Paint()
-      ..color = colors.glassEffectColor
-      ..style = PaintingStyle.fill;
-
-    // 毛玻璃边框
-    final borderPaint = Paint()
-      ..color = colors.glassBorderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-
     final cardRRect =
-        RRect.fromRectAndRadius(cardRect, const Radius.circular(20));
+        RRect.fromRectAndRadius(cardRect, const Radius.circular(16));
 
-    // 绘制毛玻璃卡片
-    canvas.drawRRect(cardRRect, glassPaint);
-    canvas.drawRRect(cardRRect, borderPaint);
+    canvas.drawRRect(cardRRect, Paint()..color = AppTheme.surfaceColor);
+    canvas.drawRRect(
+      cardRRect,
+      Paint()
+        ..color = AppTheme.dividerColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
 
-    // 绘制头部 - 悬浮样式
-    await _drawGlassHeader(
+    // 绘制头部 - 墨色次级文字
+    await _drawPaperHeader(
       canvas,
       cardRect,
       timestamp,
       username: username,
       showTime: showTime,
       showUser: showUser,
-      themeColors: colors,
     );
 
     // 绘制内容
@@ -926,9 +851,9 @@ class ShareUtils {
       canvas,
       Rect.fromLTWH(
         cardRect.left + cardPadding,
-        cardRect.top + 50,
+        cardRect.top + 48,
         cardRect.width - cardPadding * 2,
-        cardRect.height - 50 - cardPadding,
+        cardRect.height - 48 - cardPadding,
       ),
       content,
       imagePaths,
@@ -938,35 +863,26 @@ class ShareUtils {
     );
   }
 
-  // 绘制毛玻璃头部
-  static Future<void> _drawGlassHeader(
+  // 绘制纸面头部
+  static Future<void> _drawPaperHeader(
     Canvas canvas,
     Rect cardRect,
     DateTime timestamp, {
     String? username,
     bool showTime = true,
     bool showUser = true,
-    ShareThemeColors? themeColors,
   }) async {
     if (!showTime && !showUser) {
       return;
     }
 
-    final colors = themeColors ?? ShareThemeColors(isDarkMode: false);
     const headerPadding = 20;
     final headerY = cardRect.top + 16;
 
     final textStyle = ui.TextStyle(
-      color: colors.primaryTextColor,
+      color: AppTheme.textTertiaryColor,
       fontSize: 14,
       fontWeight: FontWeight.w500,
-      shadows: [
-        ui.Shadow(
-          color: colors.shadowColor,
-          offset: const Offset(0, 1),
-          blurRadius: 2,
-        ),
-      ],
     );
 
     // 左上角用户名
@@ -1083,48 +999,39 @@ class ShareUtils {
   }) async {
     const cardPadding = 28;
 
-    // 绘制多层阴影效果 - 现代深度设计
-    final shadowLayers = [
-      {'offset': const Offset(0, 8), 'blur': 20.0, 'opacity': 0.08},
-      {'offset': const Offset(0, 4), 'blur': 12.0, 'opacity': 0.12},
-      {'offset': const Offset(0, 2), 'blur': 6.0, 'opacity': 0.16},
-    ];
-
-    for (final shadow in shadowLayers) {
-      final shadowPaint = Paint()
-        ..color = Colors.black.withValues(alpha: shadow['opacity']! as double)
-        ..maskFilter =
-            MaskFilter.blur(BlurStyle.normal, shadow['blur']! as double);
-
-      final shadowRRect = RRect.fromRectAndRadius(
-        cardRect.shift(shadow['offset']! as Offset),
-        const Radius.circular(24),
-      );
-      canvas.drawRRect(shadowRRect, shadowPaint);
-    }
-
-    // 主卡片 - 白色背景
-    final cardPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-
-    final cardRRect =
-        RRect.fromRectAndRadius(cardRect, const Radius.circular(24));
-    canvas.drawRRect(cardRRect, cardPaint);
-
-    // 顶部装饰条 - 现代色彩
-    final accentPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-      ).createShader(
-        Rect.fromLTWH(cardRect.left, cardRect.top, cardRect.width, 4),
-      );
-
-    final accentRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(cardRect.left, cardRect.top, cardRect.width, 4),
-      const Radius.circular(2),
+    // 只留一层极轻的中性投影，纸片靠描边和留白立起来
+    final shadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.05)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        cardRect.shift(const Offset(0, 4)),
+        const Radius.circular(16),
+      ),
+      shadowPaint,
     );
-    canvas.drawRRect(accentRect, accentPaint);
+
+    // 主卡片 - 纸面色
+    final cardRRect =
+        RRect.fromRectAndRadius(cardRect, const Radius.circular(16));
+    canvas.drawRRect(cardRRect, Paint()..color = AppTheme.surfaceColor);
+    canvas.drawRRect(
+      cardRRect,
+      Paint()
+        ..color = AppTheme.dividerColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+
+    // 顶部装饰条 - 一条墨色细线
+    final accentRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(cardRect.left, cardRect.top, cardRect.width, 2),
+      const Radius.circular(1),
+    );
+    canvas.drawRRect(
+      accentRect,
+      Paint()..color = AppTheme.textPrimaryColor.withValues(alpha: 0.85),
+    );
 
     // 绘制头部信息
     await _drawModernCardHeader(
@@ -1351,7 +1258,6 @@ class ShareUtils {
       color: const Color(0xFF8B4513),
       fontSize: 16,
       fontWeight: FontWeight.w400,
-      fontStyle: FontStyle.italic,
     );
 
     const headerY = 70.0;
@@ -1411,18 +1317,17 @@ class ShareUtils {
 
     final y = size.height - 60;
 
-    // 应用标识 - 复古字体，右下角显示InkPaper
+    // 应用标识 - 右下角显示InkPaper
     final brandStyle = ui.TextStyle(
       color: const Color(0xFF8B4513).withValues(alpha: 0.6),
       fontSize: 14,
       fontWeight: FontWeight.w300,
-      fontStyle: FontStyle.italic,
     );
 
     final brandParagraph =
         ui.ParagraphBuilder(ui.ParagraphStyle(textAlign: TextAlign.right))
           ..pushStyle(brandStyle)
-          ..addText('✒️ InkPaper');
+          ..addText(AppConfig.appName);
     final brandText = brandParagraph.build()
       ..layout(ui.ParagraphConstraints(width: size.width - margin * 2));
     canvas.drawParagraph(brandText, Offset(margin, y));
@@ -1697,7 +1602,7 @@ class ShareUtils {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
 
-    // 只在非毛玻璃模式下绘制背景
+    // 只在非透明卡片模式下绘制背景
     if (!isGlassStyle) {
       // 统一的卡片背景 - 极简设计
       final cardPaint = Paint()
@@ -2263,7 +2168,7 @@ class ShareUtils {
       await Share.shareXFiles(
         [XFile(file.path)],
         text:
-            '📝 来自 InkPaper 的分享\n\n${content.length > 100 ? '${content.substring(0, 100)}...' : content}',
+            '来自${AppConfig.appName}的分享\n\n${content.length > 100 ? '${content.substring(0, 100)}...' : content}',
       );
 
       return true;

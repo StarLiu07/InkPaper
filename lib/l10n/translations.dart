@@ -406,8 +406,8 @@ class Translations {
     // ===== 主页空状态 =====
     'noNotesYet': {'zh': '还没有笔记', 'en': 'No notes yet'},
     'clickToCreate': {
-      'zh': '点击右下角的按钮开始创建',
-      'en': 'Click the button below to start creating',
+      'zh': '点击底部输入框开始记录',
+      'en': 'Tap the bar below to write a note',
     },
 
     // ===== 引导页 =====
@@ -496,9 +496,8 @@ class Translations {
 
     // ===== 通用对话框 =====
     'featureInDevelopment': {
-      'zh': '该功能正在开发中，敬请期待！\n我们会尽快为您带来更多精彩功能。',
-      'en':
-          'This feature is under development, stay tuned!\nWe will bring you more exciting features soon.',
+      'zh': '该功能还在开发中，暂时不可用。',
+      'en': 'This feature is still in development.',
     },
     'ok': {'zh': '好的', 'en': 'OK'},
 
@@ -560,8 +559,8 @@ class Translations {
     'yourOpinionMatters': {'zh': '您的意见很重要', 'en': 'Your Opinion Matters'},
     'quickFeedback': {'zh': '快速反馈', 'en': 'Quick Feedback'},
     'uiBeautiful': {
-      'zh': '界面很漂亮，体验很棒！',
-      'en': 'Beautiful UI, great experience!',
+      'zh': '界面清爽，用起来顺手',
+      'en': 'The UI is clean and easy to use',
     },
     'moreTemplates': {
       'zh': '希望增加更多笔记模板',
@@ -587,11 +586,11 @@ class Translations {
     },
     'sendFeedback': {'zh': '发送反馈', 'en': 'Send Feedback'},
     'copyEmail': {'zh': '复制邮箱', 'en': 'Copy Email'},
-    'feedbackSuccess': {'zh': '反馈发送成功！', 'en': 'Feedback sent successfully!'},
+    'feedbackSuccess': {'zh': '反馈已发送', 'en': 'Feedback sent'},
     'feedbackSuccessMessage': {
-      'zh': '感谢您的反馈！我们会认真阅读并尽快回复您。',
+      'zh': '感谢你的反馈，我们会尽快阅读和回复。',
       'en':
-          'Thank you for your feedback! We will read it carefully and reply soon.',
+          'Thanks for the feedback. We read every note and reply as soon as we can.',
     },
     'feedbackFailed': {
       'zh': '发送失败，已为您复制反馈内容到剪贴板',
@@ -615,9 +614,9 @@ class Translations {
       'en': 'Import notes from Flomo exported HTML files',
     },
     'backupTip': {
-      'zh': '💡 提示：建议定期备份数据，以防数据丢失。导入数据前请仔细检查文件格式。',
+      'zh': '建议定期备份数据，以防数据丢失。导入数据前请仔细检查文件格式。',
       'en':
-          '💡 Tip: Regular backups recommended. Please verify file format before importing.',
+          'Regular backups are recommended. Verify the file format before importing.',
     },
     'memosImport': {'zh': '从 Memos 导入', 'en': 'Import from Memos'},
     'memosImportDescription': {
@@ -777,9 +776,8 @@ class Translations {
     // ===== 反馈页面补充 =====
     'feedbackTitle': {'zh': '意见反馈', 'en': 'Feedback'},
     'feedbackWelcome': {
-      'zh': '我们致力于为您提供最好的体验。您的每一个建议和反馈，都是我们前进的动力！',
-      'en':
-          'We are committed to providing you with the best experience. Every suggestion and feedback is our driving force!',
+      'zh': '写下遇到的问题或想要的功能，我们会逐条看。',
+      'en': 'Tell us what broke or what you need. We read every message.',
     },
     'enterEmailOrWechat': {
       'zh': '请输入您的邮箱或微信号（选填）',
@@ -1084,10 +1082,10 @@ class Translations {
       'zh': '登录失败，请检查账号密码和服务器地址',
       'en': 'Login failed, please check your credentials and server address',
     },
-    'loginSuccessful': {'zh': '登录成功！', 'en': 'Login Successful!'},
+    'loginSuccessful': {'zh': '登录成功', 'en': 'Signed in'},
     'welcomeBackPreparingSpace': {
-      'zh': '欢迎回来！正在为您准备个人笔记空间...',
-      'en': 'Welcome back! Preparing your personal note space...',
+      'zh': '欢迎回来，正在准备个人笔记空间...',
+      'en': 'Welcome back. Preparing your note space...',
     },
     'intelligentNoteManagement': {
       'zh': '记录是为了成为更好的自己',
@@ -1142,8 +1140,8 @@ class Translations {
 
     // ===== 注册页面 =====
     'registrationSuccessful': {
-      'zh': '注册成功！正在为您登录...',
-      'en': 'Registration successful! Logging you in...',
+      'zh': '注册成功，正在登录...',
+      'en': 'Account created. Signing you in...',
     },
     'registrationFailed': {
       'zh': '注册失败，请检查信息后重试',
@@ -1318,7 +1316,7 @@ class Translations {
     'later': {'zh': '稍后', 'en': 'Later'},
 
     // ===== 权限引导对话框 =====
-    'permissionsReady': {'zh': '✅ 权限已就绪', 'en': '✅ Permissions Ready'},
+    'permissionsReady': {'zh': '权限已就绪', 'en': 'Permissions ready'},
     'permissionsRequired': {'zh': '需要权限', 'en': 'Permissions Required'},
     'allPermissionsGrantedMessage': {
       'zh': '所有权限已开启，可以正常使用提醒功能',
@@ -1383,7 +1381,7 @@ class Translations {
       'zh': '正在生成分享链接...',
       'en': 'Generating share link...',
     },
-    'reviewCopiedShort': {'zh': '✨ 点评已复制', 'en': '✨ Review copied'},
+    'reviewCopiedShort': {'zh': '点评已复制', 'en': 'Review copied'},
     'aiReadingNote': {'zh': 'AI正在阅读笔记...', 'en': 'AI is reading...'},
     'startInsightWithCount': {
       'zh': '开始洞察 ({count} 条笔记)',
@@ -1569,7 +1567,7 @@ class Translations {
     'invalidTagName': {'zh': '标签名称无效', 'en': 'Invalid tag name'},
     'pageLoadFailed': {'zh': '页面加载失败', 'en': 'Failed to load page'},
     'pageNotFound': {'zh': '页面未找到', 'en': 'Page not found'},
-    'pageLost': {'zh': '哎呀，页面走丢了!', 'en': 'This page is missing.'},
+    'pageLost': {'zh': '页面走丢了', 'en': 'This page is missing.'},
     'requestPath': {'zh': '请求路径: {path}', 'en': 'Request path: {path}'},
     'saveImageToGallery': {
       'zh': '保存图片到相册',
@@ -1672,9 +1670,9 @@ class Translations {
           '2. You will get a folder containing HTML files and a file directory',
     },
     'flomoImportStep3': {
-      'zh': '3. 📁 把整个导出文件夹解压到手机的下载目录或存储根目录',
+      'zh': '3. 把整个导出文件夹解压到手机的下载目录或存储根目录',
       'en':
-          '3. 📁 Unzip the entire export folder into the Downloads folder or storage root',
+          '3. Unzip the entire export folder into the Downloads folder or storage root',
     },
     'flomoImportStep4': {
       'zh': '4. 点击下方"选择Flomo导出文件夹"按钮',
@@ -1708,7 +1706,7 @@ class Translations {
       'zh': '• 导出数据不完整',
       'en': '• Export data is incomplete',
     },
-    'solutionTip': {'zh': '💡 解决方法：', 'en': '💡 Solution:'},
+    'solutionTip': {'zh': '解决方法：', 'en': 'Solution:'},
     'ensureHtmlAndFile': {
       'zh': '1. 确保Flomo导出的HTML文件和file目录在同一文件夹中',
       'en': '1. Ensure HTML file and file directory are in the same folder',
@@ -2096,8 +2094,8 @@ class Translations {
     },
     'defaultHome': {'zh': '默认首页', 'en': 'Default Home'},
     'allNotesIsDefaultHome': {
-      'zh': '💡 "全部笔记"是默认首页，无法隐藏或移动',
-      'en': '💡 "All Notes" is the default home, cannot be hidden or moved',
+      'zh': '"全部笔记"是默认首页，无法隐藏或移动',
+      'en': '"All Notes" is the default home, cannot be hidden or moved',
     },
     'restoreDefaultSettings': {
       'zh': '恢复默认设置',
@@ -2181,7 +2179,7 @@ class Translations {
     'shareImageFontSettings': {'zh': '字体设置', 'en': 'Font Settings'},
     'shareTemplateSimple': {'zh': '简约风格', 'en': 'Simple'},
     'shareTemplateCard': {'zh': '卡片风格', 'en': 'Card'},
-    'shareTemplateGradient': {'zh': '渐变风格', 'en': 'Gradient'},
+    'shareTemplateGradient': {'zh': '纸墨风格', 'en': 'Paper'},
     'shareTemplateMinimal': {'zh': '极简风格', 'en': 'Minimal'},
     'shareTemplateMagazine': {'zh': '杂志风格', 'en': 'Magazine'},
 
@@ -2211,7 +2209,7 @@ class Translations {
     'metricImageLoad': {'zh': '图片加载', 'en': 'Image Load'},
 
     // ===== 语音识别 =====
-    'suggestion': {'zh': '💡 建议', 'en': '💡 Suggestion'},
+    'suggestion': {'zh': '建议', 'en': 'Suggestion'},
 
     // ===== Flomo 导入 =====
     'htmlFileNotFoundTitle': {
@@ -2429,12 +2427,12 @@ class Translations {
           'Invalid address, it must start with https://\ne.g. https://demo.memos.app',
     },
     'loginServerTips': {
-      'zh': '✅ 支持常见 Memos 版本，并按检测结果选择接口\n'
-          '🔒 建议使用 HTTPS，登录凭证会保存在系统安全存储中\n'
-          '📱 登录并同步成功后，可在多个设备查看笔记',
-      'en': '✅ Works with common Memos versions, picking the API automatically\n'
-          '🔒 HTTPS is recommended; credentials are stored in secure storage\n'
-          '📱 After signing in and syncing, your notes are available on all devices',
+      'zh': '支持常见 Memos 版本，并按检测结果选择接口\n'
+          '建议使用 HTTPS，登录凭证会保存在系统安全存储中\n'
+          '登录并同步成功后，可在多个设备查看笔记',
+      'en': 'Works with common Memos versions, picking the API automatically\n'
+          'HTTPS is recommended; credentials are stored in secure storage\n'
+          'After signing in and syncing, your notes are available on all devices',
     },
     'loginHelpHint': {
       'zh': '遇到问题？点右上角 ? 查看常见问题解答',

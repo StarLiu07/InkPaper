@@ -25,23 +25,23 @@ class _InsightReasoningPanelState extends State<InsightReasoningPanel> {
     final expanded = _expanded;
     return Material(
       color: colorScheme.onSurface.withValues(alpha: 0.035),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         onTap: () => setState(() => _expanded = !expanded),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Icon(
-                    Icons.psychology_alt_outlined,
+                    Icons.account_tree_outlined,
                     size: 15,
                     color: muted.withValues(alpha: 0.8),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Text(
                     '推理过程',
                     style: theme.textTheme.labelMedium?.copyWith(
@@ -50,7 +50,7 @@ class _InsightReasoningPanelState extends State<InsightReasoningPanel> {
                       color: muted.withValues(alpha: 0.95),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Text(
                     '${widget.reasoning.length} 字',
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -76,7 +76,7 @@ class _InsightReasoningPanelState extends State<InsightReasoningPanel> {
                 ],
               ),
               if (expanded) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Text(
                   widget.reasoning,
                   style: theme.textTheme.bodySmall?.copyWith(

@@ -139,7 +139,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.auto_awesome, size: 16),
+                    : const Icon(Icons.play_arrow_rounded, size: 16),
                 label: Text(
                   l10n.decisionAuditStart,
                   style: const TextStyle(fontSize: 12.5),
@@ -157,7 +157,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
             ),
           ],
           if (_running) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _StreamingBlock(
               title: l10n.decisionAuditRunning,
               thinkingLabel: l10n.decisionAuditThinking,
@@ -167,7 +167,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
             ),
           ],
           if (_notConfigured) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             PdNoticeBanner(
               key: const Key('decision-audit-not-configured'),
               tone: PrincipleDecisionSemanticTone.warning,
@@ -176,7 +176,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
               detail: _error,
             ),
           ] else if (_error != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             PdNoticeBanner(
               key: const Key('decision-audit-error'),
               tone: PrincipleDecisionSemanticTone.error,
@@ -187,7 +187,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
           if (!_running && result != null) ...[
             const SizedBox(height: 12),
             ..._buildInitialResult(l10n, result),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             _buildFollowUpSection(context, l10n),
             const SizedBox(height: 12),
             SizedBox(
@@ -232,7 +232,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
           title: l10n.decisionAuditThinking,
           reasoning: result.reasoning,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
       ],
       if (result.error != null) ...[
         PdNoticeBanner(
@@ -262,11 +262,11 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
             thinkingKey: Key('decision-audit-thinking-follow-up-$index'),
             round: _rounds[index],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
         ],
         if (_followUpRunning)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.only(bottom: 12),
             child: _StreamingBlock(
               title: l10n.decisionAuditRunning,
               thinkingLabel: l10n.decisionAuditThinking,
@@ -570,7 +570,7 @@ class _FollowUpRoundView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
         color: theme.colorScheme.onSurface.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(12),
@@ -590,7 +590,7 @@ class _FollowUpRoundView extends StatelessWidget {
                 size: 14,
                 color: theme.colorScheme.primary,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   round.question,
@@ -707,7 +707,7 @@ class _AuditBody extends StatelessWidget {
       return const [];
     }
     return [
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
       Text(
         l10n.decisionAuditSourcesTitle,
         style: theme.textTheme.labelMedium?.copyWith(
@@ -715,10 +715,10 @@ class _AuditBody extends StatelessWidget {
           color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       Wrap(
         spacing: 8,
-        runSpacing: 6,
+        runSpacing: 8,
         children: [
           for (final source in principles)
             _buildSourceChip(
@@ -797,7 +797,7 @@ class _AuditBody extends StatelessWidget {
                 ),
               ),
               if (detail != null && detail.isNotEmpty) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(detail, style: theme.textTheme.bodySmall),
               ],
             ],
@@ -840,7 +840,7 @@ class _SectionCard extends StatelessWidget {
     final toneStyle = PrincipleDecisionPalette.resolve(theme, tone);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
         color: toneStyle.background,
         borderRadius: BorderRadius.circular(12),
@@ -857,7 +857,7 @@ class _SectionCard extends StatelessWidget {
               color: toneStyle.foreground,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           PdMarkdownContent(
             data: body.trim(),
             style: theme.textTheme.bodySmall?.copyWith(height: 1.7),
@@ -901,7 +901,7 @@ class _ThinkingPanelState extends State<_ThinkingPanel> {
           borderRadius: BorderRadius.circular(10),
           onTap: () => setState(() => _expanded = !expanded),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -909,11 +909,11 @@ class _ThinkingPanelState extends State<_ThinkingPanel> {
                 Row(
                   children: [
                     Icon(
-                      Icons.psychology_alt_outlined,
+                      Icons.account_tree_outlined,
                       size: 15,
                       color: muted.withValues(alpha: 0.85),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     Text(
                       widget.title,
                       style: theme.textTheme.labelMedium?.copyWith(
@@ -975,7 +975,7 @@ class _StreamingBlock extends StatelessWidget {
     return Container(
       key: runningKey,
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
         color: theme.colorScheme.onSurface.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(12),
@@ -1009,7 +1009,7 @@ class _StreamingBlock extends StatelessWidget {
                 color: muted.withValues(alpha: 0.7),
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
               reasoning,
               maxLines: 8,

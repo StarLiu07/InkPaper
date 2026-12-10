@@ -150,7 +150,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     final backgroundColor =
         isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
     final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final l10n = AppLocalizationsSimple.of(context);
@@ -203,7 +203,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
               _buildPeriodSwitcher(isDarkMode),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               if (_error != null) _buildError(_error!),
               if (_result == null)
                 _buildLoading()
@@ -211,10 +211,10 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                 _buildEmpty(_result!, isDarkMode)
               else ...[
                 _buildStatsCard(_result!, isDarkMode),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 if (_result!.stats.tagCounts.isNotEmpty) ...[
                   _buildTagCard(_result!, isDarkMode),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                 ],
                 _buildSummaryCard(_result!, isDarkMode),
               ],
@@ -241,22 +241,22 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
               behavior: HitTestBehavior.opaque,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(
                   color: _period == item.$1
                       ? (isDarkMode
                           ? AppTheme.primaryLightColor.withValues(alpha: 0.18)
                           : AppTheme.primaryColor.withValues(alpha: 0.12))
-                      : (isDarkMode ? AppTheme.darkCardColor : Colors.white),
+                      : (isDarkMode
+                          ? AppTheme.darkCardColor
+                          : AppTheme.surfaceColor),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: _period == item.$1
                         ? (isDarkMode
                             ? AppTheme.primaryLightColor
                             : AppTheme.primaryColor)
-                        : (isDarkMode
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : Colors.black.withValues(alpha: 0.06)),
+                        : AppTheme.hairlineColor(isDarkMode),
                   ),
                 ),
                 child: Center(
@@ -273,14 +273,14 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                               : AppTheme.primaryColor)
                           : (isDarkMode
                               ? AppTheme.darkTextPrimaryColor
-                              : Colors.black87),
+                              : AppTheme.textPrimaryColor),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          if (item.$1 != items.last.$1) const SizedBox(width: 10),
+          if (item.$1 != items.last.$1) const SizedBox(width: 8),
         ],
       ],
     );
@@ -289,8 +289,10 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
   Widget _buildStatsCard(PeriodicReviewResult result, bool isDarkMode) {
     final stats = result.stats;
     final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final secondaryColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondaryColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
 
     return _card(
       isDarkMode,
@@ -305,7 +307,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
               color: textColor,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             children: [
               _metric(
@@ -323,7 +325,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
               _metric('字数', _formatCount(stats.charCount), null, isDarkMode),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             '日均 ${(stats.noteCount / result.range.days).toStringAsFixed(1)} 条',
             style: TextStyle(fontSize: 12, color: secondaryColor),
@@ -357,8 +359,10 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     bool isDarkMode,
   ) {
     final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final secondaryColor = isDarkMode ? Colors.grey[500] : Colors.grey[600];
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondaryColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
@@ -389,7 +393,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                       color: delta.startsWith('+')
                           ? accent
                           : (delta.startsWith('-')
-                              ? Colors.orange
+                              ? AppTheme.errorColor
                               : secondaryColor),
                     ),
                   ),
@@ -409,7 +413,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
 
   Widget _buildTagCard(PeriodicReviewResult result, bool isDarkMode) {
     final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
@@ -426,7 +430,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
               color: textColor,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -439,8 +443,8 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                   ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
+                      horizontal: 12,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.10),
@@ -465,8 +469,10 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
 
   Widget _buildSummaryCard(PeriodicReviewResult result, bool isDarkMode) {
     final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final secondaryColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondaryColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
@@ -483,8 +489,8 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 16, color: accent),
-              const SizedBox(width: 6),
+              Icon(Icons.insights_outlined, size: 16, color: accent),
+              const SizedBox(width: 8),
               Text(
                 '回顾',
                 style: TextStyle(
@@ -525,7 +531,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
             const SizedBox(height: 12),
             Text(
               'AI 调用失败，已降级为本地统计：${result.remoteError}',
-              style: TextStyle(fontSize: 11, color: Colors.orange[700]),
+              style: const TextStyle(fontSize: 11, color: AppTheme.errorColor),
             ),
           ],
           const SizedBox(height: 16),
@@ -565,7 +571,9 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
   }
 
   Widget _buildEmpty(PeriodicReviewResult result, bool isDarkMode) {
-    final secondaryColor = isDarkMode ? Colors.grey[500] : Colors.grey[600];
+    final secondaryColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     return Padding(
       padding: const EdgeInsets.only(top: 80),
       child: Column(
@@ -576,7 +584,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
             AppLocalizationsSimple.of(context)?.reviewNoNotes ?? '这个周期还没有笔记',
             style: TextStyle(fontSize: 14, color: secondaryColor),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           // 把实际统计区间写出来，避免"我明明写了"和系统口径对不上
           Text(
             '统计范围：${result.range.shortLabel}',
@@ -603,8 +611,8 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
             style: TextStyle(
               fontSize: 13,
               color: Theme.of(context).brightness == Brightness.dark
-                  ? Colors.grey[400]
-                  : Colors.grey[600],
+                  ? AppTheme.darkTextTertiaryColor
+                  : AppTheme.textTertiaryColor,
             ),
           ),
         ],
@@ -617,7 +625,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
       padding: const EdgeInsets.only(bottom: 12),
       child: Text(
         message,
-        style: TextStyle(fontSize: 13, color: Colors.orange[700]),
+        style: const TextStyle(fontSize: 13, color: AppTheme.errorColor),
       ),
     );
   }
@@ -627,13 +635,9 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.05),
-        ),
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
       ),
       child: child,
     );

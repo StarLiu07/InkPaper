@@ -11,7 +11,7 @@ enum InsightLensIcon {
   secondOrder('second_order', Icons.layers_outlined),
   cbt('cbt', Icons.healing_outlined),
   persona('persona', Icons.fingerprint_rounded),
-  custom('custom', Icons.auto_awesome_outlined);
+  custom('custom', Icons.insights_outlined);
 
   const InsightLensIcon(this.key, this.icon);
 

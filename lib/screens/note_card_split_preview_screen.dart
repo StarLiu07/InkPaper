@@ -72,7 +72,7 @@ class _NoteCardSplitPreviewScreenState
     extends State<NoteCardSplitPreviewScreen> {
   static const EdgeInsets _pagePadding = EdgeInsets.fromLTRB(16, 8, 16, 40);
   static const double _cardRadius = 12.0;
-  static const double _rowGap = 10.0;
+  static const double _rowGap = 8.0;
 
   late final TextEditingController _sourceController;
   late final NoteCardSaveService _saveService;
@@ -167,7 +167,7 @@ class _NoteCardSplitPreviewScreenState
             _buildErrorCard(isDarkMode),
           ],
           if (_drafts.isNotEmpty) ...[
-            const SizedBox(height: _rowGap + 6),
+            const SizedBox(height: _rowGap + 8),
             _buildDraftHeader(),
             const SizedBox(height: _rowGap),
             for (var i = 0; i < _drafts.length; i++) ...[
@@ -197,7 +197,7 @@ class _NoteCardSplitPreviewScreenState
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         borderRadius: BorderRadius.circular(_cardRadius),
       ),
       child: Column(
@@ -249,7 +249,7 @@ class _NoteCardSplitPreviewScreenState
           Row(
             children: [
               Icon(Icons.lock_outline, size: 14, color: subColor),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   l10n?.noteCardSplitKeepSource ?? '原笔记不会被改动，卡片里会写上回链',
@@ -266,7 +266,7 @@ class _NoteCardSplitPreviewScreenState
   Widget _buildTooLongCard(bool isDarkMode) {
     final l10n = AppLocalizationsSimple.of(context);
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.warningColor.withValues(alpha: isDarkMode ? 0.18 : 0.1),
         borderRadius: BorderRadius.circular(_cardRadius),
@@ -282,7 +282,7 @@ class _NoteCardSplitPreviewScreenState
                     '请先选一段再生成',
             style: const TextStyle(fontSize: 13, height: 1.5),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
@@ -314,14 +314,14 @@ class _NoteCardSplitPreviewScreenState
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.auto_awesome_outlined, size: 18),
+              : const Icon(Icons.view_agenda_outlined, size: 18),
           label: Text(
             _generating
                 ? (l10n?.noteCardSplitGenerating ?? '正在生成…')
                 : (l10n?.noteCardSplitGenerate ?? '生成卡片草稿'),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           l10n?.noteCardSplitSendNotice ?? '点击后会把上面这段正文发给已配置的 AI 服务',
           style: TextStyle(
@@ -341,7 +341,7 @@ class _NoteCardSplitPreviewScreenState
     final message = _errorMessage(l10n, _errorCode!);
     final action = _errorAction(l10n, _errorCode!);
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.errorColor.withValues(alpha: isDarkMode ? 0.18 : 0.08),
         borderRadius: BorderRadius.circular(_cardRadius),
@@ -367,7 +367,7 @@ class _NoteCardSplitPreviewScreenState
             ],
           ),
           if (action != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
               child: FilledButton.tonal(
@@ -562,9 +562,9 @@ class _NoteCardSplitPreviewScreenState
         : AppTheme.textSecondaryColor;
     return Container(
       key: ValueKey<String>('card-draft-${draft.id}'),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         borderRadius: BorderRadius.circular(_cardRadius),
         border: Border.all(
           color: draft.selected
@@ -631,7 +631,7 @@ class _NoteCardSplitPreviewScreenState
             const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: AppTheme.primaryColor.withValues(
                   alpha: isDarkMode ? 0.14 : 0.06,
@@ -1007,7 +1007,7 @@ class _RangePickerDialogState extends State<_RangePickerDialog> {
                   '只把这一段发出去，最多 ${widget.maxRunes} 字',
               style: const TextStyle(fontSize: 12, height: 1.5),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             TextField(
               controller: _controller,
               minLines: 6,
