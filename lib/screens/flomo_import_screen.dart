@@ -223,7 +223,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor =
         isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
@@ -243,7 +244,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               Text(_l10n.flomoNoteImport, style: TextStyle(color: textColor)),
           elevation: 0,
           backgroundColor: cardColor,
-          iconTheme: IconThemeData(color: isDarkMode ? Colors.white : null),
+          iconTheme: IconThemeData(
+            color: isDarkMode
+                ? AppTheme.darkTextPrimaryColor
+                : AppTheme.textPrimaryColor,
+          ),
         ),
         backgroundColor: backgroundColor,
         body: ListView(
@@ -254,7 +259,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             _buildSourceCard(isDarkMode, cardColor, textColor),
             if (_isCacheCopy) ...[
               const SizedBox(height: 16),
-              _buildCacheCopyCard(isDarkMode, cardColor),
+              _buildCacheCopyCard(isDarkMode, cardColor, textColor),
             ],
             if (_isStagingSource) ...[
               const SizedBox(height: 16),
@@ -291,11 +296,19 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     );
   }
 
+  ShapeBorder _cardShape(bool isDarkMode, {Color? borderColor}) =>
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: borderColor ?? AppTheme.hairlineColor(isDarkMode),
+        ),
+      );
+
   Widget _buildInfoCard(bool isDarkMode, Color cardColor, Color textColor) =>
       Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: _cardShape(isDarkMode),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -329,7 +342,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 '${_l10n.flomoImportStep5}',
                 style: TextStyle(
                   fontSize: 14,
-                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   height: 1.6,
                 ),
               ),
@@ -337,15 +352,17 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
+                  color: AppTheme.warningColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade200),
+                  border: Border.all(
+                    color: AppTheme.warningColor.withValues(alpha: 0.35),
+                  ),
                 ),
                 child: Row(
                   children: <Widget>[
                     const Icon(
                       Icons.warning_amber_rounded,
-                      color: Colors.amber,
+                      color: AppTheme.warningColor,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -353,7 +370,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                       child: Text(
                         _l10n.flomoExportWarning,
                         style: TextStyle(
-                          color: Colors.amber.shade900,
+                          color: textColor,
                           fontSize: 12,
                         ),
                       ),
@@ -368,9 +385,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
   Widget _buildSourceCard(bool isDarkMode, Color cardColor, Color textColor) =>
       Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: _cardShape(isDarkMode),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -461,8 +478,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: isDarkMode
-                                      ? Colors.grey[400]
-                                      : Colors.grey[600],
+                                      ? AppTheme.darkTextSecondaryColor
+                                      : AppTheme.textSecondaryColor,
                                 ),
                               ),
                             const SizedBox(height: 4),
@@ -486,10 +503,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                               style: TextStyle(
                                 fontSize: 12,
                                 color: _isCacheCopy && _sessionRootPath == null
-                                    ? Colors.orange.shade800
+                                    ? AppTheme.warningColor
                                     : isDarkMode
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
+                                        ? AppTheme.darkTextSecondaryColor
+                                        : AppTheme.textSecondaryColor,
                               ),
                             ),
                             if (_sourceRelativePath != null)
@@ -498,8 +515,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: isDarkMode
-                                      ? Colors.grey[500]
-                                      : Colors.grey[500],
+                                      ? AppTheme.darkTextTertiaryColor
+                                      : AppTheme.textTertiaryColor,
                                 ),
                               ),
                           ],
@@ -508,7 +525,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                       IconButton(
                         onPressed: _isImporting ? null : _clearSource,
                         icon: const Icon(Icons.close),
-                        color: Colors.red,
+                        color: AppTheme.errorColor,
                         tooltip: _l10n.close,
                       ),
                     ],
@@ -533,12 +550,17 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  Widget _buildCacheCopyCard(bool isDarkMode, Color cardColor) => Card(
-        elevation: 1,
+  Widget _buildCacheCopyCard(
+    bool isDarkMode,
+    Color cardColor,
+    Color textColor,
+  ) =>
+      Card(
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Colors.orange.shade300),
+        shape: _cardShape(
+          isDarkMode,
+          borderColor: AppTheme.warningColor.withValues(alpha: 0.35),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -547,9 +569,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(
+                  const Icon(
                     Icons.warning_amber_rounded,
-                    color: Colors.orange.shade700,
+                    color: AppTheme.warningColor,
                     size: 24,
                   ),
                   const SizedBox(width: 8),
@@ -559,7 +581,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Colors.orange.shade800,
+                        color: textColor,
                       ),
                     ),
                   ),
@@ -570,7 +592,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 _l10n.flomoCachedCopyMessage,
                 style: TextStyle(
                   fontSize: 13,
-                  color: Colors.orange.shade900,
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   height: 1.5,
                 ),
               ),
@@ -595,9 +619,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     Color textColor,
   ) =>
       Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: _cardShape(isDarkMode),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -626,7 +650,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                       _l10n.flomoStagingHint,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                        color: isDarkMode
+                            ? AppTheme.darkTextSecondaryColor
+                            : AppTheme.textSecondaryColor,
                       ),
                     ),
                   ],
@@ -639,9 +665,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
   Widget _buildOptionsCard(bool isDarkMode, Color cardColor, Color textColor) =>
       Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: _cardShape(isDarkMode),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -744,9 +770,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     Color textColor,
   ) =>
       Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: _cardShape(isDarkMode),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -769,11 +795,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       );
 
   Widget _buildPreviewErrorCard(bool isDarkMode, Color cardColor) => Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Colors.red.shade200),
+        shape: _cardShape(
+          isDarkMode,
+          borderColor: AppTheme.errorColor.withValues(alpha: 0.35),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -782,19 +808,19 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(
+                  const Icon(
                     Icons.error_outline,
-                    color: Colors.red.shade600,
+                    color: AppTheme.errorColor,
                     size: 24,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _l10n.previewFileFailed,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Colors.red.shade700,
+                        color: AppTheme.errorColor,
                       ),
                     ),
                   ),
@@ -805,7 +831,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 _prepareError ?? '',
                 style: TextStyle(
                   fontSize: 13,
-                  color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   height: 1.5,
                 ),
               ),
@@ -829,9 +857,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     final previewDrafts = plan.drafts.take(5).toList();
 
     return Card(
-      elevation: 1,
+      elevation: 0,
       color: cardColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: _cardShape(isDarkMode),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -858,7 +886,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 _format(l10n.flomoDuplicateSummary, <String, String>{
                   'count': '${plan.duplicates.length}',
                 }),
-                style: TextStyle(fontSize: 13, color: Colors.orange.shade800),
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.warningColor,
+                ),
               ),
             ],
             if (plan.drafts.isEmpty) ...[
@@ -867,7 +898,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 l10n.noValidNotesInFile,
                 style: TextStyle(
                   fontSize: 13,
-                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                 ),
               ),
             ],
@@ -877,15 +910,17 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 _format(l10n.flomoParseWarnings, <String, String>{
                   'count': '${plan.warnings.length}',
                 }),
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: Colors.orange.shade800,
+                  color: AppTheme.warningColor,
                 ),
               ),
               _buildIssueList(
                 plan.warnings,
-                isDarkMode ? Colors.grey[400]! : Colors.grey[700]!,
+                isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
               ),
             ],
             if (previewDrafts.isNotEmpty) ...[
@@ -929,11 +964,17 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                     (tag) => Chip(
                       label: Text(
                         '#$tag',
-                        style: const TextStyle(fontSize: 12),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDarkMode
+                              ? AppTheme.primaryLightColor
+                              : AppTheme.primaryColor,
+                        ),
                       ),
-                      backgroundColor: AppTheme.primaryColor.withValues(
-                        alpha: 0.1,
-                      ),
+                      backgroundColor: (isDarkMode
+                              ? AppTheme.primaryLightColor
+                              : AppTheme.primaryColor)
+                          .withValues(alpha: 0.12),
                       padding: EdgeInsets.zero,
                       labelPadding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
@@ -942,7 +983,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             ),
           ],
           if (draft.createdAt != null || draft.imagePaths.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               <String>[
                 if (draft.createdAt != null)
@@ -954,7 +995,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               ].join(' · '),
               style: TextStyle(
                 fontSize: 12,
-                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                color: isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
               ),
             ),
           ],
@@ -979,30 +1022,32 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     final String title;
     if (failed) {
       icon = Icons.error_outline;
-      accent = Colors.red.shade600;
+      accent = AppTheme.errorColor;
       title = l10n.flomoResultFailed;
     } else if (allDuplicates) {
       icon = Icons.filter_alt_outlined;
-      accent = Colors.blueGrey.shade500;
+      accent = isDarkMode
+          ? AppTheme.darkTextTertiaryColor
+          : AppTheme.textTertiaryColor;
       title = l10n.flomoResultAllDuplicates;
     } else if (partial) {
       icon = Icons.warning_amber_rounded;
-      accent = Colors.orange.shade700;
+      accent = AppTheme.warningColor;
       title = l10n.flomoResultPartial;
     } else {
       icon = Icons.check_circle_outline;
-      accent = Colors.green.shade600;
+      accent = AppTheme.successColor;
       title = l10n.flomoResultCompleted;
     }
 
     final retryTarget = _retryTarget;
 
     return Card(
-      elevation: 1,
+      elevation: 0,
       color: cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: accent.withValues(alpha: 0.4)),
+      shape: _cardShape(
+        isDarkMode,
+        borderColor: accent.withValues(alpha: 0.4),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -1033,7 +1078,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 }),
                 style: TextStyle(
                   fontSize: 14,
-                  color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   height: 1.5,
                 ),
               )
@@ -1044,54 +1091,60 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   _format(l10n.flomoImportedNotes, <String, String>{
                     'count': '${summary.importedNotes}',
                   }),
-                  Colors.blue,
+                  isDarkMode
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor,
                 ),
               if (summary.skippedDuplicates > 0) ...<Widget>[
-                if (summary.importedNotes > 0) const SizedBox(height: 6),
+                if (summary.importedNotes > 0) const SizedBox(height: 8),
                 _buildStatRow(
                   Icons.filter_alt_outlined,
                   _format(l10n.flomoSkippedNotes, <String, String>{
                     'count': '${summary.skippedDuplicates}',
                   }),
-                  Colors.grey,
+                  isDarkMode
+                      ? AppTheme.darkTextTertiaryColor
+                      : AppTheme.textTertiaryColor,
                 ),
               ],
               if (summary.failedNotes > 0) ...<Widget>[
                 if (summary.importedNotes > 0 || summary.skippedDuplicates > 0)
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                 _buildStatRow(
                   Icons.error_outline,
                   _format(l10n.flomoFailedNotes, <String, String>{
                     'count': '${summary.failedNotes}',
                   }),
-                  Colors.red,
+                  AppTheme.errorColor,
                 ),
               ],
               if (summary.savedImages > 0) ...<Widget>[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 _buildStatRow(
                   Icons.image_outlined,
                   _format(l10n.flomoSavedImages, <String, String>{
                     'count': '${summary.savedImages}',
                   }),
-                  Colors.green,
+                  AppTheme.successColor,
                 ),
               ],
               if (summary.missingImages > 0) ...<Widget>[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 _buildStatRow(
                   Icons.image_not_supported_outlined,
                   _format(l10n.flomoMissingImages, <String, String>{
                     'count': '${summary.missingImages}',
                   }),
-                  Colors.orange,
+                  AppTheme.warningColor,
                 ),
                 const SizedBox(height: 4),
                 Text(
                   l10n.flomoMissingImagesHint,
                   style: TextStyle(
                     fontSize: 12,
-                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                    color: isDarkMode
+                        ? AppTheme.darkTextSecondaryColor
+                        : AppTheme.textSecondaryColor,
                     height: 1.4,
                   ),
                 ),
@@ -1110,7 +1163,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               ),
               _buildIssueList(
                 summary.warnings,
-                isDarkMode ? Colors.grey[400]! : Colors.grey[700]!,
+                isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
               ),
             ],
             if (retryTarget != null) ...<Widget>[
@@ -1121,7 +1176,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 }),
                 style: TextStyle(
                   fontSize: 12,
-                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   height: 1.4,
                 ),
               ),
@@ -1138,9 +1195,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               const SizedBox(height: 12),
               Text(
                 _retryBlockMessage ?? l10n.flomoRetryUnknownScope,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 12,
-                  color: Colors.orange.shade800,
+                  color: AppTheme.warningColor,
                   height: 1.4,
                 ),
               ),
@@ -1232,7 +1289,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   subtitle,
                   style: TextStyle(
                     fontSize: 14,
-                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                    color: isDarkMode
+                        ? AppTheme.darkTextSecondaryColor
+                        : AppTheme.textSecondaryColor,
                   ),
                 ),
               ],
@@ -1241,7 +1300,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           Switch(
             value: value,
             onChanged: _isImporting ? null : onChanged,
-            activeThumbColor: AppTheme.primaryColor,
+            activeThumbColor:
+                isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
           ),
         ],
       );
@@ -1269,7 +1329,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
               children: <Widget>[
                 Radio<DuplicateHandleMode>(
                   value: value,
-                  activeColor: AppTheme.primaryColor,
+                  activeColor: isDarkMode
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor,
                 ),
                 Expanded(
                   child: Column(
@@ -1282,13 +1344,14 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 4),
                       Text(
                         subtitle,
                         style: TextStyle(
                           fontSize: 13,
-                          color:
-                              isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                          color: isDarkMode
+                              ? AppTheme.darkTextSecondaryColor
+                              : AppTheme.textSecondaryColor,
                         ),
                       ),
                     ],
@@ -2317,6 +2380,12 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
         .length;
     final contentOnlyCount = duplicates.length - exactCount;
     final allSelected = _selected.length == duplicates.length;
+    final isDarkMode = widget.isDarkMode;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final secondaryTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
@@ -2327,18 +2396,18 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: widget.isDarkMode
-                  ? AppTheme.primaryColor.withValues(alpha: 0.1)
-                  : Colors.orange.shade50,
+              color: AppTheme.warningColor.withValues(
+                alpha: isDarkMode ? 0.16 : 0.12,
+              ),
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(16),
               ),
             ),
             child: Row(
               children: <Widget>[
-                Icon(
+                const Icon(
                   Icons.warning_amber_rounded,
-                  color: Colors.orange.shade700,
+                  color: AppTheme.warningColor,
                   size: 28,
                 ),
                 const SizedBox(width: 12),
@@ -2360,7 +2429,10 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                           'exact': '$exactCount',
                           'same': '$contentOnlyCount',
                         }),
-                        style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: secondaryTextColor,
+                        ),
                       ),
                     ],
                   ),
@@ -2372,12 +2444,12 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: Row(
               children: <Widget>[
-                Icon(Icons.info_outline, size: 16, color: Colors.blue[700]),
+                Icon(Icons.info_outline, size: 16, color: accent),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _l10n.flomoDuplicateHint,
-                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                    style: TextStyle(fontSize: 13, color: secondaryTextColor),
                   ),
                 ),
               ],
@@ -2405,7 +2477,7 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                 ),
               ),
               controlAffinity: ListTileControlAffinity.leading,
-              activeColor: AppTheme.primaryColor,
+              activeColor: accent,
             ),
           ),
           const Divider(height: 1),
@@ -2439,18 +2511,18 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                     });
                   },
                   controlAffinity: ListTileControlAffinity.leading,
-                  activeColor: AppTheme.primaryColor,
+                  activeColor: accent,
                   title: Row(
                     children: <Widget>[
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
+                          horizontal: 8,
+                          vertical: 4,
                         ),
                         decoration: BoxDecoration(
                           color: isExact
-                              ? Colors.red.shade100
-                              : Colors.orange.shade100,
+                              ? AppTheme.errorColor.withValues(alpha: 0.14)
+                              : AppTheme.warningColor.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -2458,8 +2530,8 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                           style: TextStyle(
                             fontSize: 11,
                             color: isExact
-                                ? Colors.red.shade700
-                                : Colors.orange.shade700,
+                                ? AppTheme.errorColor
+                                : AppTheme.warningColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -2484,7 +2556,7 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                             '${DateFormat('yyyy-MM-dd HH:mm').format(createdAt)}',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey[600],
+                              color: secondaryTextColor,
                             ),
                           ),
                         ),
@@ -2517,7 +2589,7 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                   child: ElevatedButton(
                     onPressed: () => Navigator.of(context).pop(_skippedKeys),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
+                      backgroundColor: accent,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     child: Text(

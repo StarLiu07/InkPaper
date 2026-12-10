@@ -42,6 +42,9 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
   int _syncTotal = 0;
   bool _showFieldMapping = false;
 
+  String _text(String zh, String en) =>
+      Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
+
   // 进度对话框的状态更新函数
   void Function(void Function())? _dialogSetState;
 
@@ -79,7 +82,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
       }
     } on Object catch (e) {
       if (mounted) {
-        SnackBarUtils.showError(context, '加载设置失败: $e');
+        SnackBarUtils.showError(context, '加载设置失败：$e');
       }
     } finally {
       if (mounted) {
@@ -127,7 +130,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
             );
           }
         } on Object {
-          debugPrint('⚠️ 已保存的 Notion 数据库不存在: $_selectedDatabaseId');
+          debugPrint('已保存的 Notion 数据库不存在：$_selectedDatabaseId');
         }
       }
 
@@ -144,7 +147,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        SnackBarUtils.showError(context, '加载数据库列表失败: $e');
+        SnackBarUtils.showError(context, '加载数据库列表失败：$e');
       }
     }
   }
@@ -163,15 +166,15 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
 
       if (mounted) {
         if (success) {
-          SnackBarUtils.showSuccess(context, '✅ 连接成功！');
+          SnackBarUtils.showSuccess(context, '连接成功');
           await _loadDatabases();
         } else {
-          SnackBarUtils.showError(context, '❌ 连接失败，请检查令牌是否正确');
+          SnackBarUtils.showError(context, '连接失败，请检查令牌是否正确');
         }
       }
     } on Object catch (e) {
       if (mounted) {
-        SnackBarUtils.showError(context, '连接测试失败: $e');
+        SnackBarUtils.showError(context, '连接测试失败：$e');
       }
     } finally {
       if (mounted) {
@@ -215,14 +218,14 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
       if (mounted && showSuccessMessage) {
         SnackBarUtils.showSuccess(
           context,
-          l10n?.notionSettingsSaved ?? '✅ 设置已保存',
+          _text('设置已保存', 'Settings saved'),
         );
       }
     } on Object catch (e) {
       if (mounted) {
         SnackBarUtils.showError(
           context,
-          '${l10n?.notionSaveSettingsFailed ?? '保存设置失败'}: $e',
+          '${l10n?.notionSaveSettingsFailed ?? '保存设置失败'}：$e',
         );
       }
     }
@@ -327,13 +330,13 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
           SnackBarUtils.showError(
             context,
             l10n?.notionSyncComplete(successCount, failCount) ??
-                '同步完成: 成功 $successCount 条，失败 $failCount 条',
+                '同步完成：成功 $successCount 条，失败 $failCount 条',
           );
         } else {
           SnackBarUtils.showSuccess(
             context,
             l10n?.notionSyncSuccess(successCount) ??
-                '同步成功！已同步 $successCount 条笔记',
+                '同步成功，已同步 $successCount 条笔记',
           );
         }
 
@@ -348,7 +351,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
       if (mounted) {
         SnackBarUtils.showError(
           context,
-          '${l10n?.notionSyncFailed ?? '同步失败'}: $e',
+          '${l10n?.notionSyncFailed ?? '同步失败'}：$e',
         );
       }
     } finally {
@@ -367,7 +370,8 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
     final l10n = AppLocalizationsSimple.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = Theme.of(context).colorScheme.surface;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -455,8 +459,16 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    l10n?.notionTokenInstructions ??
-                        '1. 访问 https://www.notion.so/my-integrations\n2. 点击"New integration"创建集成\n3. 复制"Internal Integration Token"\n4. 在 Notion 中分享数据库给该集成',
+                    _text(
+                      '1. 访问 https://www.notion.so/my-integrations\n'
+                          '2. 点击“New integration”创建集成\n'
+                          '3. 复制“Internal Integration Token”\n'
+                          '4. 在 Notion 中分享数据库给该集成',
+                      '1. Visit https://www.notion.so/my-integrations\n'
+                          '2. Click “New integration”\n'
+                          '3. Copy the “Internal Integration Token”\n'
+                          '4. Share the database with the integration in Notion',
+                    ),
                     style: TextStyle(
                       color: secondaryTextColor,
                       fontSize: 14,
@@ -804,7 +816,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
               Center(
                 child: Text(
                   l10n?.notionLastSyncTime(_formatDateTime(_lastSyncTime!)) ??
-                      '最后同步: ${_formatDateTime(_lastSyncTime!)}',
+                      '最后同步：${_formatDateTime(_lastSyncTime!)}',
                   style: TextStyle(color: secondaryTextColor, fontSize: 12),
                 ),
               ),
@@ -1039,19 +1051,22 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
             const SizedBox(width: 4),
             if (required)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
+                  color: AppTheme.errorColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
                   l10n?.notionMappingRequired ?? '必需',
-                  style: const TextStyle(color: Colors.red, fontSize: 10),
+                  style: const TextStyle(
+                    color: AppTheme.errorColor,
+                    fontSize: 10,
+                  ),
                 ),
               )
             else
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: secondaryTextColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
@@ -1102,8 +1117,8 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: 8,
+                            vertical: 4,
                           ),
                           decoration: BoxDecoration(
                             color: iconColor.withValues(alpha: 0.1),
@@ -1177,7 +1192,9 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                   borderRadius: BorderRadius.circular(4),
                   child: LinearProgressIndicator(
                     value: progress,
-                    backgroundColor: Colors.grey[300],
+                    backgroundColor: AppTheme.hairlineColor(
+                      Theme.of(context).brightness == Brightness.dark,
+                    ),
                     valueColor: const AlwaysStoppedAnimation<Color>(
                       AppTheme.primaryColor,
                     ),
@@ -1198,7 +1215,12 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
               Center(
                 child: Text(
                   '${(progress * 100).toStringAsFixed(1)}%',
-                  style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppTheme.darkTextSecondaryColor
+                        : AppTheme.textSecondaryColor,
+                  ),
                 ),
               ),
             ],
@@ -1233,41 +1255,77 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildFAQItem(
-                l10n?.notionFaqSyncFailTitle ?? '❓ 同步失败怎么办？',
-                l10n?.notionFaqSyncFailContent ??
-                    '1. 检查字段映射是否完整（标题必须映射）\n2. 确认已在 Notion 中分享数据库给集成\n3. 查看控制台日志了解具体错误\n4. 尝试完全重启应用',
+                _text('同步失败怎么办？', 'What if sync fails?'),
+                _text(
+                  '1. 检查字段映射是否完整（标题必须映射）\n'
+                      '2. 确认已在 Notion 中分享数据库给集成\n'
+                      '3. 查看控制台日志了解具体错误\n'
+                      '4. 尝试完全重启应用',
+                  '1. Check field mapping (title is required)\n'
+                      '2. Confirm the database is shared with the integration\n'
+                      '3. Check console logs for details\n'
+                      '4. Try restarting the app',
+                ),
                 textColor,
                 secondaryTextColor,
               ),
               const SizedBox(height: 16),
               _buildFAQItem(
-                l10n?.notionFaqSelectTagTitle ?? '❓ 标签属性是单选怎么办？',
-                l10n?.notionFaqSelectTagContent ??
-                    '如果你的 Notion 数据库中标签属性是"单选"类型：\n• 只会同步第一个标签\n• 建议在 Notion 中改为"多选"类型',
+                _text('标签属性是单选怎么办？', 'What if tag property is single-select?'),
+                _text(
+                  '如果你的 Notion 数据库中标签属性是“单选”类型：\n'
+                      '• 只会同步第一个标签\n'
+                      '• 建议在 Notion 中改为“多选”类型',
+                  'If the tag property in your Notion database is “single-select”:\n'
+                      '• Only the first tag is synced\n'
+                      '• Change it to “multi-select” in Notion',
+                ),
                 textColor,
                 secondaryTextColor,
               ),
               const SizedBox(height: 16),
               _buildFAQItem(
-                l10n?.notionFaqSystemTimeTitle ?? '❓ 创建时间/更新时间无法写入？',
-                l10n?.notionFaqSystemTimeContent ??
-                    '如果映射到系统属性（created_time、last_edited_time）：\n• 这些是只读属性，由 Notion 自动管理\n• 建议映射到普通的"日期"类型属性',
+                _text('创建时间/更新时间无法写入？', 'Created/updated time not written?'),
+                _text(
+                  '如果映射到系统属性（created_time、last_edited_time）：\n'
+                      '• 这些是只读属性，由 Notion 自动管理\n'
+                      '• 建议映射到普通的“日期”类型属性',
+                  'If mapped to system properties (created_time, last_edited_time):\n'
+                      '• These are read-only and managed by Notion\n'
+                      '• Map to a regular “date” property instead',
+                ),
                 textColor,
                 secondaryTextColor,
               ),
               const SizedBox(height: 16),
               _buildFAQItem(
-                l10n?.notionFaqGlobalKeyTitle ?? '❓ GlobalKey 错误怎么办？',
-                l10n?.notionFaqGlobalKeyContent ??
-                    '这是 Flutter 热重载的已知问题：\n• 完全停止应用（按 q）\n• 重新运行 flutter run',
+                _text('GlobalKey 错误怎么办？', 'GlobalKey error?'),
+                _text(
+                  '这是 Flutter 热重载的已知问题：\n'
+                      '• 完全停止应用（按 q）\n'
+                      '• 重新运行 flutter run',
+                  'Known Flutter hot-reload issue:\n'
+                      '• Stop the app completely (press q)\n'
+                      '• Run flutter run again',
+                ),
                 textColor,
                 secondaryTextColor,
               ),
               const SizedBox(height: 16),
               _buildFAQItem(
-                l10n?.notionFaqViewLogsTitle ?? '❓ 如何查看详细日志？',
-                l10n?.notionFaqViewLogsContent ??
-                    '在终端中查看以下标记的日志：\n• 📊 数据库信息\n• 🔍 字段映射\n• 📤 同步过程\n• ✅/❌ 成功/失败',
+                _text('如何查看详细日志？', 'How to view detailed logs?'),
+                _text(
+                  '在终端中查看以下标记的日志：\n'
+                      '• 数据库信息\n'
+                      '• 字段映射\n'
+                      '• 同步过程\n'
+                      '• 成功/失败',
+                  'Check the terminal for logs marked:\n'
+                      '• Database info\n'
+                      '• Field mapping\n'
+                      '• Sync process\n'
+                      '• Success/failure',
+                ),
                 textColor,
                 secondaryTextColor,
               ),
