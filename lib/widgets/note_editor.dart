@@ -331,17 +331,13 @@ class _NoteEditorState extends State<NoteEditor>
             margin: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: isDarkMode
-                  ? const Color(0xFF2C2C2E).withValues(alpha: 0.95)
-                  : Colors.white.withValues(alpha: 0.95),
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceColor,
               borderRadius: BorderRadius.circular(8),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, -1),
-                ),
-              ],
+              border: Border.fromBorderSide(
+                AppTheme.hairlineBorder(isDarkMode),
+              ),
+              boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
             ),
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -1316,18 +1312,20 @@ class _NoteEditorState extends State<NoteEditor>
 
     // 获取当前主题模式
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final backgroundColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
-        ? (Colors.grey[600] ?? Colors.grey)
-        : (Colors.grey[800] ?? Colors.grey);
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final dividerColor = isDarkMode
-        ? Colors.grey[800] ?? Colors.grey.shade800
-        : Colors.grey[200] ?? Colors.grey.shade200;
-    final hintTextColor = isDarkMode ? Colors.grey[600] : Colors.grey[400];
+    final dividerColor =
+        isDarkMode ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+    final hintTextColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
 
     // 全屏与底部卡片只差一层「容器」：圆角、投影、玻璃在全屏下都没有意义，
     // 底色也必须是实色——下面没有首页可折射，半透明会透出 Material 的黑
@@ -1340,8 +1338,8 @@ class _NoteEditorState extends State<NoteEditor>
     final surfaceColor = widget.fullScreen
         ? backgroundColor
         : (isDarkMode
-            ? const Color(0xE01C1C1E)
-            : Colors.white.withValues(alpha: 0.9));
+            ? AppTheme.darkSurfaceColor.withValues(alpha: 0.9)
+            : AppTheme.surfaceColor.withValues(alpha: 0.9));
 
     Widget withGlass(Widget child) {
       final tinted = ColoredBox(color: surfaceColor, child: child);
@@ -1403,14 +1401,18 @@ class _NoteEditorState extends State<NoteEditor>
                       borderRadius: cardRadius,
                       boxShadow: widget.fullScreen
                           ? null
-                          : [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.12),
-                                blurRadius: 16,
-                                spreadRadius: 2,
-                              ),
-                            ],
+                          : AppTheme.paperCardShadow(isDark: isDarkMode),
                     ),
+                    // 前景描边不参与 padding 计算，避免 0.75px 边宽把内层文字/
+                    // 图片网格挤窄（九宫格按屏宽估算格宽，会被这 1.5px 带偏）。
+                    foregroundDecoration: widget.fullScreen
+                        ? null
+                        : BoxDecoration(
+                            borderRadius: cardRadius,
+                            border: Border.fromBorderSide(
+                              AppTheme.hairlineBorder(isDarkMode),
+                            ),
+                          ),
                     // flomo 式玻璃卡片：半透明底 + 自身 BackdropFilter，
                     // 卡片边缘后面也是模糊背景，而不是一整块实心白
                     child: ClipRRect(
@@ -1593,52 +1595,19 @@ class _NoteEditorState extends State<NoteEditor>
                                         behavior:
                                             HitTestBehavior.opaque, // 确保整个区域可点击
                                         child: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 200,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 16,
-                                          ),
+                                          duration: AppTheme.motionNormal,
+                                          curve: AppTheme.motionCurve,
+                                          padding: const EdgeInsets.all(12),
                                           decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              colors: _partialSpeechText.isEmpty
-                                                  ? [
-                                                      iconColor.withValues(
-                                                        alpha: 0.05,
-                                                      ),
-                                                      iconColor.withValues(
-                                                        alpha: 0.1,
-                                                      ),
-                                                    ]
-                                                  : [
-                                                      iconColor.withValues(
-                                                        alpha: 0.12,
-                                                      ),
-                                                      iconColor.withValues(
-                                                        alpha: 0.18,
-                                                      ),
-                                                    ],
-                                              begin: Alignment.topLeft,
-                                              end: Alignment.bottomRight,
-                                            ),
+                                            color: isDarkMode
+                                                ? AppTheme.darkCardColor
+                                                : AppTheme.surfaceColor,
                                             borderRadius:
-                                                BorderRadius.circular(16),
+                                                BorderRadius.circular(12),
                                             border: Border.all(
-                                              color: iconColor.withValues(
-                                                alpha: 0.4,
-                                              ),
-                                              width: 1.5,
+                                              color: AppTheme.primaryColor
+                                                  .withValues(alpha: 0.35),
                                             ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: iconColor.withValues(
-                                                  alpha: 0.25,
-                                                ),
-                                                blurRadius: 12,
-                                                offset: const Offset(0, 4),
-                                              ),
-                                            ],
                                           ),
                                           child: Column(
                                             crossAxisAlignment:
@@ -1647,10 +1616,8 @@ class _NoteEditorState extends State<NoteEditor>
                                             children: [
                                               Row(
                                                 children: [
-                                                  // 音波动画
-                                                  _buildSoundWaveAnimation(
-                                                    iconColor,
-                                                  ),
+                                                  // 录音中的实时脉动指示
+                                                  _buildListeningDot(iconColor),
                                                   const SizedBox(width: 12),
                                                   Expanded(
                                                     child: Column(
@@ -1776,21 +1743,15 @@ class _NoteEditorState extends State<NoteEditor>
                                 decoration: BoxDecoration(
                                   color: backgroundColor,
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: dividerColor.withValues(alpha: 0.3),
+                                  border: Border.fromBorderSide(
+                                    AppTheme.hairlineBorder(isDarkMode),
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: isDarkMode
-                                          ? Colors.black.withValues(alpha: 0.3)
-                                          : Colors.grey.withValues(alpha: 0.1),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
+                                  boxShadow: AppTheme.paperCardShadow(
+                                    isDark: isDarkMode,
+                                  ),
                                 ),
                                 child: SizedBox(
-                                  height: 50,
+                                  height: 48,
                                   child: SingleChildScrollView(
                                     scrollDirection: Axis.horizontal,
                                     child: Row(
@@ -1889,28 +1850,22 @@ class _NoteEditorState extends State<NoteEditor>
                                 decoration: BoxDecoration(
                                   color: backgroundColor,
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: dividerColor.withValues(alpha: 0.3),
+                                  border: Border.fromBorderSide(
+                                    AppTheme.hairlineBorder(isDarkMode),
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: isDarkMode
-                                          ? Colors.black.withValues(alpha: 0.3)
-                                          : Colors.grey.withValues(alpha: 0.1),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
+                                  boxShadow: AppTheme.paperCardShadow(
+                                    isDark: isDarkMode,
+                                  ),
                                 ),
                                 child: SizedBox(
-                                  height: 50,
+                                  height: 48,
                                   child: Row(
                                     children: [
                                       const SizedBox(width: 8),
 
-                                      // AI 续写 - 使用魔法棒图标表示AI自动续写
+                                      // AI 续写 - 用「续写行」图标表达生成，不再用魔法棒
                                       _buildMoreOptionButton(
-                                        icon: Icons.auto_fix_high,
+                                        icon: Icons.notes_rounded,
                                         onPressed: () {
                                           setState(
                                             () => _showingAIOptions = false,
@@ -2016,7 +1971,7 @@ class _NoteEditorState extends State<NoteEditor>
                                             icon: Icon(
                                               _showingAIOptions
                                                   ? Icons.keyboard_arrow_down
-                                                  : Icons.auto_awesome,
+                                                  : Icons.edit_note_rounded,
                                               size: 20,
                                               color: secondaryTextColor,
                                             ),
@@ -3667,37 +3622,23 @@ class _NoteEditorState extends State<NoteEditor>
     );
   }
 
-  // 🎯 简化音波动画 - 大厂风格（Siri/微信）
-  Widget _buildSoundWaveAnimation(Color color) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: List.generate(
-          3, // 简化为3个条（更优雅）
-          (index) => AnimatedBuilder(
-            animation: _speechAnimationController,
-            builder: (context, child) {
-              // 🎯 简化波形计算：每个条延迟不同相位
-              final phase = index * 0.33;
-              final value = math.sin(
-                (_speechAnimationController.value * 2 * math.pi) +
-                    (phase * 2 * math.pi),
-              );
-
-              // 🎯 基础高度 + 动画幅度（8-20像素，更温和）
-              const baseHeight = 12.0;
-              final animatedHeight = baseHeight + (value.abs() * 8);
-
-              return Container(
-                width: 3,
-                height: animatedHeight,
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(1.5),
-                ),
-              );
-            },
-          ),
-        ),
+  // 录音中的实时脉动圆点：只表达「正在收音」，不再铺大面积光晕。
+  Widget _buildListeningDot(Color color) => AnimatedBuilder(
+        animation: _speechAnimationController,
+        builder: (context, child) {
+          final value = _speechAnimationController.value;
+          return Transform.scale(
+            scale: 0.85 + value * 0.3,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color.withValues(alpha: 0.5 + value * 0.5),
+              ),
+            ),
+          );
+        },
       );
 
   // 构建语音识别按钮
