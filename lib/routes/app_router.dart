@@ -75,45 +75,13 @@ Page<void> buildDrawerTransition({
     key: state.pageKey,
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      // 🎨 使用linear曲线（最简单最稳定）
-      // 对于交叉溶解，线性变化反而最自然
-      final curve = CurvedAnimation(
-        parent: animation,
-        curve: Curves.linear, // 线性变化，稳定平滑
-        reverseCurve: Curves.linear,
-      );
-
-      // 🎨 新页面线性淡入（交叉溶解的核心）
-      final newPageFade = Tween<double>(
-        begin: 0,
-        end: 1,
-      ).animate(curve);
-
-      // 💨 旧页面线性淡出（交叉溶解的核心）
-      final oldPageFade = Tween<double>(
-        begin: 1,
-        end: 0,
-      ).animate(
-        CurvedAnimation(
-          parent: secondaryAnimation,
-          curve: Curves.linear,
+      // 交叉溶解：外层新页面淡入，内层旧页面淡出，同一帧只挂载一份子树。
+      return FadeTransition(
+        opacity: animation,
+        child: FadeTransition(
+          opacity: secondaryAnimation.drive(Tween<double>(begin: 1, end: 0)),
+          child: child,
         ),
-      );
-
-      return Stack(
-        children: [
-          // 旧页面（原地淡出）
-          if (secondaryAnimation.status != AnimationStatus.dismissed)
-            FadeTransition(
-              opacity: oldPageFade,
-              child: child,
-            ),
-          // 新页面（原地淡入）
-          FadeTransition(
-            opacity: newPageFade,
-            child: child,
-          ),
-        ],
       );
     },
     // ⏱️ 400ms从容的动画时长
@@ -139,89 +107,125 @@ Page<void> buildSlideTransition({
     key: state.pageKey,
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      // 🎨 主动画曲线：使用fastOutSlowIn（Material推荐）+ 轻微弹性效果
-      final primaryCurve = CurvedAnimation(
-        parent: animation,
-        curve: const Cubic(0.4, 0, 0.2, 1), // Material Design 3的emphasized曲线
-        reverseCurve: const Cubic(0, 0, 0.2, 1), // 返回时稍快
-      );
-
-      // 🎯 新页面滑入动画（从右向左）
-      // 参数说明：0.25 = 屏幕宽度的25%，微信标准
-      final newPageSlide = Tween<Offset>(
-        begin: Offset(begin?.dx ?? 0.25, 0), // 大厂标准：初始偏移25%
-        end: Offset.zero,
-      ).animate(primaryCurve);
-
-      // 🎨 新页面淡入效果（分阶段）
-      // 前70%时间完成淡入，给用户更清晰的反馈
-      final newPageFade = Tween<double>(
-        begin: 0,
-        end: 1,
-      ).animate(
-        CurvedAnimation(
-          parent: animation,
-          curve: const Interval(0, 0.7, curve: Curves.easeOut),
-        ),
-      );
-
-      // 🎯 旧页面视差效果（向左移动）
-      // 参数说明：-0.12 = 屏幕宽度的12%，视差比例约50%（微信/支付宝标准）
-      final oldPageSlide = Tween<Offset>(
-        begin: Offset.zero,
-        end: const Offset(-0.12, 0), // 大厂标准：旧页面移动距离是新页面的50%
-      ).animate(
-        CurvedAnimation(
-          parent: secondaryAnimation,
-          curve: const Cubic(0.4, 0, 0.6, 1), // 稍微缓和的曲线
-        ),
-      );
-
-      // 🎨 旧页面淡出效果（轻微）
-      // 不要太暗，保持层次感但不失去可见性
-      final oldPageFade = Tween<double>(
-        begin: 1,
-        end: 0.88, // 大厂标准：保持88%亮度（微信风格）
-      ).animate(
-        CurvedAnimation(
-          parent: secondaryAnimation,
-          curve: Curves.easeOut,
-        ),
-      );
-
-      // 🌟 添加微妙的缩放效果（仅旧页面）
-      // 参数说明：0.98 = 缩小到98%，几乎察觉不到但增强了纵深感
-      final oldPageScale = Tween<double>(
-        begin: 1,
-        end: 0.98, // 微妙的缩放效果，增强纵深感（iOS风格）
-      ).animate(
-        CurvedAnimation(
-          parent: secondaryAnimation,
-          curve: Curves.easeOut,
-        ),
-      );
-
-      // 同一页只挂载一个子树，叠加入场动画和被下一页覆盖时的视差动画。
-      return SlideTransition(
-        position: newPageSlide,
-        child: FadeTransition(
-          opacity: newPageFade,
-          child: SlideTransition(
-            position: oldPageSlide,
-            child: FadeTransition(
-              opacity: oldPageFade,
-              child: ScaleTransition(
-                scale: oldPageScale,
-                child: child,
-              ),
-            ),
-          ),
-        ),
+      // 主曲线是有方向的 CurvedAnimation，必须由单个持有方创建并释放；
+      // 其余效果都走 Tween.chain(CurveTween)，逐帧重建不会注册监听。
+      return _SlideTransition(
+        animation: animation,
+        secondaryAnimation: secondaryAnimation,
+        begin: Offset(begin?.dx ?? 0.25, 0),
+        child: child,
       );
     },
     // ⏱️ 大厂标准动画时长
     transitionDuration: const Duration(milliseconds: 350), // iOS/微信标准：350ms
   );
+}
+
+// 普通路由转场的内容子树：持有并释放唯一的方向感知主曲线。
+class _SlideTransition extends StatefulWidget {
+  const _SlideTransition({
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.begin,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final Offset begin;
+  final Widget child;
+
+  @override
+  State<_SlideTransition> createState() => _SlideTransitionState();
+}
+
+class _SlideTransitionState extends State<_SlideTransition> {
+  late CurvedAnimation _primaryCurve;
+
+  @override
+  void initState() {
+    super.initState();
+    _primaryCurve = _createPrimaryCurve(widget.animation);
+  }
+
+  CurvedAnimation _createPrimaryCurve(Animation<double> parent) {
+    return CurvedAnimation(
+      parent: parent,
+      curve: const Cubic(0.4, 0, 0.2, 1), // Material Design 3的emphasized曲线
+      reverseCurve: const Cubic(0, 0, 0.2, 1), // 返回时稍快
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _SlideTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.animation, widget.animation)) {
+      _primaryCurve.dispose();
+      _primaryCurve = _createPrimaryCurve(widget.animation);
+    }
+  }
+
+  @override
+  void dispose() {
+    _primaryCurve.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = widget.animation;
+    final secondaryAnimation = widget.secondaryAnimation;
+
+    // 新页面滑入：主 Tween 继续复用有方向的 CurvedAnimation，
+    // 转场中途反向时曲线衔接不会跳变。
+    final newPageSlide = Tween<Offset>(
+      begin: widget.begin,
+      end: Offset.zero,
+    ).animate(_primaryCurve);
+
+    // 前70%时间完成淡入，给用户更清晰的反馈。
+    final newPageFade = animation.drive(
+      Tween<double>(begin: 0, end: 1).chain(
+        CurveTween(curve: const Interval(0, 0.7, curve: Curves.easeOut)),
+      ),
+    );
+
+    // 旧页面视差与轻微淡出/缩放。
+    final oldPageSlide = secondaryAnimation.drive(
+      Tween<Offset>(
+        begin: Offset.zero,
+        end: const Offset(-0.12, 0),
+      ).chain(CurveTween(curve: const Cubic(0.4, 0, 0.6, 1))),
+    );
+    final oldPageFade = secondaryAnimation.drive(
+      Tween<double>(begin: 1, end: 0.88).chain(
+        CurveTween(curve: Curves.easeOut),
+      ),
+    );
+    final oldPageScale = secondaryAnimation.drive(
+      Tween<double>(begin: 1, end: 0.98).chain(
+        CurveTween(curve: Curves.easeOut),
+      ),
+    );
+
+    // 同一页只挂载一个子树，叠加入场动画和被下一页覆盖时的视差动画。
+    return SlideTransition(
+      position: newPageSlide,
+      child: FadeTransition(
+        opacity: newPageFade,
+        child: SlideTransition(
+          position: oldPageSlide,
+          child: FadeTransition(
+            opacity: oldPageFade,
+            child: ScaleTransition(
+              scale: oldPageScale,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class AppRouter {
@@ -610,14 +614,11 @@ class AppRouter {
                   transitionsBuilder:
                       (context, animation, secondaryAnimation, child) =>
                           SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(1, 0),
-                      end: Offset.zero,
-                    ).animate(
-                      CurvedAnimation(
-                        parent: animation,
-                        curve: Curves.easeOutCubic,
-                      ),
+                    position: animation.drive(
+                      Tween<Offset>(
+                        begin: const Offset(1, 0),
+                        end: Offset.zero,
+                      ).chain(CurveTween(curve: Curves.easeOutCubic)),
                     ),
                     child: child,
                   ),
