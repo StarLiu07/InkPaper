@@ -12,7 +12,6 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/app_config_model.dart' show NoteBodyFont;
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
-import 'package:inkpaper/models/sort_order.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
@@ -47,18 +46,6 @@ typedef _FeedSnapshot = ({
   String mediaFilter,
   bool isMediaFilterLoading,
 });
-
-/// 标题下拉的一次选择：排序或媒体筛选，二选一。
-///
-/// 菜单原本直接 `showMenu<SortOrder>`，加筛选后再开一个菜单就会出现两个
-/// 入口。合成一个选择对象后仍是同一张卡片，只是多了一组「筛选」。
-class _FeedMenuChoice {
-  const _FeedMenuChoice.sort(this.sortOrder) : filter = null;
-  const _FeedMenuChoice.filter(this.filter) : sortOrder = null;
-
-  final SortOrder? sortOrder;
-  final NoteMediaFilter? filter;
-}
 
 /// 快捷入口是否已经露出来过。
 ///
@@ -106,8 +93,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   // 🔧 恢复 _scaffoldKey 以修复侧边栏按钮
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  // 排序浮层的定位锚点（首页标题）
-  final GlobalKey _titleAnchorKey = GlobalKey();
   bool _isSearchActive = false;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -176,8 +161,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// AppBar 的 title 槽位高约束是无限的，宽度收紧时若带着无限高度，
   /// 里面的 OverflowBox 会按 fit=max 撑到 Infinity。
   static const double _drawerButtonExtent = 48;
-
-  SortOrder _currentSortOrder = SortOrder.newest;
 
   /// 正在播放「从右往左退出」的行。
   ///
@@ -1262,115 +1245,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _scaffoldKey.currentState?.openDrawer();
   }
 
-  // 排序选项：参照 flomo，点标题后在标题下方直接展开一列选项
-  Future<void> _showFeedOptions() async {
-    final anchorBox = _titleAnchorKey.currentContext?.findRenderObject();
-    final overlayBox = Overlay.of(context).context.findRenderObject();
-    if (anchorBox is! RenderBox || overlayBox is! RenderBox) {
-      return;
-    }
-
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final primaryColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-
-    final topLeft = anchorBox.localToGlobal(Offset.zero, ancestor: overlayBox);
-    final bottomRight = anchorBox.localToGlobal(
-      anchorBox.size.bottomRight(Offset.zero),
-      ancestor: overlayBox,
-    );
-    final anchorRect = Rect.fromPoints(topLeft, bottomRight);
-    // showMenu 会把菜单顶部对齐到锚点顶部，那样正好盖住标题文字，
-    // 因此把定位矩形整体挪到标题下方，并留一点缝隙。
-    final position = RelativeRect.fromRect(
-      anchorRect.translate(0, anchorRect.height + 6),
-      Offset.zero & overlayBox.size,
-    );
-
-    final headerColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.5)
-        : Colors.black.withValues(alpha: 0.5);
-
-    final l10n = AppLocalizationsSimple.of(context);
-    final selected = await showMenu<_FeedMenuChoice>(
-      context: context,
-      position: position,
-      color: backgroundColor,
-      elevation: 10,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      // 贴着标题的一张小卡片，不要铺满大半个屏幕
-      constraints: const BoxConstraints(minWidth: 196, maxWidth: 248),
-      items: [
-        _buildSortMenuHeader(l10n?.sortBy ?? '排序方式', headerColor),
-        const PopupMenuDivider(height: 1),
-        _buildSortMenuItem(
-          l10n?.newestFirst ?? '创建时间：从新到旧',
-          SortOrder.newest,
-          primaryColor,
-          textColor,
-        ),
-        _buildSortMenuItem(
-          l10n?.oldestFirst ?? '创建时间：从旧到新',
-          SortOrder.oldest,
-          primaryColor,
-          textColor,
-        ),
-        _buildSortMenuItem(
-          l10n?.updatedTime ?? '编辑时间：从新到旧',
-          SortOrder.updated,
-          primaryColor,
-          textColor,
-        ),
-        _buildSortMenuItem(
-          l10n?.oldestEdited ?? '编辑时间：从旧到新',
-          SortOrder.updatedOldest,
-          primaryColor,
-          textColor,
-        ),
-        const PopupMenuDivider(height: 1),
-        // 「有图片 / 有视频」是按媒体筛笔记，产出仍是笔记列表 ——
-        // 和 flomo 一致，不是独立相册。相册入口挪到筛选态右上角的按钮。
-        _buildSortMenuHeader(l10n?.mediaFilter ?? '筛选', headerColor),
-        _buildFilterMenuItem(
-          l10n?.allNotes ?? '全部笔记',
-          NoteMediaFilter.all,
-          primaryColor,
-          textColor,
-        ),
-        _buildFilterMenuItem(
-          l10n?.imageGallery ?? '有图片',
-          NoteMediaFilter.images,
-          primaryColor,
-          textColor,
-        ),
-        _buildFilterMenuItem(
-          l10n?.videoGallery ?? '有视频',
-          NoteMediaFilter.videos,
-          primaryColor,
-          textColor,
-        ),
-      ],
-    );
-
-    if (selected == null || !mounted) {
-      return;
-    }
-
-    if (selected.sortOrder != null) {
-      setState(() => _currentSortOrder = selected.sortOrder!);
-      await _applySorting();
-      return;
-    }
-
-    final filter = selected.filter;
-    if (filter != null) {
-      await _applyMediaFilter(filter);
-    }
-  }
-
   /// 切换媒体筛选。结果是一次性全量查询，切完把列表滚回顶部，
   /// 否则用户会停在上一份列表的滚动位置，看起来像「筛完还是那些笔记」。
   Future<void> _applyMediaFilter(NoteMediaFilter filter) async {
@@ -1393,105 +1267,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       NoteMediaFilter.videos => l10n?.videoGallery ?? '有视频',
       NoteMediaFilter.all => AppConfig.appName,
     };
-  }
-
-  /// 菜单头：只是标题，不可点击，也不会被选中
-  PopupMenuItem<_FeedMenuChoice> _buildSortMenuHeader(
-    String title,
-    Color color,
-  ) {
-    return PopupMenuItem<_FeedMenuChoice>(
-      enabled: false,
-      height: 34,
-      padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 2),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.4,
-          color: color,
-        ),
-      ),
-    );
-  }
-
-  PopupMenuItem<_FeedMenuChoice> _buildSortMenuItem(
-    String title,
-    SortOrder sortOrder,
-    Color primaryColor,
-    Color textColor,
-  ) {
-    final isSelected = _currentSortOrder == sortOrder;
-
-    return PopupMenuItem<_FeedMenuChoice>(
-      value: _FeedMenuChoice.sort(sortOrder),
-      height: 44,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                color: isSelected ? primaryColor : textColor,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
-          if (isSelected)
-            Icon(
-              Icons.check_rounded,
-              color: primaryColor,
-              size: 18,
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 媒体筛选项（全部笔记 / 有图片 / 有视频）。
-  PopupMenuItem<_FeedMenuChoice> _buildFilterMenuItem(
-    String title,
-    NoteMediaFilter filter,
-    Color primaryColor,
-    Color textColor,
-  ) {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    final isSelected = appProvider.mediaFilter == filter;
-
-    return PopupMenuItem<_FeedMenuChoice>(
-      value: _FeedMenuChoice.filter(filter),
-      height: 44,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                color: isSelected ? primaryColor : textColor,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
-          if (isSelected)
-            Icon(
-              Icons.check_rounded,
-              color: primaryColor,
-              size: 18,
-            ),
-        ],
-      ),
-    );
-  }
-
-  // 应用排序
-  //
-  // 排序字段进 SQL 之后，切换排序是从第 0 页重查，不是对已加载的 50 条重排。
-  Future<void> _applySorting() async {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    await appProvider.setSortOrder(_currentSortOrder);
   }
 
   // 显示添加笔记表单
@@ -2227,63 +2002,39 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             onChanged: _handleSearchChanged,
                           ),
                         )
-                      : GestureDetector(
+                      : Container(
                           key: const ValueKey('home_title'),
-                          onTap: _showFeedOptions,
-                          child: Container(
-                            key: _titleAnchorKey,
-                            // 文字与列表内容左边缘对齐，不再额外缩进
-                            padding: const EdgeInsets.only(
-                              right: 8,
-                              top: 8,
-                              bottom: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // 标题就是当前视图的名字：筛选态显示「有图片 / 有视频」，
-                                // 否则保持品牌名。用 Selector 只订阅筛选值，切换排序
-                                // 之类的通知不会连带重建标题。
-                                Flexible(
-                                  child: Selector<AppProvider, NoteMediaFilter>(
-                                    selector: (_, provider) =>
-                                        provider.mediaFilter,
-                                    builder: (context, filter, _) {
-                                      final isBrand =
-                                          filter == NoteMediaFilter.all;
-                                      return Text(
-                                        _feedTitleText(filter),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: textColor,
-                                          fontFamily: isBrand
-                                              ? NoteBodyFont
-                                                  .sourceHanSerif.family
-                                              : null,
-                                          fontWeight: isBrand
-                                              ? FontWeight.w700
-                                              : FontWeight.w600,
-                                          fontSize: isBrand ? 20 : 18,
-                                          height: isBrand ? 1.1 : null,
-                                          letterSpacing: isBrand ? -0.3 : null,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.keyboard_arrow_down_rounded,
+                          // 文字与列表内容左边缘对齐，不再额外缩进
+                          padding: const EdgeInsets.only(
+                            right: 8,
+                            top: 8,
+                            bottom: 8,
+                          ),
+                          // 标题就是当前视图的名字：筛选态显示「有图片 / 有视频」，
+                          // 否则保持品牌名。用 Selector 只订阅筛选值，其他首页
+                          // 状态变化不会连带重建标题。
+                          child: Selector<AppProvider, NoteMediaFilter>(
+                            selector: (_, provider) => provider.mediaFilter,
+                            builder: (context, filter, _) {
+                              final isBrand = filter == NoteMediaFilter.all;
+                              return Text(
+                                _feedTitleText(filter),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
                                   color: textColor,
-                                  size: 20,
+                                  fontFamily: isBrand
+                                      ? NoteBodyFont.sourceHanSerif.family
+                                      : null,
+                                  fontWeight: isBrand
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  fontSize: isBrand ? 20 : 18,
+                                  height: isBrand ? 1.1 : null,
+                                  letterSpacing: isBrand ? -0.3 : null,
                                 ),
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ),
                 ),
@@ -2293,7 +2044,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
         centerTitle: false,
         actions: [
-          // 搜索态与普通态的右侧宽度差很多（三图标 ≈144 /「取消」≈60）。
+          // 搜索态与普通态的右侧宽度差很多（普通态 1~2 个图标，搜索态是
+          // 「取消」按钮）。
           // 这里连 AnimatedSize 都不能用：只要宽度在动画里逐渐变化，AppBar
           // 的 title 区（Expanded）就跟着变宽，搜索框看起来会「先出现、再
           // 往右扩一下」。宽度必须一帧到位，与左侧标题/输入框同帧切换。
@@ -2351,26 +2103,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           onPressed: () => context.pushNamed('imageGallery'),
                         )
                       : const SizedBox.shrink(),
-                ),
-                // 问笔记：把全库笔记当资料，跟 AI 对话。
-                // 透明底的蓝色鲸鱼，和聊天页里的 AI 头像保持同一套视觉。
-                IconButton(
-                  icon: Container(
-                    padding: EdgeInsets.all(
-                      ResponsiveUtils.fontScaledSpacing(context, 8),
-                    ),
-                    // 官方 DeepSeek logo 资产（与设置页同一份），替换自绘鲸鱼剪影；
-                    // 资产自带留边，24px 实际鲸鱼宽度与旧 20px 自绘版相当
-                    child: Image.asset(
-                      'assets/images/deepseek_logo.png',
-                      width: 24,
-                      height: 24,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                  tooltip:
-                      AppLocalizationsSimple.of(context)?.askNotes ?? '问笔记',
-                  onPressed: () => context.pushNamed('noteChat'),
                 ),
                 // 搜索按钮
                 IconButton(
