@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.161] - 2026-12-10
+
+### Improved
+
+- **Principles & Decisions workbench**: Find due reviews faster and switch between principles and decisions more easily.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
 ## [1.1.160] - 2026-12-10
 
 ### Improved
