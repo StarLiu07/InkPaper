@@ -44,7 +44,7 @@ enum _InsightRange {
 ///
 /// 视觉按 flomo 5.5.5 实测（activity_ai_insight.xml / item_insight_template_card）：
 /// 页面底 #F9F9F9、卡片纯白 12dp 圆角无描边、大标题 21sp、次要文字 #949494、
-/// 模板一行一条（图标 36dp 槽 + 标题描述 + 箭头）、行间距 10、主按钮 48 高。
+/// 模板一行一条（图标 36dp 槽 + 标题描述 + 箭头）、行间距 8、主按钮 48 高。
 /// 唯一不抄的是玻璃——纯色底上真玻璃只会发灰（LESSONS §5.5）。
 class AiInsightScreen extends StatefulWidget {
   const AiInsightScreen({super.key});
@@ -57,7 +57,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
   // ── 视觉 token（对齐 flomo 实测值）────────────────────────────────
   static const _pagePadding = EdgeInsets.fromLTRB(16, 8, 16, 40);
   static const _cardRadius = 12.0;
-  static const _rowGap = 10.0;
+  static const _rowGap = 8.0;
 
   /// 行首图标占位：对齐 flomo 模板行的 36dp 图标槽。
   static const _iconSlot = 36.0;
@@ -365,11 +365,11 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
         Row(
           children: [
             Expanded(child: _buildScopeRow(l10n)),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             _buildHistoryEntry(),
           ],
         ),
-        const SizedBox(height: 26),
+        const SizedBox(height: 24),
         Text(
           l10n?.aiInsightPickLens ?? '选择一个视角，开始洞察',
           style: theme.textTheme.titleMedium?.copyWith(
@@ -379,7 +379,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
             letterSpacing: -0.2,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           '同一个你，换个视角看，会得出不同的结论。',
           style: theme.textTheme.bodySmall?.copyWith(
@@ -422,19 +422,12 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
 
   bool get _isDark => Theme.of(context).brightness == Brightness.dark;
 
-  /// 卡片底：浅色纯白，深色用卡片色。不用 surfaceContainerHighest ——
-  /// 深色下它偏蓝，和 flomo 的中性灰不是一回事。
-  Color get _cardFill => _isDark ? AppTheme.darkCardColor : Colors.white;
+  /// 卡片底：浅色用纸面，深色用卡片色。不用 surfaceContainerHighest ——
+  /// 深色下它偏蓝，和纸墨的中性灰不是一回事。
+  Color get _cardFill =>
+      _isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
 
-  List<BoxShadow> get _cardShadow => _isDark
-      ? const []
-      : [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.035),
-            blurRadius: 12,
-            offset: const Offset(0, 2),
-          ),
-        ];
+  List<BoxShadow> get _cardShadow => AppTheme.paperCardShadow(isDark: _isDark);
 
   /// 所有行共用的白卡外壳：12dp 圆角 + 极浅阴影，点按有水波纹。
   Widget _rowCard({
@@ -475,7 +468,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
           child: Row(
             children: [
               Icon(Icons.tune_rounded, size: 16, color: muted),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Text(
                 l10n?.aiInsightScope ?? '分析范围',
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -491,7 +484,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
                   color: muted,
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               Icon(Icons.chevron_right_rounded, size: 18, color: muted),
             ],
           ),
@@ -520,7 +513,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.history_rounded, size: 16, color: muted),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Text(
               '历史',
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -572,7 +565,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
       onTap: () => _generate(lens),
       onLongPress: onLongPress,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(15, 13, 12, 13),
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Row(
           children: [
             SizedBox(
@@ -605,10 +598,10 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
                       ),
                       // 「已改」只留一个圆点：行里再加色块就太吵了
                       if (lens.edited) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Container(
-                          width: 5,
-                          height: 5,
+                          width: 4,
+                          height: 4,
                           decoration: BoxDecoration(
                             color: colorScheme.primary.withValues(alpha: 0.6),
                             shape: BoxShape.circle,
@@ -617,7 +610,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     lens.description,
                     maxLines: 2,
@@ -633,7 +626,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
                 ],
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Icon(
               Icons.chevron_right_rounded,
               size: 18,
@@ -651,7 +644,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     return _rowCard(
       onTap: () => _editLensDialog(l10n),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(15, 14, 12, 14),
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Row(
           children: [
             SizedBox(
@@ -708,7 +701,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
               size: 36,
               color: colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Text(
               _error ?? '生成失败',
               textAlign: TextAlign.center,
@@ -776,7 +769,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Text(
           result.title.isEmpty ? (lens?.name ?? '洞察') : result.title,
           style: theme.textTheme.headlineSmall?.copyWith(

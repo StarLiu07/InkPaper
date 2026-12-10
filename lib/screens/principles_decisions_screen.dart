@@ -375,7 +375,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
                 children: [
                   Text(decisionsLabel),
                   if (overdueCount > 0) ...[
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     Semantics(
                       label: l10n.decisionStatusOverdue,
                       child: Icon(
@@ -652,7 +652,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     return Padding(
       padding: EdgeInsets.only(
         left: math.min(depth, 3) * 12.0,
-        top: depth == 0 ? 10 : 4,
+        top: depth == 0 ? 8 : 4,
       ),
       child: Semantics(
         button: true,
@@ -689,7 +689,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     Text(
                       '${node.totalCount}',
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -735,7 +735,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
                   size: 15,
                   color: theme.colorScheme.primary,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
               ],
               Expanded(
                 child: Text(
@@ -760,7 +760,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             ],
           ),
           if (data.scenario.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               data.scenario,
               maxLines: 2,
@@ -1056,7 +1056,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             ),
           ),
           if (data.pending && reminder != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Icon(
@@ -1064,7 +1064,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
                   size: 14,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     '${l10n.decisionReminderTimePrefix} '
@@ -1089,7 +1089,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             ),
           ],
           if (data.pending) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -1163,7 +1163,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     switch (item) {
       case _OverdueBannerItem(:final overdueCount):
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.only(bottom: 12),
           child: PdNoticeBanner(
             key: const Key('principles-overdue-banner'),
             text: l10n.decisionOverdueBanner(overdueCount),
@@ -1180,13 +1180,13 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
         return Padding(
           padding: EdgeInsets.only(
             left: math.min(depth, 3) * 12.0,
-            bottom: 10,
+            bottom: 12,
           ),
           child: _buildPrincipleCard(data, l10n),
         );
       case _DecisionCardItem(:final data):
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.only(bottom: 12),
           child: _buildDecisionCard(data, l10n, now),
         );
       case final _EmptyItem emptyItem:
@@ -1258,7 +1258,7 @@ class _EmptyItem extends _WorkbenchListItem {
     required this.emptyKey,
     required this.title,
     this.hint,
-    this.icon = Icons.auto_awesome_outlined,
+    this.icon = Icons.inbox_outlined,
     this.actionLabel,
     this.onAction,
   });
@@ -1356,7 +1356,7 @@ class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.title,
     this.hint,
-    this.icon = Icons.auto_awesome_outlined,
+    this.icon = Icons.inbox_outlined,
     this.actionLabel,
     this.onAction,
     super.key,
@@ -1392,7 +1392,7 @@ class _EmptyState extends StatelessWidget {
             ),
           ),
           if (hintText != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               hintText,
               textAlign: TextAlign.center,

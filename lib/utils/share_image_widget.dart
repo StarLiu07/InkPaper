@@ -14,8 +14,8 @@ import 'package:intl/intl.dart';
 /// 🎨 分享模板枚举
 enum ShareTemplateStyle {
   simple, // 简约风格（默认）
-  card, // 卡片风格（小红书风格）
-  gradient, // 渐变背景风格（Instagram风格）
+  card, // 卡片风格（纸卡 + 描边）
+  gradient, // 纸墨风格（暖纸底）
   minimal, // 极简风格（Notion风格）
   magazine, // 杂志风格（Medium风格）
 }
@@ -62,10 +62,11 @@ class ShareImageWidget extends StatelessWidget {
 
   /// 🎨 简约风格（默认）
   Widget _buildSimpleStyle() {
-    final bgColor = isDarkMode ? const Color(0xFF1E1E1E) : Colors.white;
+    final bgColor =
+        isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor;
     final secondaryTextColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.7)
-        : const Color(0xFF666666);
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
 
     return Container(
       width: 600,
@@ -95,37 +96,25 @@ class ShareImageWidget extends StatelessWidget {
     );
   }
 
-  /// 🎨 卡片风格（小红书风格）
+  /// 🎨 卡片风格（纸卡 + 细描边）
   Widget _buildCardStyle() {
-    const secondaryTextColor = Color(0xFF666666);
+    const secondaryTextColor = AppTheme.textSecondaryColor;
 
     return Container(
       width: 600,
       constraints: const BoxConstraints(minHeight: 400), // 🔧 设置最小高度
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFFFF8F0),
-            Color(0xFFFFF0F5),
-          ],
-        ),
+        color: AppTheme.backgroundColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Container(
         padding: const EdgeInsets.all(28),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surfaceColor,
           borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          border: Border.all(color: AppTheme.dividerColor),
+          boxShadow: AppTheme.paperCardShadow(),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min, // 🔧 自适应内容高度
@@ -146,52 +135,50 @@ class ShareImageWidget extends StatelessWidget {
     );
   }
 
-  /// 🎨 渐变背景风格（Instagram风格）
+  /// 🎨 纸墨风格（单一暖纸底 + hairline 描边）
   Widget _buildGradientStyle() => Container(
         width: 600,
         constraints: const BoxConstraints(minHeight: 400), // 🔧 设置最小高度
         padding: const EdgeInsets.all(32),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: [
-              AppTheme.primaryColor.withValues(alpha: 0.8),
-              AppTheme.primaryColor.withValues(alpha: 0.5),
-              Colors.purple.withValues(alpha: 0.6),
+              AppTheme.backgroundColor,
+              AppTheme.surfaceColor,
             ],
           ),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.dividerColor),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min, // 🔧 自适应内容高度
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildHeader(Colors.white.withValues(alpha: 0.9)),
+            _buildHeader(AppTheme.textTertiaryColor),
             const SizedBox(height: 24),
             CustomizableMemoContent(
               content: content,
               serverUrl: baseUrl,
               fontSize: fontSize, // 🎨 自定义字体大小
-              isDarkMode: true, // 渐变风格使用深色文字
             ),
             const SizedBox(height: 32),
-            _buildFooter(Colors.white.withValues(alpha: 0.8)),
+            _buildFooter(AppTheme.textTertiaryColor),
           ],
         ),
       );
 
   /// 🎨 极简风格（Notion风格）
   Widget _buildMinimalStyle() {
-    const bgColor = Color(0xFFFAFAFA);
-    const borderColor = Color(0xFFE5E5E5);
+    const borderColor = AppTheme.dividerColor;
 
     return Container(
       width: 600,
       constraints: const BoxConstraints(minHeight: 400), // 🔧 设置最小高度
       padding: const EdgeInsets.all(40),
       decoration: BoxDecoration(
-        color: bgColor,
+        color: AppTheme.surfaceColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: borderColor),
       ),
@@ -213,7 +200,7 @@ class ShareImageWidget extends StatelessWidget {
               Text(
                 username?.isNotEmpty ?? false ? username! : AppConfig.appName,
                 style: const TextStyle(
-                  color: Color(0xFF666666),
+                  color: AppTheme.textSecondaryColor,
                   fontSize: 12,
                   fontWeight: FontWeight.w400,
                 ),
@@ -221,7 +208,7 @@ class ShareImageWidget extends StatelessWidget {
               Text(
                 DateFormat('yyyy/MM/dd').format(timestamp),
                 style: const TextStyle(
-                  color: Color(0xFF999999),
+                  color: AppTheme.textTertiaryColor,
                   fontSize: 12,
                 ),
               ),
@@ -238,7 +225,7 @@ class ShareImageWidget extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 400), // 🔧 设置最小高度
         padding: const EdgeInsets.all(40),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surfaceColor,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -276,13 +263,13 @@ class ShareImageWidget extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF5F5F5),
+                    color: AppTheme.surfaceSubtleColor,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     username?.isNotEmpty ?? false ? username! : '匿名',
                     style: const TextStyle(
-                      color: Color(0xFF666666),
+                      color: AppTheme.textSecondaryColor,
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
@@ -292,7 +279,7 @@ class ShareImageWidget extends StatelessWidget {
                 Text(
                   DateFormat('yyyy年MM月dd日').format(timestamp),
                   style: const TextStyle(
-                    color: Color(0xFF999999),
+                    color: AppTheme.textTertiaryColor,
                     fontSize: 12,
                   ),
                 ),
@@ -357,6 +344,14 @@ class CustomizableMemoContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final converter = MemosMarkdownConverter(serverUrl: serverUrl);
     final convertedContent = converter.convert(content);
+    final primaryText =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondaryText = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final codeFill = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
 
     return MarkdownBody(
       data: convertedContent,
@@ -364,66 +359,68 @@ class CustomizableMemoContent extends StatelessWidget {
       styleSheetTheme: MarkdownStyleSheetBaseTheme.material,
       styleSheet: MarkdownStyleSheet(
         p: TextStyle(
-          color: isDarkMode ? Colors.grey[300] : Colors.black87,
+          color: primaryText,
           fontSize: fontSize, // 🎨 使用自定义字体大小
           height: 1.6,
           fontWeight: FontWeight.w400,
         ),
         code: TextStyle(
-          color: isDarkMode ? Colors.white : Colors.black87,
+          color: primaryText,
           fontSize: fontSize - 1, // 代码字体稍小
           fontFamily: 'SF Mono',
-          backgroundColor:
-              isDarkMode ? const Color(0xFF2C2C2C) : const Color(0xFFF5F5F5),
+          backgroundColor: codeFill,
         ),
         codeblockDecoration: BoxDecoration(
-          color: isDarkMode ? const Color(0xFF2C2C2C) : const Color(0xFFF5F5F5),
+          color: codeFill,
           borderRadius: BorderRadius.circular(8),
         ),
         codeblockPadding: const EdgeInsets.all(12),
+        // 中文没有真正的斜体，引用靠次级墨色 + 左侧细线区分层级
         blockquote: TextStyle(
-          color: isDarkMode ? Colors.grey[400] : Colors.grey[700],
+          color: secondaryText,
           fontSize: fontSize,
-          fontStyle: FontStyle.italic,
         ),
         blockquoteDecoration: BoxDecoration(
           border: Border(
             left: BorderSide(
-              color: isDarkMode ? Colors.grey[600]! : Colors.grey[400]!,
-              width: 3,
+              color: isDarkMode
+                  ? AppTheme.darkDividerColor
+                  : AppTheme.dividerColor,
+              width: 2,
             ),
           ),
         ),
         h1: TextStyle(
-          color: isDarkMode ? Colors.white : Colors.black,
+          color: primaryText,
           fontSize: fontSize + 3,
           fontWeight: FontWeight.bold,
           height: 1.34,
         ),
         h2: TextStyle(
-          color: isDarkMode ? Colors.white : Colors.black,
+          color: primaryText,
           fontSize: fontSize + 2,
           fontWeight: FontWeight.bold,
           height: 1.36,
         ),
         h3: TextStyle(
-          color: isDarkMode ? Colors.white : Colors.black,
+          color: primaryText,
           fontSize: fontSize + 1,
           fontWeight: FontWeight.w600,
           height: 1.4,
         ),
         a: TextStyle(
-          color: isDarkMode ? Colors.blue[300] : Colors.blue[700],
+          color:
+              isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
           fontSize: fontSize,
           decoration: TextDecoration.none,
           fontWeight: FontWeight.w500,
         ),
         listBullet: TextStyle(
-          color: isDarkMode ? Colors.grey[400] : Colors.grey[700],
+          color: secondaryText,
           fontSize: fontSize,
         ),
         tableBody: TextStyle(
-          color: isDarkMode ? Colors.grey[300] : Colors.black87,
+          color: primaryText,
           fontSize: fontSize,
         ),
       ),
@@ -454,7 +451,9 @@ class CustomizableMemoContent extends StatelessWidget {
             fit: BoxFit.contain,
             placeholder: (context, url) => Container(
               height: 200,
-              color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
+              color: isDarkMode
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor,
               child: const Center(
                 child: SizedBox(
                   width: 24,
@@ -466,17 +465,23 @@ class CustomizableMemoContent extends StatelessWidget {
             errorWidget: (context, url, error) => Container(
               height: 200,
               padding: const EdgeInsets.all(16),
-              color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
+              color: isDarkMode
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.broken_image, color: Colors.grey[600], size: 48),
+                  const Icon(
+                    Icons.broken_image,
+                    color: AppTheme.textTertiaryColor,
+                    size: 48,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     '图片加载失败',
                     style: TextStyle(
                       fontSize: fontSize - 3,
-                      color: Colors.grey[600],
+                      color: AppTheme.textTertiaryColor,
                     ),
                   ),
                 ],
@@ -500,17 +505,23 @@ class CustomizableMemoContent extends StatelessWidget {
             errorBuilder: (context, error, stackTrace) => Container(
               height: 200,
               padding: const EdgeInsets.all(16),
-              color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
+              color: isDarkMode
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.broken_image, color: Colors.grey[600], size: 48),
+                  const Icon(
+                    Icons.broken_image,
+                    color: AppTheme.textTertiaryColor,
+                    size: 48,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     '图片加载失败',
                     style: TextStyle(
                       fontSize: fontSize - 3,
-                      color: Colors.grey[600],
+                      color: AppTheme.textTertiaryColor,
                     ),
                   ),
                 ],
