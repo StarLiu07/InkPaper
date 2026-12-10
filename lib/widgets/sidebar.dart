@@ -19,7 +19,6 @@ import 'package:inkpaper/utils/tag_path_utils.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/heatmap.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// 侧边栏每一行菜单共用的几何参数。
 ///
@@ -27,84 +26,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 结果图标比其它项右移 8dp、圆角只有一半、行间距还大 3dp。两处都从这里取，
 /// 不允许再各写一套 —— 加新菜单项时也一样，否则肉眼一看就是错位。
 const EdgeInsets _sidebarRowMargin = EdgeInsets.symmetric(
-  horizontal: 10,
-  vertical: 1,
+  horizontal: 12,
+  vertical: 2,
 );
 const EdgeInsets _sidebarRowPadding = EdgeInsets.symmetric(
-  horizontal: 14,
-  vertical: 9,
+  horizontal: 12,
+  vertical: 8,
 );
-const double _sidebarRowRadius = 10;
-const double _sidebarIconSize = 22;
-const double _sidebarIconGap = 16;
-
-// 添加一个动画过渡效果组件
-class AnimatedMenuWidget extends StatefulWidget {
-  const AnimatedMenuWidget({
-    required this.child,
-    required this.index,
-    super.key,
-  });
-  final Widget child;
-  final int index;
-
-  @override
-  State<AnimatedMenuWidget> createState() => _AnimatedMenuWidgetState();
-}
-
-class _AnimatedMenuWidgetState extends State<AnimatedMenuWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<Offset> _slideAnimation;
-  late Animation<double> _opacityAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: 300 + widget.index * 50), // 添加级联效果
-    );
-
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(-0.3, 0),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOutCubic,
-      ),
-    );
-
-    _opacityAnimation = Tween<double>(
-      begin: 0,
-      end: 1,
-    ).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOut,
-      ),
-    );
-
-    // 自动开始动画
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SlideTransition(
-        position: _slideAnimation,
-        child: FadeTransition(
-          opacity: _opacityAnimation,
-          child: widget.child,
-        ),
-      );
-}
+const double _sidebarRowRadius = 8;
+const double _sidebarIconSize = 20;
+const double _sidebarIconGap = 12;
 
 class _SidebarTagRow {
   const _SidebarTagRow({
@@ -129,7 +60,6 @@ class Sidebar extends StatefulWidget {
 class _SidebarState extends State<Sidebar> {
   // 🎯 热力图显示状态现在从AppConfig读取（统一管理）
   bool _isLoading = true; // 是否正在加载偏好设置
-  bool _animationsEnabled = true;
   bool _blurEnabled = false;
   bool _tagsExpanded = false;
   // 「有图片 / 有视频」是「全部笔记」的下级菜单，默认收起。抽屉每次重建
@@ -178,23 +108,8 @@ class _SidebarState extends State<Sidebar> {
       }
     });
 
-    // 侧边栏菜单的级联动画只在首次打开时播放一次。
-    // 否则每次路由变化（context.go）都会重建 Sidebar，导致动画反复执行，体感“卡顿”。
-    SharedPreferences.getInstance().then((prefs) {
-      final key = widget.isDrawer
-          ? 'sidebar_animated_once_drawer'
-          : 'sidebar_animated_once_panel';
-      final already = prefs.getBool(key) ?? false;
-      if (!already) {
-        prefs.setBool(key, true);
-        return;
-      }
-      if (mounted) {
-        setState(() {
-          _animationsEnabled = false;
-        });
-      }
-    });
+    // 侧边栏菜单不再播放入场级联动画：抽屉一开就应该能读，
+    // 逐项滑入只会把可用时间往后推。
 
     // BackdropFilter 在低端机/抽屉切换场景非常容易造成掉帧。
     // 这里默认关闭模糊（保留半透明背景），后续如需可做成设置开关。
@@ -289,7 +204,6 @@ class _SidebarState extends State<Sidebar> {
     required String title,
     required String path,
     required bool isSelected,
-    required int index, // 添加索引参数
     Widget? trailing,
     VoidCallback? onTapExtra,
   }) {
@@ -348,7 +262,7 @@ class _SidebarState extends State<Sidebar> {
                 ),
               ),
               if (trailing != null) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 trailing,
               ],
             ],
@@ -365,21 +279,16 @@ class _SidebarState extends State<Sidebar> {
       child: content,
     );
 
-    // 使用动画包装菜单项
-    if (!_animationsEnabled) {
-      return menuItem;
-    }
-    return AnimatedMenuWidget(index: index, child: menuItem);
+    return menuItem;
   }
 
   /// 「原则与决策」右侧的待复盘角标。
   ///
-  /// 未逾期时用主题色（选中态跟行文字同色）；有逾期时换成告警红并加一个
-  /// 感叹号，让「有过期未复盘」在扫一眼侧边栏时就能区分出来。读库未完成 / 读
+  /// 只留一档等宽数字：未逾期用中性次级色，有逾期换成告警红并加 6dp 圆点，
+  /// 让「有过期未复盘」在扫一眼侧边栏时就能区分出来。读库未完成 / 读
   /// 失败 / 没有待复盘时都不占位。
   Widget _buildDecisionCountBadge(
     BuildContext context, {
-    required bool isSelected,
     required bool isDarkMode,
   }) {
     if (_pendingDecisionCount <= 0) {
@@ -389,11 +298,9 @@ class _SidebarState extends State<Sidebar> {
     final hasOverdue = overdue > 0;
     final color = hasOverdue
         ? AppTheme.errorColor
-        : (isSelected
-            ? _selectedForeground(isDarkMode)
-            : (isDarkMode
-                ? AppTheme.primaryLightColor
-                : AppTheme.primaryColor));
+        : (isDarkMode
+            ? AppTheme.darkTextSecondaryColor
+            : AppTheme.textSecondaryColor);
     final label = _pendingDecisionCount > 99 ? '99+' : '$_pendingDecisionCount';
     final message = hasOverdue
         ? _localizedText(
@@ -409,34 +316,34 @@ class _SidebarState extends State<Sidebar> {
 
     return Tooltip(
       message: message,
-      child: Container(
+      child: Row(
         key: const ValueKey('sidebarDecisionPendingBadge'),
-        constraints: const BoxConstraints(minWidth: 22),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: isDarkMode ? 0.24 : 0.12),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (hasOverdue) ...[
-              Icon(Icons.priority_high_rounded, size: 12, color: color),
-              const SizedBox(width: 1),
-            ],
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.15,
-                letterSpacing: 0,
-                color: color,
-                fontWeight: FontWeight.w700,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasOverdue) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(
+                color: AppTheme.errorColor,
+                shape: BoxShape.circle,
               ),
             ),
+            const SizedBox(width: 4),
           ],
-        ),
+          Text(
+            label,
+            style: AppTextStyles.tabular(
+              TextStyle(
+                fontSize: 12,
+                height: 1.2,
+                letterSpacing: 0,
+                color: color,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -549,7 +456,6 @@ class _SidebarState extends State<Sidebar> {
     required String currentPath,
     required NoteMediaFilter activeFilter,
     required List<SidebarMenuItem> filters,
-    required int index,
   }) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final accentColor =
@@ -563,7 +469,9 @@ class _SidebarState extends State<Sidebar> {
         : (isDarkMode
             ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.85)
             : AppTheme.textPrimaryColor.withValues(alpha: 0.85));
-    final mutedColor = isDarkMode ? Colors.grey[500] : const Color(0xFF7A818C);
+    final mutedColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     final radius = BorderRadius.circular(_sidebarRowRadius);
 
     // 收起时父项右侧标出当前是哪一档，否则用户看不到「自己在有图片里」。
@@ -586,12 +494,15 @@ class _SidebarState extends State<Sidebar> {
               splashColor: accentColor.withValues(alpha: 0.1),
               highlightColor: Colors.transparent,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                padding: _sidebarRowPadding,
                 child: Row(
                   children: [
-                    Icon(menuItem.icon as IconData, color: itemColor, size: 22),
-                    const SizedBox(width: 16),
+                    Icon(
+                      menuItem.icon as IconData,
+                      color: itemColor,
+                      size: _sidebarIconSize,
+                    ),
+                    const SizedBox(width: _sidebarIconGap),
                     Text(
                       _getMenuItemTitle(context, menuItem),
                       style: AppTextStyles.titleMedium(
@@ -658,14 +569,12 @@ class _SidebarState extends State<Sidebar> {
     final body = !_mediaFilterExpanded
         ? const SizedBox.shrink()
         : Container(
-            margin: const EdgeInsets.fromLTRB(26, 0, 10, 4),
-            padding: const EdgeInsets.only(left: 10),
+            margin: const EdgeInsets.fromLTRB(24, 0, 12, 4),
+            padding: const EdgeInsets.only(left: 8),
             decoration: BoxDecoration(
               border: Border(
                 left: BorderSide(
-                  color: isDarkMode
-                      ? AppTheme.darkDividerColor.withValues(alpha: 0.7)
-                      : const Color(0xFFE6E8EC),
+                  color: AppTheme.hairlineColor(isDarkMode),
                 ),
               ),
             ),
@@ -686,10 +595,7 @@ class _SidebarState extends State<Sidebar> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [header, body],
     );
-    if (!_animationsEnabled) {
-      return combined;
-    }
-    return AnimatedMenuWidget(index: index, child: combined);
+    return combined;
   }
 
   Widget _buildMediaFilterChild({
@@ -709,7 +615,7 @@ class _SidebarState extends State<Sidebar> {
 
     final radius = BorderRadius.circular(_sidebarRowRadius);
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 1),
+      margin: const EdgeInsets.symmetric(vertical: 2),
       decoration:
           isSelected ? _selectedRowDecoration(isDarkMode, radius) : null,
       child: Material(
@@ -723,7 +629,7 @@ class _SidebarState extends State<Sidebar> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                Icon(item.icon as IconData, size: 17, color: color),
+                Icon(item.icon as IconData, size: 16, color: color),
                 const SizedBox(width: 12),
                 Text(
                   item.getLocalizedLabel(context),
@@ -747,7 +653,6 @@ class _SidebarState extends State<Sidebar> {
     required List<Note> notes,
     required String currentPath,
     required String? selectedTagPath,
-    required int index,
     required SidebarMenuItem menuItem,
   }) {
     final notesJson = _tagTreeNotesJsonFor(notes);
@@ -808,7 +713,9 @@ class _SidebarState extends State<Sidebar> {
                     size: 18,
                     color: isSelected
                         ? activeColor
-                        : (isDarkMode ? Colors.grey[500] : Colors.grey[500]),
+                        : (isDarkMode
+                            ? AppTheme.darkTextTertiaryColor
+                            : AppTheme.textTertiaryColor),
                   ),
                 ),
               ),
@@ -838,15 +745,13 @@ class _SidebarState extends State<Sidebar> {
               _sidebarRowMargin.left + _sidebarRowPadding.left,
               0,
               16,
-              10,
+              8,
             ),
             padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
             decoration: BoxDecoration(
               border: Border(
                 left: BorderSide(
-                  color: isDarkMode
-                      ? AppTheme.darkDividerColor.withValues(alpha: 0.7)
-                      : const Color(0xFFE6E8EC),
+                  color: AppTheme.hairlineColor(isDarkMode),
                 ),
               ),
             ),
@@ -866,10 +771,7 @@ class _SidebarState extends State<Sidebar> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [header, body],
     );
-    if (!_animationsEnabled) {
-      return combined;
-    }
-    return AnimatedMenuWidget(index: index, child: combined);
+    return combined;
   }
 
   Widget _buildSidebarTagRow({
@@ -892,18 +794,20 @@ class _SidebarState extends State<Sidebar> {
         : (isDarkMode
             ? AppTheme.darkTextPrimaryColor
             : AppTheme.textPrimaryColor);
-    final mutedColor = isDarkMode ? Colors.grey[500] : const Color(0xFF7A818C);
+    final mutedColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
 
     return Padding(
       padding:
-          EdgeInsets.only(left: 8 + depth * 14.0, right: 4, top: 1, bottom: 1),
+          EdgeInsets.only(left: 8 + depth * 14.0, right: 4, top: 2, bottom: 2),
       child: Container(
         height: 34,
         padding: const EdgeInsets.only(left: 4, right: 8),
         decoration: BoxDecoration(
           color:
               isSelected ? _selectedRowColor(isDarkMode) : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(_sidebarRowRadius),
         ),
         child: Row(
           children: [
@@ -917,13 +821,13 @@ class _SidebarState extends State<Sidebar> {
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(4),
                           onTap: () => _toggleTagPath(path),
                           child: Icon(
                             expanded
                                 ? Icons.keyboard_arrow_down_rounded
                                 : Icons.chevron_right_rounded,
-                            size: 17,
+                            size: 16,
                             color: isSelected ? activeColor : mutedColor,
                           ),
                         ),
@@ -934,7 +838,9 @@ class _SidebarState extends State<Sidebar> {
                       size: depth == 0 ? 13 : 4,
                       color: isSelected
                           ? activeColor
-                          : (isDarkMode ? Colors.grey[600] : Colors.grey[400]),
+                          : (isDarkMode
+                              ? AppTheme.darkTextTertiaryColor
+                              : AppTheme.textTertiaryColor),
                     ),
             ),
             const SizedBox(width: 4),
@@ -942,7 +848,7 @@ class _SidebarState extends State<Sidebar> {
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(_sidebarRowRadius),
                   onTap: () => _openTagDetail(context, path),
                   onLongPress: () => _showTagActions(context, path),
                   child: Tooltip(
@@ -974,7 +880,6 @@ class _SidebarState extends State<Sidebar> {
               count: count,
               isDarkMode: isDarkMode,
               isSelected: isSelected,
-              compact: true,
             ),
           ],
         ),
@@ -987,7 +892,9 @@ class _SidebarState extends State<Sidebar> {
     bool isDarkMode, {
     required int hiddenCount,
   }) {
-    final color = isDarkMode ? Colors.grey[400]! : const Color(0xFF647084);
+    final color = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     final label = hiddenCount > 0
         ? _localizedText(
             context,
@@ -1001,7 +908,7 @@ class _SidebarState extends State<Sidebar> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(_sidebarRowRadius),
           onTap: () => _navigateWithSmoothTransition(
             context: context,
             path: '/tags',
@@ -1040,12 +947,14 @@ class _SidebarState extends State<Sidebar> {
     required String label,
   }) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final color = isDarkMode ? Colors.grey[500]! : const Color(0xFF7A818C);
+    final color = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: color),
+          Icon(icon, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1066,39 +975,28 @@ class _SidebarState extends State<Sidebar> {
     );
   }
 
+  /// 标签计数：安静的等宽次级数字，不再用粗体胶囊底块。
   Widget _buildTagCountBadge({
     required int count,
     required bool isDarkMode,
     required bool isSelected,
-    bool compact = false,
   }) {
-    final bgColor = isSelected
-        ? _selectedForeground(isDarkMode)
-            .withValues(alpha: isDarkMode ? 0.24 : 0.12)
-        : (isDarkMode ? const Color(0xFF242936) : const Color(0xFFEEF1F5));
     final textColor = isSelected
         ? _selectedForeground(isDarkMode)
-        : (isDarkMode ? Colors.grey[400]! : const Color(0xFF7A818C));
+        : (isDarkMode
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor);
 
-    return Container(
-      constraints: BoxConstraints(minWidth: compact ? 22 : 26),
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 6 : 7,
-        vertical: compact ? 1 : 2,
-      ),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        count > 999 ? '999+' : '$count',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: compact ? 11 : 12,
-          height: 1.15,
+    return Text(
+      count > 999 ? '999+' : '$count',
+      textAlign: TextAlign.center,
+      style: AppTextStyles.tabular(
+        TextStyle(
+          fontSize: 11,
+          height: 1.2,
           letterSpacing: 0,
           color: textColor,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -1113,7 +1011,9 @@ class _SidebarState extends State<Sidebar> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isSelected
         ? selectedColor
-        : (isDark ? Colors.grey[500]! : const Color(0xFF7A818C));
+        : (isDark
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor);
     final label = _localizedText(
       context,
       zh: '$count 个',
@@ -1125,12 +1025,14 @@ class _SidebarState extends State<Sidebar> {
       maxLines: 1,
       overflow: TextOverflow.fade,
       softWrap: false,
-      style: TextStyle(
-        fontSize: 12,
-        height: 1.1,
-        letterSpacing: 0,
-        color: textColor,
-        fontWeight: FontWeight.w600,
+      style: AppTextStyles.tabular(
+        TextStyle(
+          fontSize: 12,
+          height: 1.2,
+          letterSpacing: 0,
+          color: textColor,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }
@@ -1383,8 +1285,9 @@ class _SidebarState extends State<Sidebar> {
   Color _selectedForeground(bool isDarkMode) =>
       isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryDarkColor;
 
-  Color _selectedRowColor(bool isDarkMode) =>
-      isDarkMode ? const Color(0xFF17352E) : const Color(0xFFE5F4EC);
+  Color _selectedRowColor(bool isDarkMode) => isDarkMode
+      ? AppTheme.primaryLightColor.withValues(alpha: 0.14)
+      : AppTheme.primaryColor.withValues(alpha: 0.10);
 
   String _localizedText(
     BuildContext context, {
@@ -1487,9 +1390,6 @@ class _SidebarState extends State<Sidebar> {
     final activeMediaFilter =
         Provider.of<AppProvider>(context, listen: false).mediaFilter;
 
-    // 从索引3开始（0-2被头部占用）
-    var menuIndex = 3;
-
     // 「全部标签」固定排在最后（flomo：标签区收尾就是全部标签入口）
     SidebarMenuItem? allTagsItem;
 
@@ -1518,7 +1418,6 @@ class _SidebarState extends State<Sidebar> {
             currentPath: currentPath,
             activeFilter: activeMediaFilter,
             filters: mediaFilters,
-            index: menuIndex++,
           ),
         );
         continue;
@@ -1536,11 +1435,9 @@ class _SidebarState extends State<Sidebar> {
           title: _getMenuItemTitle(context, menuItem),
           path: menuItem.path,
           isSelected: isSelected,
-          index: menuIndex++,
           trailing: menuItem.id == SidebarMenuItem.principlesDecisions.id
               ? _buildDecisionCountBadge(
                   context,
-                  isSelected: isSelected,
                   isDarkMode: isDarkMode,
                 )
               : null,
@@ -1568,7 +1465,6 @@ class _SidebarState extends State<Sidebar> {
           notes: notes,
           currentPath: currentPath,
           selectedTagPath: _selectedTagPathFromRoute(context),
-          index: menuIndex++,
           menuItem: allTagsItem,
         ),
       );
@@ -1617,7 +1513,8 @@ class _SidebarState extends State<Sidebar> {
     final isPinned = _pinnedTagPaths.contains(path);
     final selected = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: isDarkMode ? const Color(0xFF1C1C1E) : Colors.white,
+      backgroundColor:
+          isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -1668,10 +1565,12 @@ class _SidebarState extends State<Sidebar> {
 
   Widget _buildPinnedTagsSection(BuildContext context, List<String> paths) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final mutedColor = isDarkMode ? Colors.grey[500] : const Color(0xFF7A818C);
+    final mutedColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1681,7 +1580,7 @@ class _SidebarState extends State<Sidebar> {
               _localizedText(context, zh: '置顶标签', en: 'Pinned tags'),
               style: TextStyle(
                 fontSize: 11,
-                letterSpacing: 0.4,
+                letterSpacing: 0,
                 color: mutedColor,
                 fontWeight: FontWeight.w600,
               ),
@@ -1710,28 +1609,33 @@ class _SidebarState extends State<Sidebar> {
     final label = segments.isEmpty ? path : segments.last;
 
     return Container(
-      height: 34,
-      margin: const EdgeInsets.only(bottom: 1),
+      height: 36,
+      margin: const EdgeInsets.only(bottom: 2),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: isSelected ? _selectedRowColor(isDarkMode) : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(_sidebarRowRadius),
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.push_pin,
-            size: 13,
-            color: isSelected
-                ? activeColor
-                : (isDarkMode ? Colors.grey[600] : Colors.grey[400]),
+          SizedBox(
+            width: 22,
+            child: Icon(
+              Icons.push_pin,
+              size: 16,
+              color: isSelected
+                  ? activeColor
+                  : (isDarkMode
+                      ? AppTheme.darkTextTertiaryColor
+                      : AppTheme.textTertiaryColor),
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(_sidebarRowRadius),
                 onTap: () => _openTagDetail(context, path),
                 onLongPress: () => _showTagActions(context, path),
                 child: Align(
@@ -1809,7 +1713,8 @@ class _SidebarState extends State<Sidebar> {
       // - 手机：屏幕宽度的 80%
       // - 最大不超过 360dp（Material Design 3 规范）
       width: min(MediaQuery.of(context).size.width * 0.8, 360),
-      backgroundColor: isDarkMode ? AppTheme.darkSurfaceColor : Colors.white,
+      backgroundColor:
+          isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor,
       elevation: 0,
       shape: const RoundedRectangleBorder(),
       child: ClipRRect(
@@ -1826,96 +1731,75 @@ class _SidebarState extends State<Sidebar> {
                   children: [
                     // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
                     if (!_isLoading && sidebarConfig.showHeatmap)
-                      AnimatedMenuWidget(
-                        index: 1,
-                        child: Padding(
-                          // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
-                          // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      color: (isDarkMode
-                                              ? AppTheme.primaryLightColor
-                                              : AppTheme.primaryColor)
-                                          .withValues(alpha: 0.1),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Icon(
-                                      Icons.insights_rounded,
-                                      size: 11,
-                                      color: isDarkMode
-                                          ? AppTheme.primaryLightColor
-                                          : AppTheme.primaryColor,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
-                                    child: Text(
-                                      AppLocalizationsSimple.of(context)
-                                              ?.activityLog ??
-                                          '活动记录',
-                                      style: AppTextStyles.custom(
-                                        context,
-                                        13,
-                                        fontWeight: FontWeight.w600,
-                                        color: isDarkMode
-                                            ? AppTheme.darkTextPrimaryColor
-                                            : AppTheme.textPrimaryColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              // 热力图
-                              const SizedBox(height: 8),
-                              RepaintBoundary(
-                                child: Heatmap(
-                                  notes: notes,
-                                  totalNotes: totalNotes,
-                                  // 26 列小方格下 grid 颜色太淡会糊成一片，
-                                  // 无活动格调深一档保证点阵可读
-                                  cellColor: isDarkMode
-                                      ? const Color(0xFF3A3A3C)
-                                      : const Color(0xFFE6E8EB),
-                                  activeColor: isDarkMode
-                                      ? AppTheme.primaryLightColor
-                                          .withValues(alpha: 0.9)
-                                      : AppTheme.primaryColor
-                                          .withValues(alpha: 0.9),
+                      Padding(
+                        // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
+                        // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.insights_rounded,
+                                  size: 16,
+                                  color: isDarkMode
+                                      ? AppTheme.darkTextSecondaryColor
+                                      : AppTheme.textSecondaryColor,
                                 ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    AppLocalizationsSimple.of(context)
+                                            ?.activityLog ??
+                                        '活动记录',
+                                    style: AppTextStyles.custom(
+                                      context,
+                                      13,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDarkMode
+                                          ? AppTheme.darkTextPrimaryColor
+                                          : AppTheme.textPrimaryColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            // 热力图
+                            const SizedBox(height: 8),
+                            RepaintBoundary(
+                              child: Heatmap(
+                                notes: notes,
+                                totalNotes: totalNotes,
+                                activeColor: isDarkMode
+                                    ? AppTheme.primaryLightColor
+                                        .withValues(alpha: 0.9)
+                                    : AppTheme.primaryColor
+                                        .withValues(alpha: 0.9),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
 
                     // 分类标题
-                    AnimatedMenuWidget(
-                      index: 2,
-                      child: Padding(
-                        // 与菜单块内容左对齐（margin 10 + 内边距 14）
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          AppLocalizationsSimple.of(context)?.functionMenu ??
-                              '功能菜单',
-                          style: AppTextStyles.bodyMedium(
-                            context,
-                            fontWeight: FontWeight.w600,
-                            color: isDarkMode
-                                ? AppTheme.darkTextPrimaryColor
-                                    .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
-                                : AppTheme.textSecondaryColor,
-                            letterSpacing: 0.5,
-                          ),
+                    Padding(
+                      // 与菜单块内容左对齐（margin 12 + 内边距 12）
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        AppLocalizationsSimple.of(context)?.functionMenu ??
+                            '功能菜单',
+                        style: AppTextStyles.bodyMedium(
+                          context,
+                          fontWeight: FontWeight.w600,
+                          color: isDarkMode
+                              ? AppTheme.darkTextPrimaryColor
+                                  .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
+                              : AppTheme.textSecondaryColor,
+                          letterSpacing: 0,
                         ),
                       ),
                     ),

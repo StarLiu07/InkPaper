@@ -53,7 +53,7 @@ void main() {
           matching: find.byType(RichText),
         );
         final grid = find.byWidgetPredicate(
-          (widget) => widget is Wrap && widget.runSpacing == 6,
+          (widget) => widget is Wrap && widget.runSpacing == 4,
         );
         expect(tester.widget<RichText>(body).text.toPlainText(), '正文');
         expect(

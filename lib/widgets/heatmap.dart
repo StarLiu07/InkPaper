@@ -42,26 +42,28 @@ class _StatCardWidget extends StatelessWidget {
   Widget build(BuildContext context) => Expanded(
         child: Padding(
           // flomo 风格：统计数字直接排在背景上，不再套浅色底块
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 value,
-                style: AppTextStyles.bodyMedium(
-                  context,
-                  fontWeight: FontWeight.w600,
-                  color: isDarkMode
-                      ? AppTheme.darkTextPrimaryColor
-                      : AppTheme.textPrimaryColor,
+                style: AppTextStyles.tabular(
+                  AppTextStyles.bodyMedium(
+                    context,
+                    fontWeight: FontWeight.w600,
+                    color: isDarkMode
+                        ? AppTheme.darkTextPrimaryColor
+                        : AppTheme.textPrimaryColor,
+                  ),
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 4),
               Text(
                 label,
                 style: AppTextStyles.custom(
                   context,
-                  10,
+                  11,
                   color: isDarkMode
                       ? AppTheme.darkTextSecondaryColor.withValues(alpha: 0.8)
                       : AppTheme.textSecondaryColor,
@@ -98,9 +100,9 @@ class _HeatmapState extends State<Heatmap> {
         : DateFormat('MMM dd, yyyy', 'en_US');
   }
 
-  // 热力图颜色定义 - 从浅到深
+  // 热力图颜色定义 - 从浅到深（无活动格对齐纸墨中性色）
   static const List<Color> lightModeColors = [
-    Color(0xFFEBEDF0), // 灰色 - 无活动
+    Color(0xFFECEAE2), // 纸墨灰 - 无活动
     Color(0xFFE3F5E8), // 非常浅的绿色 - 级别1
     Color(0xFFCCECD4), // 浅绿色 - 级别2
     Color(0xFFA8DFBA), // 中浅绿色 - 级别3
@@ -109,7 +111,7 @@ class _HeatmapState extends State<Heatmap> {
 
   // 深色模式下的热力图颜色
   static const List<Color> darkModeColors = [
-    Color(0xFF2C2C2C), // 深灰色 - 无活动
+    Color(0xFF282D2B), // 墨炭灰 - 无活动
     Color(0xFF1A3B2D), // 非常深的绿色 - 级别1
     Color(0xFF204836), // 深绿色 - 级别2
     Color(0xFF275C42), // 中深绿色 - 级别3
@@ -314,12 +316,12 @@ class _HeatmapState extends State<Heatmap> {
                 borderRadius: BorderRadius.circular(8),
                 onTap: _previousPage,
                 child: Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: isDarkMode
                         ? Colors.white.withValues(alpha: 0.05)
                         : Colors.black.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     Icons.chevron_left,
@@ -347,7 +349,7 @@ class _HeatmapState extends State<Heatmap> {
                 borderRadius: BorderRadius.circular(8),
                 onTap: _canGoNext ? _nextPage : null,
                 child: Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: _canGoNext
                         ? (isDarkMode
@@ -356,7 +358,7 @@ class _HeatmapState extends State<Heatmap> {
                         : (isDarkMode
                             ? Colors.white.withValues(alpha: 0.02)
                             : Colors.black.withValues(alpha: 0.01)),
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     Icons.chevron_right,
@@ -502,7 +504,7 @@ class _HeatmapState extends State<Heatmap> {
         ),
 
         // 添加颜色说明
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -519,7 +521,7 @@ class _HeatmapState extends State<Heatmap> {
               return Container(
                 width: 7,
                 height: 7,
-                margin: const EdgeInsets.symmetric(horizontal: 1.2),
+                margin: const EdgeInsets.symmetric(horizontal: 2),
                 decoration: BoxDecoration(
                   color: colors[index + 1],
                   borderRadius: BorderRadius.circular(2),

@@ -54,7 +54,7 @@ enum SidebarMenuItem {
     'ai_insight',
     'AI 洞察',
     '/ai-insight',
-    Icons.auto_awesome_outlined,
+    Icons.insights_outlined,
     true,
   ),
   principlesDecisions(
