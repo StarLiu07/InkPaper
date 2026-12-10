@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.162] - 2026-12-10
+
+### Improved
+
+- **Home note list**: Quick entries and note cards now read with clearer hierarchy.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
 ## [1.1.161] - 2026-12-10
 
 ### Improved
