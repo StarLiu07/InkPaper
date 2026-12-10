@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -169,66 +170,99 @@ void main() {
     );
   });
 
-  testWidgets('键盘弹起/收起时图片区逐帧收缩，不与卡片位移脱节', (tester) async {
+  /// 卡片外框。新实现带 `note-editor-surface` key；旧实现没有 key，退回到
+  /// 卡片正文所在的 ClipRRect（与卡片同尺寸），这样红灯来自几何而不是 finder 失败。
+  Finder editorSurface() {
+    final keyed = find.byKey(const ValueKey('note-editor-surface'));
+    if (keyed.evaluate().isNotEmpty) {
+      return keyed;
+    }
+    return find
+        .ancestor(
+          of: find.byIcon(Icons.photo_outlined),
+          matching: find.byType(ClipRRect),
+        )
+        .first;
+  }
+
+  /// 逐帧喂一个物理像素的 IME inset，并推进一帧（16ms）。
+  Future<void> pumpIme(WidgetTester tester, double physicalBottom) async {
+    tester.view.viewInsets = FakeViewPadding(bottom: physicalBottom);
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+
+  testWidgets('键盘逐帧推送时卡片每帧贴住 IME 上沿，没有应用侧补间', (tester) async {
     usePhoneCanvas(tester);
-    await openEditor(tester, 5);
+    await openEditor(tester, 7);
 
-    final expanded = tester.getRect(imageSection).height;
+    final dpr = tester.view.devicePixelRatio;
+    final viewport = tester.view.physicalSize / dpr;
+    // 卡片基础高度 = max(屏高 * 0.35, 300)，本画布屏高 914.29 → 320。
+    final baseEditorHeight = math.max(viewport.height * 0.35, 300.0);
 
-    /// 逐帧采样图片区高度：相邻两帧的变化幅度必须小，且方向单调。
-    /// 瞬变时会出现一帧掉掉整段高度，视觉上就是「跳一下再拉伸」。
-    Future<List<double>> sample(String stage) async {
-      final samples = <double>[];
-      for (var i = 0; i < 12; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        samples.add(tester.getRect(imageSection).height);
-      }
-      for (var i = 1; i < samples.length; i++) {
-        expect(
-          (samples[i] - samples[i - 1]).abs(),
-          lessThan(60),
-          reason: '$stage 第 $i 帧高度跳了 '
-              '${(samples[i] - samples[i - 1]).toStringAsFixed(1)}px',
-        );
-      }
-      return samples;
-    }
+    final initialCard = tester.getRect(editorSurface());
+    final initialSectionHeight = tester.getRect(imageSection).height;
 
-    // 键盘弹起：图片区应当一帧一帧地缩短，不是一步到位
-    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
-    // 不先 pump 一次：那样第一帧的跳变会被采样漏掉，测试永远是绿的
-    final shrinking = await sample('键盘弹起');
-    await tester.pumpAndSettle();
-
-    expect(
-      shrinking.last,
-      lessThan(shrinking.first - 60),
-      reason: '键盘占掉屏幕后图片区必须让位',
-    );
-    for (var i = 1; i < shrinking.length; i++) {
+    void expectFrame(double physicalBottom, String stage) {
+      final inset = physicalBottom / dpr;
+      final surface = tester.getRect(editorSurface());
+      final section = tester.getRect(imageSection);
+      final cardBottom = viewport.height - inset;
       expect(
-        shrinking[i],
-        lessThanOrEqualTo(shrinking[i - 1] + 0.01),
-        reason: '键盘弹起时图片区高度不允许回弹（说明有两段动画）',
+        surface.bottom,
+        closeTo(cardBottom, 1),
+        reason: '$stage：卡片底边应贴在 IME 上沿 $cardBottom，'
+            '实际 ${surface.bottom}',
+      );
+      expect(
+        surface.height,
+        closeTo(math.min(initialCard.height, cardBottom * 0.92), 1),
+        reason: '$stage：卡片高度应由本帧可用高度直接钳制',
+      );
+      // 底部工具栏（50px）完整可见：图片区的底边就是工具栏顶边。
+      expect(
+        section.bottom,
+        closeTo(surface.bottom - 50, 1),
+        reason: '$stage：图片区不能把工具栏顶出卡片',
+      );
+      expect(
+        section.height,
+        lessThanOrEqualTo(initialSectionHeight + 1),
+        reason: '$stage：键盘只会压缩图片区，不会让它长高',
+      );
+      expect(
+        section.height,
+        lessThanOrEqualTo(
+          math.max(surface.height - baseEditorHeight, 0) + 1,
+        ),
+        reason: '$stage：图片区高度不能超过本帧预算',
       );
     }
 
-    // 键盘收起：反向同理
-    tester.view.viewInsets = FakeViewPadding.zero;
-    final growing = await sample('键盘收起');
-    await tester.pumpAndSettle();
-
-    for (var i = 1; i < growing.length; i++) {
-      expect(
-        growing[i],
-        greaterThanOrEqualTo(growing[i - 1] - 0.01),
-        reason: '键盘收起时图片区高度不允许回退',
-      );
+    expectFrame(0, '零 inset');
+    for (final physical in [180.0, 360.0, 540.0, 720.0, 900.0]) {
+      await pumpIme(tester, physical);
+      expectFrame(physical, '键盘张开 ${physical.toInt()} 物理像素');
     }
+    for (final physical in [720.0, 540.0, 360.0, 180.0, 0.0]) {
+      await pumpIme(tester, physical);
+      expectFrame(physical, '键盘收起 ${physical.toInt()} 物理像素');
+    }
+    // 途中逆转：0 → 360 → 180 → 0
+    for (final physical in [360.0, 180.0, 0.0]) {
+      await pumpIme(tester, physical);
+      expectFrame(physical, '途中逆转 ${physical.toInt()} 物理像素');
+    }
+    // 单次终点输入（API 24–29 只给起止值的情形）
+    await pumpIme(tester, 900);
+    expectFrame(900, '单次终点输入');
+
+    final settled = tester.getRect(editorSurface());
+    await tester.pump(const Duration(milliseconds: 180));
     expect(
-      tester.getRect(imageSection).height,
-      closeTo(expanded, 1.0),
-      reason: '键盘收起后要回到原来的行数高度',
+      tester.getRect(editorSurface()),
+      settled,
+      reason: '键盘停下后卡片几何不能再动',
     );
   });
 
@@ -331,6 +365,136 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(imageSection).height, closeTo(collapsed, 1.0));
+    });
+
+    testWidgets('FSG-07 全屏编辑逐帧跟随 IME，顶边留在安全区、图片区不越预算', (tester) async {
+      usePhoneCanvas(tester);
+      // 真机的状态栏 / 手势条：全屏容器要正好落在两者之间。
+      tester.view.padding = const FakeViewPadding(top: 63, bottom: 34);
+      await openFullscreenEditor(tester, 7);
+
+      final dpr = tester.view.devicePixelRatio;
+      final viewport = tester.view.physicalSize / dpr;
+      final safeTop = 63 / dpr;
+      final safeBottom = 34 / dpr;
+
+      // 展开图片区，让它顶到预算上限：逐帧检查时上下两条边界都能量到。
+      await tester.fling(imageSection, const Offset(0, -300), 1000);
+      await tester.pumpAndSettle();
+
+      void expectFrame(double physicalBottom, String stage) {
+        final inset = physicalBottom / dpr;
+        final available = viewport.height - inset - safeTop - safeBottom;
+        final surface = tester.getRect(editorSurface());
+        final section = tester.getRect(imageSection);
+        expect(
+          surface.top,
+          closeTo(safeTop, 1),
+          reason: '$stage：顶边要落在状态栏下方 $safeTop，实际 ${surface.top}',
+        );
+        expect(
+          surface.bottom,
+          closeTo(viewport.height - inset - safeBottom, 1),
+          reason: '$stage：底边贴 IME 上沿并让开手势条',
+        );
+        expect(
+          surface.height,
+          closeTo(available, 1),
+          reason: '$stage：全屏卡片应由本帧可用高度直接决定',
+        );
+        expect(
+          section.bottom,
+          closeTo(surface.bottom - 50, 1),
+          reason: '$stage：底部工具栏不能被图片区顶掉',
+        );
+        // 顶栏 50 + 正文最低 120：图片区不能越过这条预算线。
+        expect(
+          section.top,
+          greaterThanOrEqualTo(surface.top + 50 + 120 - 1),
+          reason: '$stage：图片区越过本帧预算，正文被挤没',
+        );
+      }
+
+      expectFrame(0, '零 inset');
+      for (final physical in [180.0, 360.0, 540.0, 720.0, 900.0]) {
+        await pumpIme(tester, physical);
+        expectFrame(physical, '键盘张开 ${physical.toInt()} 物理像素');
+      }
+      for (final physical in [720.0, 540.0, 360.0, 180.0, 0.0]) {
+        await pumpIme(tester, physical);
+        expectFrame(physical, '键盘收起 ${physical.toInt()} 物理像素');
+      }
+      // 途中逆转：0 → 360 → 180 → 0
+      for (final physical in [360.0, 180.0, 0.0]) {
+        await pumpIme(tester, physical);
+        expectFrame(physical, '途中逆转 ${physical.toInt()} 物理像素');
+      }
+      // 单次终点输入（API 24–29 只给起止值的情形）
+      await pumpIme(tester, 900);
+      expectFrame(900, '单次终点输入');
+
+      final settled = tester.getRect(editorSurface());
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(
+        tester.getRect(editorSurface()),
+        settled,
+        reason: '键盘停下后全屏几何不能再动',
+      );
+    });
+
+    testWidgets('FSG-08 吸附途中打开键盘，可见图片区立刻收进新预算', (tester) async {
+      usePhoneCanvas(tester);
+      await openFullscreenEditor(tester, 7);
+
+      final collapsed = tester.getRect(imageSection).height;
+      await tester.fling(imageSection, const Offset(0, -300), 1000);
+      await tester.pumpAndSettle();
+      final expanded = tester.getRect(imageSection).height;
+      expect(expanded, greaterThan(collapsed + 100));
+
+      // 从标题行向下甩：松手后开始 240ms 收起吸附，推一帧让动画离开起点。
+      await tester.fling(
+        find.text('7 张图片 · 长按拖动排序 · 下滑收起'),
+        const Offset(0, 120),
+        1000,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final midSnap = tester.getRect(imageSection).height;
+      expect(
+        midSnap,
+        lessThan(expanded - 20),
+        reason: '松手后应该已开始向收起高度吸附',
+      );
+      expect(
+        midSnap,
+        greaterThan(collapsed + 20),
+        reason: '吸附还在半路，尚未到达收起高度',
+      );
+
+      // 吸附途中键盘打开：本帧预算立刻变小，图片区不能还按旧高度占着。
+      await pumpIme(tester, 1200);
+      final dpr = tester.view.devicePixelRatio;
+      final viewport = tester.view.physicalSize / dpr;
+      final available = viewport.height - 1200 / dpr;
+      final surface = tester.getRect(editorSurface());
+      final section = tester.getRect(imageSection);
+      expect(
+        section.height,
+        lessThanOrEqualTo(available - 50 - 50 - 120 + 1),
+        reason: '吸附在途时打开键盘，图片区要立刻收进新的可用预算',
+      );
+      expect(
+        section.top,
+        greaterThanOrEqualTo(surface.top + 50 + 120 - 1),
+        reason: '正文最低高度要保住',
+      );
+
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(imageSection).height,
+        closeTo(collapsed, 1),
+        reason: '吸附被打断后仍应落在收起的一行高度',
+      );
     });
 
     testWidgets('FSG-05 拖动横条实时跟手，松手按位置吸附', (tester) async {
