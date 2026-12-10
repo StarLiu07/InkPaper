@@ -139,15 +139,17 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Widget _buildMobileLayout(BuildContext context, bool isDarkMode) => Scaffold(
-        backgroundColor:
-            isDarkMode ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+        backgroundColor: isDarkMode
+            ? AppTheme.darkBackgroundColor
+            : AppTheme.backgroundColor,
         appBar: _buildResponsiveAppBar(context),
         body: _buildNotificationsList(context, isDarkMode),
       );
 
   Widget _buildTabletLayout(BuildContext context, bool isDarkMode) => Scaffold(
-        backgroundColor:
-            isDarkMode ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+        backgroundColor: isDarkMode
+            ? AppTheme.darkBackgroundColor
+            : AppTheme.backgroundColor,
         appBar: _buildResponsiveAppBar(context),
         body: Center(
           child: Container(
@@ -160,8 +162,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       );
 
   Widget _buildDesktopLayout(BuildContext context, bool isDarkMode) => Scaffold(
-        backgroundColor:
-            isDarkMode ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+        backgroundColor: isDarkMode
+            ? AppTheme.darkBackgroundColor
+            : AppTheme.backgroundColor,
         appBar: _buildResponsiveAppBar(context),
         body: Center(
           child: Container(
@@ -261,20 +264,23 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               children: [
                 // 空状态图标
                 Container(
-                  width: 120,
-                  height: 120,
+                  width: 96,
+                  height: 96,
                   decoration: BoxDecoration(
                     color: isDarkMode
-                        ? AppTheme.primaryColor.withValues(alpha: 0.1)
-                        : AppTheme.primaryColor.withValues(alpha: 0.08),
-                    shape: BoxShape.circle,
+                        ? AppTheme.darkCardColor
+                        : AppTheme.surfaceColor,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.fromBorderSide(
+                      AppTheme.hairlineBorder(isDarkMode),
+                    ),
                   ),
                   child: Icon(
                     Icons.notifications_none_rounded,
-                    size: 56,
+                    size: 40,
                     color: isDarkMode
-                        ? AppTheme.primaryLightColor
-                        : AppTheme.primaryColor,
+                        ? AppTheme.darkTextTertiaryColor
+                        : AppTheme.textTertiaryColor,
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -386,10 +392,12 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     int index = 0,
   }) {
     // 应用配色
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final backgroundColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
 
-    final surfaceColor =
-        isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.backgroundColor;
+    final surfaceColor = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
 
     // 🎨 根据通知类型选择颜色
     final Color accentColor;
@@ -480,13 +488,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             borderRadius: BorderRadius.circular(
               ResponsiveUtils.responsiveSpacing(context, 16),
             ),
-            boxShadow: AppTheme.neuCardShadow(isDark: isDarkMode),
-            border: !notification.isRead
-                ? Border.all(
-                    color: accentColor.withValues(alpha: 0.2),
-                    width: 1.5,
-                  )
-                : null,
+            boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+            border: Border.fromBorderSide(
+              AppTheme.hairlineBorder(isDarkMode),
+            ),
           ),
           child: Material(
             color: Colors.transparent,

@@ -214,15 +214,31 @@ class _SidebarCustomizationScreenState
                   // 提示信息
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(
-                      AppLocalizationsSimple.of(context)
-                              ?.allNotesIsDefaultHome ??
-                          '💡 "全部笔记"是默认首页，无法隐藏或移动',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.grey[600],
-                        height: 1.4,
-                      ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline,
+                          size: 14,
+                          color: isDarkMode
+                              ? AppTheme.darkTextTertiaryColor
+                              : AppTheme.textTertiaryColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            AppLocalizationsSimple.of(context)
+                                    ?.allNotesIsDefaultHome ??
+                                '“全部笔记”是默认首页，无法隐藏或移动',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDarkMode
+                                  ? AppTheme.darkTextTertiaryColor
+                                  : AppTheme.textTertiaryColor,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
 
@@ -247,11 +263,9 @@ class _SidebarCustomizationScreenState
   /// 构建恢复默认按钮
   Widget _buildResetButton(bool isDarkMode) => DecoratedBox(
         decoration: BoxDecoration(
-          color: isDarkMode ? const Color(0xFF1C1C1E) : Colors.white,
+          color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDarkMode ? Colors.grey[800]! : Colors.grey[200]!,
-          ),
+          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
         ),
         child: Material(
           color: Colors.transparent,

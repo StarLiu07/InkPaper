@@ -30,27 +30,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       OnboardingPage(
         title: l10n?.onboardingTitle1 ?? '随手记录',
         description: l10n?.onboardingDesc1 ?? '打开就写，文字、图片、待办和链接都能放在一条笔记里',
-        iconData: Icons.edit_note_rounded,
-        gradient: [AppTheme.primaryColor, AppTheme.primaryLightColor],
+        iconData: Icons.edit_note_outlined,
       ),
       OnboardingPage(
         title: l10n?.onboardingTitle2 ?? '用标签整理',
         description: l10n?.onboardingDesc2 ?? '支持层级标签、搜索和回顾，记录多了也能找回来',
-        iconData: Icons.tag_rounded,
-        gradient: [AppTheme.accentColor, AppTheme.primaryColor],
+        iconData: Icons.tag_outlined,
       ),
       OnboardingPage(
         title: l10n?.onboardingTitle3 ?? '数据留在本机',
         description:
             l10n?.onboardingDesc3 ?? '笔记存在本机，不联网也能用；要带走就导出加密 ZIP 或同步到 WebDAV',
-        iconData: Icons.backup_rounded,
-        gradient: [AppTheme.primaryLightColor, AppTheme.accentColor],
-      ),
-      OnboardingPage(
-        title: l10n?.onboardingTitle4 ?? '多平台支持',
-        description: l10n?.onboardingDesc4 ?? '支持手机、平板、电脑多端协作\n让你的创作思路在任何设备上延续',
-        iconData: Icons.devices_rounded,
-        gradient: [AppTheme.primaryColor, AppTheme.primaryDarkColor],
+        iconData: Icons.backup_outlined,
       ),
     ];
   }
@@ -59,22 +50,22 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   void initState() {
     super.initState();
     _fadeController = AnimationController(
-      duration: const Duration(milliseconds: 1000),
+      duration: AppTheme.motionSlow,
       vsync: this,
     );
     _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _fadeController, curve: Curves.easeInOut),
+      CurvedAnimation(parent: _fadeController, curve: AppTheme.motionCurve),
     );
 
     _slideController = AnimationController(
-      duration: const Duration(milliseconds: 800),
+      duration: AppTheme.motionSlow,
       vsync: this,
     );
     _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, 0.3),
+      begin: const Offset(0, 0.08),
       end: Offset.zero,
     ).animate(
-      CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic),
+      CurvedAnimation(parent: _slideController, curve: AppTheme.motionCurve),
     );
 
     _fadeController.forward();
@@ -93,9 +84,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     setState(() {
       _currentPage = page;
     });
-    // 重新触发动画
-    _slideController.reset();
-    _slideController.forward();
   }
 
   Future<void> _markOnboardingComplete() async {
@@ -128,7 +116,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDarkMode ? AppTheme.darkBackgroundColor : Colors.white,
+      backgroundColor:
+          isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor,
       body: SafeArea(
         child: FadeTransition(
           opacity: _fadeAnimation,
@@ -216,7 +205,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   width: ResponsiveUtils.responsiveIconSize(context, 32),
                   height: ResponsiveUtils.responsiveIconSize(context, 32),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: isDarkMode
+                        ? AppTheme.darkCardColor
+                        : AppTheme.surfaceColor,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   clipBehavior: Clip.antiAlias,
@@ -234,8 +225,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   style: TextStyle(
                     fontSize: ResponsiveUtils.responsiveFontSize(context, 16),
                     fontWeight: FontWeight.w600,
-                    color:
-                        isDarkMode ? Colors.white : AppTheme.textPrimaryColor,
+                    color: isDarkMode
+                        ? AppTheme.darkTextPrimaryColor
+                        : AppTheme.textPrimaryColor,
                   ),
                 ),
               ],
@@ -253,7 +245,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   );
                 },
                 style: TextButton.styleFrom(
-                  foregroundColor: isDarkMode ? Colors.white70 : Colors.black54,
+                  foregroundColor: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   padding: ResponsiveUtils.responsivePadding(
                     context,
                     horizontal: 12,
@@ -283,41 +277,39 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // 图标区域 - 使用渐变背景
+              // 图标区域：安静的纸墨表面 + 线性图标
               Container(
-                width: ResponsiveUtils.responsiveIconSize(context, 120),
-                height: ResponsiveUtils.responsiveIconSize(context, 120),
+                width: ResponsiveUtils.responsiveIconSize(context, 88),
+                height: ResponsiveUtils.responsiveIconSize(context, 88),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: page.gradient,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                  color: isDarkMode
+                      ? AppTheme.darkCardColor
+                      : AppTheme.surfaceColor,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.fromBorderSide(
+                    AppTheme.hairlineBorder(isDarkMode),
                   ),
-                  borderRadius: BorderRadius.circular(30),
-                  boxShadow: [
-                    BoxShadow(
-                      color: page.gradient[0].withValues(alpha: 0.3),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
                 ),
                 child: Icon(
                   page.iconData,
-                  size: ResponsiveUtils.responsiveIconSize(context, 60),
-                  color: Colors.white,
+                  size: ResponsiveUtils.responsiveIconSize(context, 40),
+                  color: isDarkMode
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor,
                 ),
               ),
 
-              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 40)),
+              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 32)),
 
               // 标题
               Text(
                 page.title,
                 style: TextStyle(
                   fontSize: ResponsiveUtils.responsiveFontSize(context, 28),
-                  fontWeight: FontWeight.bold,
-                  color: isDarkMode ? Colors.white : AppTheme.textPrimaryColor,
+                  fontWeight: FontWeight.w600,
+                  color: isDarkMode
+                      ? AppTheme.darkTextPrimaryColor
+                      : AppTheme.textPrimaryColor,
                   height: 1.2,
                 ),
                 textAlign: TextAlign.center,
@@ -330,7 +322,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 page.description,
                 style: TextStyle(
                   fontSize: ResponsiveUtils.responsiveFontSize(context, 16),
-                  color: isDarkMode ? Colors.white70 : Colors.black54,
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
                   height: 1.6,
                 ),
                 textAlign: TextAlign.center,
@@ -346,7 +340,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         children: List.generate(
           _getPages(context).length,
           (index) => AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
+            duration: AppTheme.motionNormal,
             margin: EdgeInsets.symmetric(
               horizontal: ResponsiveUtils.responsiveSpacing(context, 4),
             ),
@@ -356,8 +350,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             height: ResponsiveUtils.responsiveSpacing(context, 8),
             decoration: BoxDecoration(
               color: index == _currentPage
-                  ? _getPages(context)[_currentPage].gradient[0]
-                  : (isDarkMode ? Colors.white30 : Colors.black26),
+                  ? (isDarkMode
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor)
+                  : (isDarkMode
+                      ? AppTheme.darkDividerColor
+                      : AppTheme.dividerColor),
               borderRadius: BorderRadius.circular(4),
             ),
           ),
@@ -398,13 +396,16 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     }
                   },
             style: ElevatedButton.styleFrom(
-              backgroundColor: _getPages(context)[_currentPage].gradient[0],
-              foregroundColor: Colors.white,
+              backgroundColor: isDarkMode
+                  ? AppTheme.primaryLightColor
+                  : AppTheme.primaryColor,
+              foregroundColor:
+                  isDarkMode ? AppTheme.darkBackgroundColor : Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
-              disabledBackgroundColor: Colors.grey,
+              disabledBackgroundColor: AppTheme.textTertiaryColor,
             ),
             child: _isLoading
                 ? SizedBox(
@@ -475,7 +476,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           height:
                               ResponsiveUtils.responsiveIconSize(context, 48),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: isDarkMode
+                                ? AppTheme.darkCardColor
+                                : AppTheme.surfaceColor,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           clipBehavior: Clip.antiAlias,
@@ -498,7 +501,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                 ResponsiveUtils.responsiveFontSize(context, 32),
                             fontWeight: FontWeight.bold,
                             color: isDarkMode
-                                ? Colors.white
+                                ? AppTheme.darkTextPrimaryColor
                                 : AppTheme.textPrimaryColor,
                           ),
                         ),
@@ -516,7 +519,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             ResponsiveUtils.responsiveFontSize(context, 48),
                         fontWeight: FontWeight.bold,
                         color: isDarkMode
-                            ? Colors.white
+                            ? AppTheme.darkTextPrimaryColor
                             : AppTheme.textPrimaryColor,
                         height: 1.2,
                       ),
@@ -544,24 +547,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
             ),
 
-            // 右侧图片/动画区域
+            // 右侧图文区域
             Expanded(
               flex: 2,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      _getPages(context)[_currentPage]
-                          .gradient[0]
-                          .withValues(alpha: 0.1),
-                      _getPages(context)[_currentPage]
-                          .gradient[1]
-                          .withValues(alpha: 0.05),
-                    ],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
+              child: ColoredBox(
+                color: isDarkMode
+                    ? AppTheme.darkSurfaceColor
+                    : AppTheme.surfaceSubtleColor,
                 child: Center(
                   child: _buildModernPageContent(
                     _getPages(context)[_currentPage],
@@ -619,14 +611,12 @@ class OnboardingPage {
     required this.title,
     required this.description,
     required this.iconData,
-    required this.gradient,
     this.image,
   });
   final String title;
   final String description;
   final String? image;
   final IconData iconData;
-  final List<Color> gradient;
 }
 
 // 响应式容器
