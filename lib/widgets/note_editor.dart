@@ -95,16 +95,18 @@ class _NoteEditorState extends State<NoteEditor>
   // 关闭流程防重入：点空白和点关闭按钮可能同时触发，避免连 pop 两次
   bool _isClosingEditor = false;
 
-  /// 键盘弹出 / 收起时的高度过渡时长，与卡片位移的 AnimatedPadding 保持一致。
-  static const Duration _keyboardResizeDuration = Duration(milliseconds: 180);
-
-  /// 当前卡片高度的动画时长。
+  /// 全屏图片区松手后的吸附时长。
   ///
-  /// 只在键盘弹起 / 收起的窗口期给 180ms：这段时间里卡片底边在平滑移动，高度
-  /// 必须跟着一起过渡，否则顶部先瞬跳一下。其余时刻保持 0——打字时行数变化很密，
-  /// 每次都重启动画的话高度永远追不上内容，文字会被裁。
-  Duration _heightTransitionDuration = Duration.zero;
-  Timer? _keyboardResizeReset;
+  /// 键盘 inset 由系统逐帧送进 build，卡片位移和高度都按当前 inset 直接落位；
+  /// 这条时长只留给「松手回边界」这一个独立动画，与键盘几何无关。
+  static const Duration _imageSectionSnapAnimationDuration =
+      Duration(milliseconds: 240);
+
+  /// 图片区高度的动画时长，只由全屏图片区的松手吸附写入，`onEnd` 归零。
+  ///
+  /// 0 表示直接应用目标高度：拖拽中、减少动态效果、键盘 inset 变化都必须
+  /// 逐帧落位，不能追着动画跑，否则卡片和图片区会各用一套进度。
+  Duration _imageSectionSnapDuration = Duration.zero;
 
   // 是否显示更多选项
   bool _showingMoreOptions = false;
@@ -584,32 +586,9 @@ class _NoteEditorState extends State<NoteEditor>
     });
   }
 
-  /// 键盘高度变化时，让卡片高度与位移同步过渡一程。
-  ///
-  /// 只在 metrics 变化后的窗口期打开动画：这段时间里卡片底边正被
-  /// AnimatedPadding 平滑推着走，高度若还是瞬变，顶部会先跳一下、图片区像被
-  /// 扯了一把。窗口过了就恢复瞬变，打字时的行数变化才不会拖后腿。
-  @override
-  void didChangeMetrics() {
-    if (!mounted) {
-      return;
-    }
-    _keyboardResizeReset?.cancel();
-    setState(() => _heightTransitionDuration = _keyboardResizeDuration);
-    _keyboardResizeReset = Timer(
-      _keyboardResizeDuration + const Duration(milliseconds: 80),
-      () {
-        if (mounted) {
-          setState(() => _heightTransitionDuration = Duration.zero);
-        }
-      },
-    );
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _keyboardResizeReset?.cancel();
     _snapshotTimer?.cancel();
     // 编辑器被关掉时兜底再存一次草稿（成功保存过、或本来就没改动的不存）
     _draftDebounce?.cancel();
@@ -1381,21 +1360,21 @@ class _NoteEditorState extends State<NoteEditor>
               // 编辑器主体 - 使用GestureDetector拦截点击事件
               GestureDetector(
                 onTap: () {}, // 空的onTap阻止点击事件冒泡
-                child: AnimatedPadding(
-                  duration: _keyboardResizeDuration,
-                  curve: Curves.easeOutCubic,
+                child: Padding(
                   // 全屏时上边让状态栏、下边让手势条：容器高度已经扣掉这两段，
                   // 这里再把同样的距离垫回去，容器就正好落在安全区内。
+                  //
+                  // 这里不做应用侧补间：Android API 30+ 已经把 IME 过渡中的
+                  // inset 逐帧送进来，直接按当前 inset 布局就与键盘同步；再做
+                  // 180ms 隐式动画只会每帧重新起跑，工具栏永远在追键盘。
                   padding: EdgeInsets.only(
                     top: safeTop,
                     bottom: keyboardInset + safeBottom,
                   ),
-                  // 高度要和位移用同一条时长：卡片底边是 180ms 平滑上移的，高度
-                  // 若瞬变，顶部会在第一帧就跳一下、图片区像被扯了一把。打字引起
-                  // 的行数变化仍然瞬变，见 _heightTransitionDuration 的说明。
-                  child: AnimatedContainer(
-                    duration: _heightTransitionDuration,
-                    curve: Curves.easeOutCubic,
+                  // 高度同样逐帧跟当前 inset：卡片底边和高度用同一帧的数据，
+                  // 不会出现顶部先跳、图片区预算却已按新 inset 算好的撕裂。
+                  child: Container(
+                    key: const ValueKey('note-editor-surface'),
                     height: editorHeight,
                     decoration: BoxDecoration(
                       borderRadius: cardRadius,
@@ -2194,10 +2173,9 @@ class _NoteEditorState extends State<NoteEditor>
 
   /// 图片区：九宫格，长按格子拖动排序。
   ///
-  /// 高度由调用方按行数算好后传入；不足时裁掉下沿（滚动交给内层 GridView），
-  /// 所以这里只需要一个裁剪壳，不再有两态切换。高度用 [AnimatedContainer]：
-  /// 键盘弹起 / 收起时它要和卡片位移同一条曲线一起收，否则图片区先缩、卡片后缩，
-  /// 读起来就是「拉一下再跳一下」。
+  /// 高度由调用方按当前预算算好后传入；不足时裁掉下沿（滚动交给内层
+  /// GridView），所以这里只需要一个裁剪壳。只有全屏「松手吸附」那一下用
+  /// [AnimatedContainer] 过渡；键盘 inset 变化和拖拽都直接落到新高度。
   Widget _buildImageSection(
     Color dividerColor,
     double height, {
@@ -2206,19 +2184,20 @@ class _NoteEditorState extends State<NoteEditor>
     if (_hasVideo) {
       return _buildVideoSection(dividerColor);
     }
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final snapDuration = reduceMotion || _imageSectionDragHeight != null
+        ? Duration.zero
+        : _imageSectionSnapDuration;
     Widget section = AnimatedContainer(
       key: const ValueKey('note-editor-image-section'),
       // 拖动中高度逐帧跟手：动画时长必须归零，否则 AnimatedContainer 会
       // 追着目标高度跑，横条明显滞后于手指。松手吸附时才临时开 240ms。
-      duration: _imageSectionDragHeight != null
-          ? Duration.zero
-          : _heightTransitionDuration,
+      duration: snapDuration,
       curve: Curves.easeOutCubic,
-      // 展开收起动画收尾时把时长归零：平时键盘高度调整走 Duration.zero，
-      // 只有展开/收起那一刻临时给了 240ms。
+      // 吸附收尾时把时长归零：之后的键盘 inset / 行数变化都直接落位。
       onEnd: () {
-        if (_heightTransitionDuration != Duration.zero && mounted) {
-          setState(() => _heightTransitionDuration = Duration.zero);
+        if (_imageSectionSnapDuration != Duration.zero && mounted) {
+          setState(() => _imageSectionSnapDuration = Duration.zero);
         }
       },
       // 宽度必须显式给满：Column 默认 center，容器宽度一旦退回「由内容决定」，
@@ -2251,6 +2230,16 @@ class _NoteEditorState extends State<NoteEditor>
         child: section,
       );
     }
+
+    // 吸附动画在途时键盘仍可能改动可用高度：AnimatedContainer 还在按旧目标
+    // 爬，这里先把布局夹进本帧预算，图片区就不会把正文 / 工具栏顶出卡片。
+    final bounds = _currentImageSectionBounds();
+    if (bounds != null) {
+      section = ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: math.max(bounds.$2, height)),
+        child: section,
+      );
+    }
     return section;
   }
 
@@ -2267,6 +2256,8 @@ class _NoteEditorState extends State<NoteEditor>
     if (bounds == null) {
       return;
     }
+    // 抓住横条就接管高度：上一次的吸附动画立即作废，不能再按 240ms 追。
+    _imageSectionSnapDuration = Duration.zero;
     _imageSectionDragBaseHeight = _imageSectionDragHeight ??
         (_imageSectionExpanded ? bounds.$2 : bounds.$1);
     _imageSectionDragDelta = 0;
@@ -2320,9 +2311,11 @@ class _NoteEditorState extends State<NoteEditor>
     }
     setState(() {
       _imageSectionExpanded = expand;
-      if (needAnimate) {
-        _heightTransitionDuration = const Duration(milliseconds: 240);
-      }
+      // 只有真的要从当前高度走到目标时才开吸附；减少动态效果就一步到位。
+      _imageSectionSnapDuration =
+          needAnimate && !MediaQuery.disableAnimationsOf(context)
+              ? _imageSectionSnapAnimationDuration
+              : Duration.zero;
     });
   }
 
