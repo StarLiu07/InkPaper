@@ -228,6 +228,10 @@ class AppTheme {
         surface: surfaceColor,
         onSecondary: Colors.white,
         onSurface: textPrimaryColor,
+        // 显式覆盖 M3 默认的紫灰描边：默认值在素纸底上会冒出纯黑/发紫硬线。
+        outline: dividerColor,
+        outlineVariant: dividerColor,
+        onSurfaceVariant: textSecondaryColor,
       ),
       scaffoldBackgroundColor: backgroundColor,
       appBarTheme: AppBarTheme(
@@ -289,6 +293,36 @@ class AppTheme {
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
         margin: EdgeInsets.zero,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: primaryDarkColor,
+        unselectedLabelColor: textSecondaryColor,
+        indicatorColor: primaryColor,
+        dividerColor: hairlineColor(false),
+        dividerHeight: 0.75,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: Colors.transparent,
+        selectedColor: primaryColor.withValues(alpha: 0.10),
+        side: BorderSide.none,
+        showCheckmark: false,
+        elevation: 0,
+        pressElevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        shape: const StadiumBorder(),
+        labelStyle: const TextStyle(
+          color: textSecondaryColor,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: primaryDarkColor,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+        ),
       ),
       iconTheme: const IconThemeData(
         color: textSecondaryColor,
@@ -362,6 +396,10 @@ class AppTheme {
         onPrimary: Colors.white,
         onSecondary: Colors.white,
         onSurface: darkTextPrimaryColor,
+        // 与亮色对齐：描边走炭色分隔线，不留 M3 默认灰白硬线。
+        outline: darkDividerColor,
+        outlineVariant: darkDividerColor,
+        onSurfaceVariant: darkTextSecondaryColor,
       ),
       scaffoldBackgroundColor: darkBackgroundColor,
       appBarTheme: AppBarTheme(
@@ -447,6 +485,36 @@ class AppTheme {
           borderRadius: BorderRadius.circular(16),
         ),
       ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: primaryLightColor,
+        unselectedLabelColor: darkTextSecondaryColor,
+        indicatorColor: primaryColor,
+        dividerColor: hairlineColor(true),
+        dividerHeight: 0.75,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: Colors.transparent,
+        selectedColor: primaryLightColor.withValues(alpha: 0.16),
+        side: BorderSide.none,
+        showCheckmark: false,
+        elevation: 0,
+        pressElevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        shape: const StadiumBorder(),
+        labelStyle: const TextStyle(
+          color: darkTextSecondaryColor,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: primaryLightColor,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+        ),
+      ),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: darkCardColor,
         contentTextStyle: TextStyle(color: darkTextPrimaryColor),
@@ -475,11 +543,6 @@ class AppTheme {
         tileColor: darkCardColor,
         iconColor: darkTextSecondaryColor,
         textColor: darkTextPrimaryColor,
-      ),
-      tabBarTheme: const TabBarThemeData(
-        labelColor: primaryLightColor,
-        unselectedLabelColor: darkTextSecondaryColor,
-        indicatorColor: primaryColor,
       ),
     );
   }

@@ -237,7 +237,7 @@ Future<bool> confirmDiscardChanges(
   return result ?? false;
 }
 
-/// 统一表面卡片：单层描边、无阴影、可选点击水波纹。
+/// 统一表面卡片：素纸纸片质感（发丝描边 + 极轻投影），可选左侧书签竖标。
 class PdSurfaceCard extends StatelessWidget {
   /// 创建表面卡片。
   const PdSurfaceCard({
@@ -246,7 +246,8 @@ class PdSurfaceCard extends StatelessWidget {
     this.inkKey,
     this.padding = const EdgeInsets.fromLTRB(14, 12, 14, 12),
     this.borderColor,
-    this.borderRadius = 14,
+    this.accentBarColor,
+    this.borderRadius = 16,
     super.key,
   });
 
@@ -262,41 +263,76 @@ class PdSurfaceCard extends StatelessWidget {
   /// 内容内边距。
   final EdgeInsetsGeometry padding;
 
-  /// 覆盖默认描边颜色。
+  /// 覆盖默认发丝描边颜色。
   final Color? borderColor;
+
+  /// 卡片内左侧书签竖标颜色，为空时不绘制。
+  final Color? accentBarColor;
 
   /// 卡片圆角。
   final double borderRadius;
 
+  /// 书签竖标宽度与内容左移量。
+  static const double _accentBarWidth = 3;
+  static const double _accentBarGap = 10;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(borderRadius);
-    final content = Container(
-      padding: padding,
+    final accentColor = accentBarColor;
+    final body = accentColor == null
+        ? child
+        : Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 2,
+                bottom: 2,
+                width: _accentBarWidth,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    borderRadius: BorderRadius.circular(_accentBarWidth / 2),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: _accentBarWidth + _accentBarGap,
+                ),
+                child: child,
+              ),
+            ],
+          );
+    final content = Padding(padding: padding, child: body);
+    final tapHandler = onTap;
+    return DecoratedBox(
       decoration: BoxDecoration(
+        color: PrincipleDecisionPalette.surfaceColor(theme),
         borderRadius: radius,
         border: Border.fromBorderSide(
           BorderSide(
-            color: borderColor ?? PrincipleDecisionPalette.borderColor(theme),
+            color: borderColor ?? AppTheme.hairlineColor(isDark),
+            width: 0.75,
           ),
         ),
+        boxShadow: AppTheme.paperCardShadow(isDark: isDark),
       ),
-      child: child,
-    );
-    final tapHandler = onTap;
-    return Material(
-      color: PrincipleDecisionPalette.surfaceColor(theme),
-      borderRadius: radius,
-      clipBehavior: Clip.antiAlias,
-      child: tapHandler == null
-          ? content
-          : InkWell(
-              key: inkKey,
-              onTap: tapHandler,
-              borderRadius: radius,
-              child: content,
-            ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: tapHandler == null
+            ? content
+            : InkWell(
+                key: inkKey,
+                onTap: tapHandler,
+                borderRadius: radius,
+                child: content,
+              ),
+      ),
     );
   }
 }
@@ -718,7 +754,7 @@ class PdNoticeBanner extends StatelessWidget {
   }
 }
 
-/// 统一搜索框，非空时展示清除按钮。
+/// 统一搜索框：浅暖灰内凹无框材质，聚焦时只留一道细青瓷描边。
 class PdSearchField extends StatelessWidget {
   /// 创建搜索框。
   const PdSearchField({
@@ -729,6 +765,7 @@ class PdSearchField extends StatelessWidget {
     this.enabled = true,
     this.fieldKey,
     this.clearKey,
+    this.focusNode,
     super.key,
   });
 
@@ -753,6 +790,9 @@ class PdSearchField extends StatelessWidget {
   /// 清除按钮 Key。
   final Key? clearKey;
 
+  /// 聚焦节点，供外部展开时自动聚焦。
+  final FocusNode? focusNode;
+
   void _handleClear() {
     controller.clear();
     onChanged?.call('');
@@ -761,6 +801,19 @@ class PdSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final fillColor =
+        isDark ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceSubtleColor;
+    final hintColor =
+        isDark ? AppTheme.darkTextTertiaryColor : AppTheme.textTertiaryColor;
+    final iconColor = theme.colorScheme.onSurfaceVariant;
+
+    OutlineInputBorder border({Color? color}) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide:
+              color == null ? BorderSide.none : BorderSide(color: color),
+        );
+
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
       builder: (context, value, child) {
@@ -768,30 +821,48 @@ class PdSearchField extends StatelessWidget {
         return TextField(
           key: fieldKey,
           controller: controller,
+          focusNode: focusNode,
           enabled: enabled,
           onChanged: onChanged,
           textInputAction: TextInputAction.search,
-          decoration: pdInputDecoration(
-            context,
+          style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13.5),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: fillColor,
             hintText: hintText,
-            prefixIcon: Icon(
-              Icons.search,
-              size: 20,
-              color: theme.colorScheme.onSurfaceVariant,
+            hintStyle: TextStyle(color: hintColor, fontSize: 13.5),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            border: border(),
+            enabledBorder: border(),
+            disabledBorder: border(),
+            focusedBorder: border(
+              color: theme.colorScheme.primary.withValues(alpha: 0.55),
+            ),
+            prefixIcon: Icon(Icons.search, size: 18, color: iconColor),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 38,
             ),
             suffixIcon: hasText
                 ? IconButton(
                     key: clearKey,
                     onPressed: enabled ? _handleClear : null,
                     tooltip: clearTooltip,
+                    padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
+                      minWidth: 40,
+                      minHeight: 40,
                     ),
-                    iconSize: 18,
-                    icon: const Icon(Icons.clear),
+                    iconSize: 16,
+                    icon: Icon(Icons.clear, color: iconColor),
                   )
                 : null,
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 40,
+              minHeight: 40,
+            ),
           ),
         );
       },

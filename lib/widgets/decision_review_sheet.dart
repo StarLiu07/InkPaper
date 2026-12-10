@@ -277,7 +277,6 @@ class _DecisionReviewSheetState extends State<DecisionReviewSheet> {
     return PdSurfaceCard(
       key: const Key('decision-review-original-context'),
       borderColor: toneStyle.border,
-      borderRadius: 16,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

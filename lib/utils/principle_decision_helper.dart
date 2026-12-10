@@ -420,7 +420,9 @@ abstract final class PrincipleDecisionHelper {
   ///
   /// 优先取 `### 适用场景` 小节，收集到下一个标题行或纯标签行为止，
   /// 多行折叠成一句；没有该小节时回退正文第一段（跳过标题与标签行，
-  /// 去掉行内标签）。仍无可用文本时返回 `''`。
+  /// 去掉行内标签）。回退段落与标题等价（归一化空白后相同）说明正文没有
+  /// 额外信息，返回 `''`，卡片才不会把标题原样复读两遍。仍无可用文本时
+  /// 返回 `''`。
   static String extractPrincipleScenario(String content) {
     if (content.trim().isEmpty) {
       return '';
@@ -451,7 +453,15 @@ abstract final class PrincipleDecisionHelper {
     if (foundSection) {
       return _collapseWhitespace(scenarioLines.join('\n'));
     }
-    return _firstParagraphScenario(lines);
+    final fallback = _firstParagraphScenario(lines);
+    if (fallback.isEmpty) {
+      return '';
+    }
+    if (_collapseWhitespace(fallback) ==
+        _collapseWhitespace(extractTitleFromContent(content))) {
+      return '';
+    }
+    return fallback;
   }
 
   /// 追加事后复盘区块，并把状态切换为「已复盘」。

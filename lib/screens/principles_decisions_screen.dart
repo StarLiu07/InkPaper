@@ -9,6 +9,7 @@ import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/note_detail_screen.dart';
 import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/widgets/decision_composer_screen.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
@@ -50,6 +51,8 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
       TextEditingController();
   final TextEditingController _decisionSearchController =
       TextEditingController();
+  final FocusNode _principleSearchFocus = FocusNode();
+  final FocusNode _decisionSearchFocus = FocusNode();
   final Set<String> _collapsedPaths = <String>{};
 
   late final AppProvider _provider;
@@ -67,6 +70,10 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
   _DecisionFilter _decisionFilter = _DecisionFilter.pendingReview;
   String _principleQuery = '';
   String _decisionQuery = '';
+
+  /// 内联搜索栏是否展开（由 AppBar 右侧放大镜控制）。
+  bool _searchExpanded = false;
+  int _lastTabIndex = 0;
 
   int _loadedRevision = -1;
   bool _loading = false;
@@ -93,16 +100,59 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
       ..dispose();
     _principleSearchController.dispose();
     _decisionSearchController.dispose();
+    _principleSearchFocus.dispose();
+    _decisionSearchFocus.dispose();
     super.dispose();
   }
 
   DateTime get _now => (widget.nowProvider ?? DateTime.now)();
 
+  bool get _isPrincipleTab => _tabController.index == 0;
+
+  FocusNode get _activeSearchFocus =>
+      _isPrincipleTab ? _principleSearchFocus : _decisionSearchFocus;
+
   void _onTabChanged() {
     if (!mounted) {
       return;
     }
+    final index = _tabController.index;
+    if (index != _lastTabIndex) {
+      _lastTabIndex = index;
+      // 切 Tab 后看目标 Tab 有没有搜索词：有词保持展开，没词收起。
+      _searchExpanded =
+          index == 0 ? _principleQuery.isNotEmpty : _decisionQuery.isNotEmpty;
+    }
     setState(() {});
+  }
+
+  void _toggleSearch() {
+    if (_searchExpanded) {
+      _collapseSearch();
+      return;
+    }
+    setState(() => _searchExpanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _activeSearchFocus.requestFocus();
+      }
+    });
+  }
+
+  /// 收起搜索栏并清空当前 Tab 的搜索词，避免看不见的筛选残留。
+  void _collapseSearch() {
+    final focus = _activeSearchFocus;
+    setState(() {
+      _searchExpanded = false;
+      if (_isPrincipleTab) {
+        _principleSearchController.clear();
+        _principleQuery = '';
+      } else {
+        _decisionSearchController.clear();
+        _decisionQuery = '';
+      }
+    });
+    focus.unfocus();
   }
 
   /// 任何 Provider 通知都可能与写库无关（翻页、切筛选），只认版本号。
@@ -315,17 +365,21 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
 
   void _resetPrincipleFilters() {
     _principleSearchController.clear();
+    _principleSearchFocus.unfocus();
     setState(() {
       _principleFilter = _PrincipleFilter.all;
       _principleQuery = '';
+      _searchExpanded = false;
     });
   }
 
   void _resetDecisionFilters() {
     _decisionSearchController.clear();
+    _decisionSearchFocus.unfocus();
     setState(() {
       _decisionFilter = _DecisionFilter.all;
       _decisionQuery = '';
+      _searchExpanded = false;
     });
   }
 
@@ -363,9 +417,30 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             fontWeight: FontWeight.w600,
           ),
         ),
+        actions: [
+          IconButton(
+            key: const Key('principles-decisions-search-toggle'),
+            onPressed: _toggleSearch,
+            tooltip: _searchExpanded ? l10n.close : l10n.search,
+            color: theme.colorScheme.onSurfaceVariant,
+            icon: Icon(_searchExpanded ? Icons.search_off : Icons.search),
+          ),
+          const SizedBox(width: 8),
+        ],
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: theme.colorScheme.primary,
+          indicatorSize: TabBarIndicatorSize.tab,
+          indicator: UnderlineTabIndicator(
+            borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
+            borderRadius: BorderRadius.circular(2),
+            insets: const EdgeInsets.symmetric(horizontal: 40),
+          ),
+          labelStyle: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+          unselectedLabelStyle: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w500,
+          ),
           tabs: [
             Tab(key: const Key('principles-tab'), text: l10n.principlesTab),
             Tab(
@@ -402,7 +477,10 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
               ? 'principle-create-fab'
               : 'decision-create-fab',
         ),
-        shape: const StadiumBorder(),
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
         onPressed: _tabController.index == 0
             ? () => unawaited(_createPrinciple())
             : () => unawaited(_createDecision()),
@@ -479,57 +557,50 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _filterChip(
-                key: const Key('principle-filter-active'),
-                label: l10n.principleStatusActive,
-                count: _principleCount(PrincipleStatus.active),
-                selected: _principleFilter == _PrincipleFilter.active,
-                onSelected: () =>
-                    setState(() => _principleFilter = _PrincipleFilter.active),
+        _buildFilterStrip(
+          children: [
+            _filterPill(
+              key: const Key('principle-filter-active'),
+              label: l10n.principleStatusActive,
+              count: _principleCount(PrincipleStatus.active),
+              selected: _principleFilter == _PrincipleFilter.active,
+              onTap: () =>
+                  setState(() => _principleFilter = _PrincipleFilter.active),
+            ),
+            _filterPill(
+              key: const Key('principle-filter-draft'),
+              label: l10n.principleStatusDraft,
+              count: _principleCount(PrincipleStatus.draft),
+              selected: _principleFilter == _PrincipleFilter.draft,
+              onTap: () =>
+                  setState(() => _principleFilter = _PrincipleFilter.draft),
+            ),
+            _filterPill(
+              key: const Key('principle-filter-deprecated'),
+              label: l10n.principleStatusDeprecated,
+              count: _principleCount(PrincipleStatus.deprecated),
+              selected: _principleFilter == _PrincipleFilter.deprecated,
+              onTap: () => setState(
+                () => _principleFilter = _PrincipleFilter.deprecated,
               ),
-              _filterChip(
-                key: const Key('principle-filter-draft'),
-                label: l10n.principleStatusDraft,
-                count: _principleCount(PrincipleStatus.draft),
-                selected: _principleFilter == _PrincipleFilter.draft,
-                onSelected: () =>
-                    setState(() => _principleFilter = _PrincipleFilter.draft),
-              ),
-              _filterChip(
-                key: const Key('principle-filter-deprecated'),
-                label: l10n.principleStatusDeprecated,
-                count: _principleCount(PrincipleStatus.deprecated),
-                selected: _principleFilter == _PrincipleFilter.deprecated,
-                onSelected: () => setState(
-                  () => _principleFilter = _PrincipleFilter.deprecated,
-                ),
-              ),
-              _filterChip(
-                key: const Key('principle-filter-all'),
-                label: l10n.filterAll,
-                count: _principles.length,
-                selected: _principleFilter == _PrincipleFilter.all,
-                onSelected: () =>
-                    setState(() => _principleFilter = _PrincipleFilter.all),
-              ),
-            ],
-          ),
+            ),
+            _filterPill(
+              key: const Key('principle-filter-all'),
+              label: l10n.filterAll,
+              count: _principles.length,
+              selected: _principleFilter == _PrincipleFilter.all,
+              onTap: () =>
+                  setState(() => _principleFilter = _PrincipleFilter.all),
+            ),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: PdSearchField(
-            fieldKey: const Key('principle-search-field'),
-            controller: _principleSearchController,
-            hintText: l10n.principleSearchHint,
-            clearTooltip: l10n.clearSearchTooltip,
-            onChanged: (value) => setState(() => _principleQuery = value),
-          ),
+        _buildCollapsibleSearch(
+          controller: _principleSearchController,
+          focusNode: _principleSearchFocus,
+          fieldKey: const Key('principle-search-field'),
+          hintText: l10n.principleSearchHint,
+          clearTooltip: l10n.clearSearchTooltip,
+          onChanged: (value) => setState(() => _principleQuery = value),
         ),
         _buildVirtualizedList(
           storageKey: const PageStorageKey<String>('principles-workbench-list'),
@@ -538,6 +609,54 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
           now: _now,
         ),
       ],
+    );
+  }
+
+  /// 单行横向可滚的状态筛选条，避免 Wrap 折出孤儿行。
+  Widget _buildFilterStrip({required List<Widget> children}) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            for (var index = 0; index < children.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              children[index],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 从 AppBar 展开的内联搜索栏：收起时高度归零，不占列表空间。
+  Widget _buildCollapsibleSearch({
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required Key fieldKey,
+    required String hintText,
+    required String clearTooltip,
+    required ValueChanged<String> onChanged,
+  }) {
+    return AnimatedSize(
+      duration: AppTheme.motionFast,
+      curve: AppTheme.motionCurve,
+      alignment: Alignment.topCenter,
+      child: !_searchExpanded
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: PdSearchField(
+                fieldKey: fieldKey,
+                controller: controller,
+                focusNode: focusNode,
+                hintText: hintText,
+                clearTooltip: clearTooltip,
+                onChanged: onChanged,
+              ),
+            ),
     );
   }
 
@@ -620,7 +739,13 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
         continue;
       }
       visibleCount += nodeCount;
-      items.add(_TreeHeaderItem(node: node, depth: depth));
+      items.add(
+        _TreeHeaderItem(
+          node: node,
+          depth: depth,
+          visibleCount: nodeCount,
+        ),
+      );
       if (_collapsedPaths.contains(node.fullPath)) {
         continue;
       }
@@ -635,6 +760,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
   Widget _buildTreeHeader(
     PrincipleTreeNode node,
     int depth,
+    int visibleCount,
     AppLocalizationsSimple l10n,
   ) {
     final theme = Theme.of(context);
@@ -643,8 +769,15 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
       'principle-tree-toggle-'
       '${isUncategorized ? 'uncategorized' : node.fullPath}',
     );
-    final label =
-        isUncategorized ? l10n.principleUncategorized : '#原则/${node.fullPath}';
+    // 分类头只露可读路径，不把 `#原则/` 前缀带给读者。
+    final categoryPath = node.fullPath
+        .split('/')
+        .map((segment) => segment.trim())
+        .where((segment) => segment.isNotEmpty)
+        .join(' / ');
+    final label = isUncategorized
+        ? l10n.principleUncategorized
+        : (categoryPath.isEmpty ? node.fullPath : categoryPath);
     final collapsed = _collapsedPaths.contains(node.fullPath);
     final tooltip = collapsed
         ? l10n.treeToggleExpandTooltip
@@ -691,9 +824,10 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${node.totalCount}',
+                      '$visibleCount',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -722,6 +856,9 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     return PdSurfaceCard(
       inkKey: Key('principle-card-${note.id}'),
       onTap: () => unawaited(_openNote(note.id)),
+      padding: const EdgeInsets.fromLTRB(14, 15, 16, 15),
+      accentBarColor:
+          _toneAccentColor(theme, _principleStatusTone(data.status)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -743,7 +880,10 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    fontSize: 15.5,
                     fontWeight: FontWeight.w600,
+                    height: 1.48,
                   ),
                 ),
               ),
@@ -760,19 +900,20 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             ],
           ),
           if (data.scenario.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               data.scenario,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: quietColor,
-                height: 1.5,
+                fontSize: 13,
+                height: 1.55,
               ),
             ),
           ],
           if (data.hasStats) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 12,
               runSpacing: 4,
@@ -803,6 +944,13 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     );
   }
 
+  /// 语义色调在纸底上的高对比前景色，用作手帐书签竖标。
+  Color _toneAccentColor(
+    ThemeData theme,
+    PrincipleDecisionSemanticTone tone,
+  ) =>
+      PrincipleDecisionPalette.resolve(theme, tone).foreground;
+
   Widget _buildQuietStat({
     required IconData icon,
     required String label,
@@ -832,49 +980,42 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _filterChip(
-                key: const Key('decision-filter-pending'),
-                label: l10n.decisionStatusPending,
-                count: _decisionCount(DecisionStatus.pendingReview),
-                selected: _decisionFilter == _DecisionFilter.pendingReview,
-                onSelected: () => setState(
-                  () => _decisionFilter = _DecisionFilter.pendingReview,
-                ),
+        _buildFilterStrip(
+          children: [
+            _filterPill(
+              key: const Key('decision-filter-pending'),
+              label: l10n.decisionStatusPending,
+              count: _decisionCount(DecisionStatus.pendingReview),
+              selected: _decisionFilter == _DecisionFilter.pendingReview,
+              onTap: () => setState(
+                () => _decisionFilter = _DecisionFilter.pendingReview,
               ),
-              _filterChip(
-                key: const Key('decision-filter-reviewed'),
-                label: l10n.decisionStatusReviewed,
-                count: _decisionCount(DecisionStatus.reviewed),
-                selected: _decisionFilter == _DecisionFilter.reviewed,
-                onSelected: () =>
-                    setState(() => _decisionFilter = _DecisionFilter.reviewed),
-              ),
-              _filterChip(
-                key: const Key('decision-filter-all'),
-                label: l10n.filterAll,
-                count: _decisions.length,
-                selected: _decisionFilter == _DecisionFilter.all,
-                onSelected: () =>
-                    setState(() => _decisionFilter = _DecisionFilter.all),
-              ),
-            ],
-          ),
+            ),
+            _filterPill(
+              key: const Key('decision-filter-reviewed'),
+              label: l10n.decisionStatusReviewed,
+              count: _decisionCount(DecisionStatus.reviewed),
+              selected: _decisionFilter == _DecisionFilter.reviewed,
+              onTap: () =>
+                  setState(() => _decisionFilter = _DecisionFilter.reviewed),
+            ),
+            _filterPill(
+              key: const Key('decision-filter-all'),
+              label: l10n.filterAll,
+              count: _decisions.length,
+              selected: _decisionFilter == _DecisionFilter.all,
+              onTap: () =>
+                  setState(() => _decisionFilter = _DecisionFilter.all),
+            ),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: PdSearchField(
-            fieldKey: const Key('decision-search-field'),
-            controller: _decisionSearchController,
-            hintText: l10n.decisionSearchHint,
-            clearTooltip: l10n.clearSearchTooltip,
-            onChanged: (value) => setState(() => _decisionQuery = value),
-          ),
+        _buildCollapsibleSearch(
+          controller: _decisionSearchController,
+          focusNode: _decisionSearchFocus,
+          fieldKey: const Key('decision-search-field'),
+          hintText: l10n.decisionSearchHint,
+          clearTooltip: l10n.clearSearchTooltip,
+          onChanged: (value) => setState(() => _decisionQuery = value),
         ),
         _buildVirtualizedList(
           storageKey: const PageStorageKey<String>('decisions-workbench-list'),
@@ -1008,16 +1149,18 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
         ),
     };
     final attribution = data.attribution;
+    final accentTone = switch (data.status) {
+      DecisionStatus.reviewed => PrincipleDecisionSemanticTone.primary,
+      DecisionStatus.pendingReview when overdue =>
+        PrincipleDecisionSemanticTone.error,
+      DecisionStatus.pendingReview => PrincipleDecisionSemanticTone.warning,
+    };
 
     return PdSurfaceCard(
       inkKey: Key('decision-card-${note.id}'),
       onTap: () => unawaited(_openNote(note.id)),
-      borderColor: overdue
-          ? PrincipleDecisionPalette.resolve(
-              theme,
-              PrincipleDecisionSemanticTone.error,
-            ).border
-          : null,
+      padding: const EdgeInsets.fromLTRB(14, 15, 16, 15),
+      accentBarColor: _toneAccentColor(theme, accentTone),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1052,7 +1195,10 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.onSurface,
+              fontSize: 15.5,
               fontWeight: FontWeight.w600,
+              height: 1.48,
             ),
           ),
           if (data.pending && reminder != null) ...[
@@ -1174,8 +1320,8 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
             onAction: () => _tabController.animateTo(1),
           ),
         );
-      case _TreeHeaderItem(:final node, :final depth):
-        return _buildTreeHeader(node, depth, l10n);
+      case _TreeHeaderItem(:final node, :final depth, :final visibleCount):
+        return _buildTreeHeader(node, depth, visibleCount, l10n);
       case _PrincipleCardItem(:final data, :final depth):
         return Padding(
           padding: EdgeInsets.only(
@@ -1201,18 +1347,76 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     }
   }
 
-  Widget _filterChip({
+  /// 无黑框、无对勾的紧凑筛选胶囊：选中用青瓷淡底与淡边，不抢主 CTA。
+  Widget _filterPill({
     required Key key,
     required String label,
     required int count,
     required bool selected,
-    required VoidCallback onSelected,
+    required VoidCallback onTap,
   }) {
-    return ChoiceChip(
-      key: key,
-      label: Text(count > 0 ? '$label ($count)' : label),
-      selected: selected,
-      onSelected: (_) => onSelected(),
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final selectedTextColor =
+        isDark ? AppTheme.primaryLightColor : AppTheme.primaryDarkColor;
+    final idleTextColor =
+        isDark ? AppTheme.darkTextSecondaryColor : AppTheme.textSecondaryColor;
+    final textColor = selected ? selectedTextColor : idleTextColor;
+    final countColor = textColor.withValues(alpha: selected ? 0.72 : 0.6);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppTheme.motionFast,
+          curve: AppTheme.motionCurve,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.primary
+                    .withValues(alpha: isDark ? 0.18 : 0.10)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? theme.colorScheme.primary
+                      .withValues(alpha: isDark ? 0.42 : 0.30)
+                  : Colors.transparent,
+              width: 0.75,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: textColor,
+                  letterSpacing: 0,
+                ),
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 5),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: countColor,
+                    letterSpacing: 0,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1231,10 +1435,17 @@ class _OverdueBannerItem extends _WorkbenchListItem {
 
 /// 分类树头。
 class _TreeHeaderItem extends _WorkbenchListItem {
-  const _TreeHeaderItem({required this.node, required this.depth});
+  const _TreeHeaderItem({
+    required this.node,
+    required this.depth,
+    required this.visibleCount,
+  });
 
   final PrincipleTreeNode node;
   final int depth;
+
+  /// 当前筛选下本分类（含子树）可见的条数。
+  final int visibleCount;
 }
 
 /// 原则卡。

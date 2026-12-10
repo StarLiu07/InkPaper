@@ -95,7 +95,6 @@ class _PrincipleDetailBannerState extends State<PrincipleDetailBanner> {
       behavior: HitTestBehavior.opaque,
       onTap: () {},
       child: PdSurfaceCard(
-        borderRadius: 16,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,7 +280,6 @@ class DecisionDetailBanner extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () {},
       child: PdSurfaceCard(
-        borderRadius: 16,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
