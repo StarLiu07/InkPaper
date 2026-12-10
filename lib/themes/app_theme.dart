@@ -3,102 +3,187 @@ import 'package:inkpaper/models/app_config_model.dart' as models;
 import 'package:inkpaper/models/imported_interface_font.dart';
 
 class AppTheme {
-  // 亮色模式颜色
-  // 主色调
+  // 亮色模式：「素纸 + 深墨 + 青瓷印泥」，中性色阶与认知地图纸底对齐。
+  // 品牌主色（全站唯一强调色，不要扩散到 chrome 图标）
   static const Color primaryColor = Color(0xFF2C9678);
   static const Color primaryLightColor = Color(0xFF5DB79F); // 主色浅色变体
   static const Color primaryDarkColor = Color(0xFF1A7559); // 主色深色变体
   static const Color accentColor = Color(0xFF47B995);
 
-  // 背景色
-  static const Color backgroundColor = Color(0xFFF5F4F7);
-  static const Color surfaceColor = Color(0xFFFFFFFF);
+  // 纸白底色与表面层级
+  static const Color backgroundColor = Color(0xFFF7F6F1);
+  static const Color surfaceColor = Color(0xFFFCFBF7);
+  // 选中行、输入框与次级底块
+  static const Color surfaceSubtleColor = Color(0xFFF0EFE8);
 
-  // 文字颜色
-  static const Color textPrimaryColor = Color(0xFF2D2F33);
-  static const Color textSecondaryColor = Color(0xFF6C6E72);
-  static const Color textTertiaryColor = Color(0xFF9EA1A7);
+  // 墨色文字
+  static const Color textPrimaryColor = Color(0xFF232523);
+  static const Color textSecondaryColor = Color(0xFF5D605D);
+  static const Color textTertiaryColor = Color(0xFF838783);
 
   // 时间戳：首页卡片与详情页共用同一档（对齐 flomo 的 textSubtle）。
-  // 比正文轻一档，又比 textTertiary 更浅；不要用 textSecondaryColor —— 那个偏深。
-  static const Color timestampColor = Color(0xFF949494);
-  static const Color darkTimestampColor = Color(0xFF8E8E93);
+  // 与 textTertiary 同值但语义独立；不要改用 textSecondaryColor —— 那个偏深。
+  static const Color timestampColor = Color(0xFF838783);
+  static const Color darkTimestampColor = Color(0xFF858A86);
 
   // 辅助颜色
-  static const Color dividerColor = Color(0xFFEEEEEE);
+  static const Color dividerColor = Color(0xFFE7E5DC);
   static const Color errorColor = Color(0xFFE57373);
   static const Color successColor = Color(0xFF66BB6A);
   static const Color warningColor = Color(0xFFFFB74D);
 
-  // 深色模式颜色
-  static const Color darkBackgroundColor = Color(0xFF121212);
-  static const Color darkSurfaceColor = Color(0xFF1E1E1E);
-  static const Color darkCardColor = Color(0xFF252525);
-  static const Color darkDividerColor = Color(0xFF2C2C2C);
-  static const Color darkTextPrimaryColor = Color(0xFFFAFAFA);
-  static const Color darkTextSecondaryColor = Color(0xFFD0D0D0);
-  static const Color darkTextTertiaryColor = Color(0xFFAAAAAA);
+  // 深色模式：深墨炭色阶，靠表面层级 + hairline 表达深度，不依赖阴影。
+  static const Color darkBackgroundColor = Color(0xFF141716);
+  static const Color darkSurfaceColor = Color(0xFF191D1C);
+  static const Color darkCardColor = Color(0xFF212624);
+  // 卡片之上的浮层：输入框、选中块、弹出层
+  static const Color darkSurfaceRaisedColor = Color(0xFF2A302E);
+  static const Color darkDividerColor = Color(0xFF2E3432);
+  static const Color darkTextPrimaryColor = Color(0xFFF0EFEA);
+  static const Color darkTextSecondaryColor = Color(0xFFB3B6B1);
+  static const Color darkTextTertiaryColor = Color(0xFF858A86);
 
-  // 卡片阴影
-  static List<BoxShadow> neuCardShadow({
-    Color? shadowColor,
-    bool isDark = false,
+  // 统一动效：淡入与位移只用这三档时长，配同一条缓动曲线。
+  static const Curve motionCurve = Curves.easeOutCubic;
+  static const Duration motionFast = Duration(milliseconds: 160);
+  static const Duration motionNormal = Duration(milliseconds: 220);
+  static const Duration motionSlow = Duration(milliseconds: 320);
+
+  // 8% 主文字色的发丝线：暗色模式用它替代阴影表达层级，亮色模式分担分割。
+  static Color hairlineColor(bool isDark) =>
+      (isDark ? darkTextPrimaryColor : textPrimaryColor)
+          .withValues(alpha: 0.08);
+
+  static BorderSide hairlineBorder(bool isDark, {double width = 0.75}) =>
+      BorderSide(color: hairlineColor(isDark), width: width);
+
+  // 纸片卡片阴影：暗色模式不用阴影，亮色只留一层极轻的中性投影。
+  static List<BoxShadow> paperCardShadow({bool isDark = false}) => isDark
+      ? const <BoxShadow>[]
+      : [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ];
+
+  // 旧拟态阴影名保留为代理，Wave 2/3 清完调用点后删除。
+  static List<BoxShadow> neuCardShadow({bool isDark = false}) =>
+      paperCardShadow(isDark: isDark);
+
+  // 亮/暗主题共用的中文排版基线：字距归零（中文不套拉丁正字距）、
+  // 正文 1.55 行高、标题不超过 w600。
+  static TextTheme _paperTextTheme({
+    required Color primary,
+    required Color secondary,
   }) =>
-      [
-        BoxShadow(
-          color: (shadowColor ?? (isDark ? Colors.black : Colors.black))
-              .withValues(alpha: isDark ? 0.3 : 0.05),
-          offset: const Offset(2, 2),
-          blurRadius: 8,
+      TextTheme(
+        displayLarge: TextStyle(
+          color: primary,
+          fontSize: 28,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.25,
         ),
-        if (!isDark)
-          BoxShadow(
-            color: (shadowColor ?? Colors.white).withValues(alpha: 0.05),
-            offset: const Offset(-2, -2),
-            blurRadius: 8,
-          ),
-      ];
-
-  // 拟态按钮阴影
-  static List<BoxShadow> neuButtonShadow({
-    bool isPressed = false,
-    bool isDark = false,
-  }) =>
-      [
-        BoxShadow(
-          color: (isDark ? Colors.black : Colors.black)
-              .withValues(alpha: isDark ? 0.4 : (isPressed ? 0.01 : 0.05)),
-          offset: isPressed ? const Offset(1, 1) : const Offset(3, 3),
-          blurRadius: isPressed ? 2 : 5,
+        displayMedium: TextStyle(
+          color: primary,
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.28,
         ),
-        if (!isDark)
-          BoxShadow(
-            color: Colors.white.withValues(alpha: isPressed ? 0.01 : 0.8),
-            offset: isPressed ? const Offset(-1, -1) : const Offset(-3, -3),
-            blurRadius: isPressed ? 2 : 5,
-          ),
-      ];
-
-  // 毛玻璃效果装饰
-  static BoxDecoration frostedGlassDecoration({
-    double? borderRadius,
-    Color? color,
-    bool isDark = false,
-  }) =>
-      BoxDecoration(
-        color: color ??
-            (isDark
-                ? darkCardColor.withValues(alpha: 0.7)
-                : Colors.white.withValues(alpha: 0.7)),
-        borderRadius: BorderRadius.circular(borderRadius ?? 12),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? Colors.black : Colors.black)
-                .withValues(alpha: isDark ? 0.3 : 0.1),
-            blurRadius: 10,
-            spreadRadius: isDark ? 0 : -5,
-          ),
-        ],
+        displaySmall: TextStyle(
+          color: primary,
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.3,
+        ),
+        headlineLarge: TextStyle(
+          color: primary,
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.3,
+        ),
+        headlineMedium: TextStyle(
+          color: primary,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.35,
+        ),
+        headlineSmall: TextStyle(
+          color: primary,
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.35,
+        ),
+        titleLarge: TextStyle(
+          color: primary,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.35,
+        ),
+        titleMedium: TextStyle(
+          color: primary,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.4,
+        ),
+        titleSmall: TextStyle(
+          color: primary,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+          height: 1.4,
+        ),
+        bodyLarge: TextStyle(
+          color: primary,
+          fontSize: 15,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          height: 1.55,
+        ),
+        bodyMedium: TextStyle(
+          color: secondary,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          height: 1.5,
+        ),
+        bodySmall: TextStyle(
+          color: secondary,
+          fontSize: 12,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          height: 1.45,
+        ),
+        labelLarge: TextStyle(
+          color: primary,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+          height: 1.4,
+        ),
+        labelMedium: TextStyle(
+          color: secondary,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+          height: 1.35,
+        ),
+        labelSmall: TextStyle(
+          color: secondary,
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+          height: 1.35,
+        ),
       );
 
   static TextStyle? getFontStyle(String fontFamily) {
@@ -140,6 +225,7 @@ class AppTheme {
       colorScheme: const ColorScheme.light(
         primary: primaryColor,
         secondary: accentColor,
+        surface: surfaceColor,
         onSecondary: Colors.white,
         onSurface: textPrimaryColor,
       ),
@@ -154,32 +240,11 @@ class AppTheme {
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
-        iconTheme: const IconThemeData(color: primaryColor),
+        iconTheme: const IconThemeData(color: textSecondaryColor),
       ),
-      textTheme: const TextTheme(
-        displayLarge: TextStyle(
-          color: textPrimaryColor,
-          fontSize: 28,
-          fontWeight: FontWeight.bold,
-        ),
-        displayMedium: TextStyle(
-          color: textPrimaryColor,
-          fontSize: 24,
-          fontWeight: FontWeight.bold,
-        ),
-        bodyLarge: TextStyle(
-          color: textPrimaryColor,
-          fontSize: 16,
-        ),
-        bodyMedium: TextStyle(
-          color: textSecondaryColor,
-          fontSize: 14,
-        ),
-        titleLarge: TextStyle(
-          color: textPrimaryColor,
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-        ),
+      textTheme: _paperTextTheme(
+        primary: textPrimaryColor,
+        secondary: textSecondaryColor,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ButtonStyle(
@@ -200,7 +265,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: surfaceColor,
+        fillColor: surfaceSubtleColor,
         hintStyle: const TextStyle(color: textTertiaryColor),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -218,6 +283,7 @@ class AppTheme {
         ),
       ),
       cardTheme: const CardThemeData(
+        color: surfaceColor,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -225,8 +291,8 @@ class AppTheme {
         margin: EdgeInsets.zero,
       ),
       iconTheme: const IconThemeData(
-        color: primaryColor,
-        size: 24,
+        color: textSecondaryColor,
+        size: 20,
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: primaryColor,
@@ -235,14 +301,14 @@ class AppTheme {
         shape: CircleBorder(),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: Colors.white,
-        modalBackgroundColor: Colors.white,
+        backgroundColor: surfaceColor,
+        modalBackgroundColor: surfaceColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: Colors.white,
+        backgroundColor: surfaceColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
@@ -256,6 +322,10 @@ class AppTheme {
         color: dividerColor,
         thickness: 1,
         space: 1,
+      ),
+      listTileTheme: const ListTileThemeData(
+        textColor: textPrimaryColor,
+        iconColor: textSecondaryColor,
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
@@ -304,32 +374,11 @@ class AppTheme {
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
-        iconTheme: const IconThemeData(color: primaryLightColor),
+        iconTheme: const IconThemeData(color: darkTextSecondaryColor),
       ),
-      textTheme: const TextTheme(
-        displayLarge: TextStyle(
-          color: darkTextPrimaryColor,
-          fontSize: 28,
-          fontWeight: FontWeight.bold,
-        ),
-        displayMedium: TextStyle(
-          color: darkTextPrimaryColor,
-          fontSize: 24,
-          fontWeight: FontWeight.bold,
-        ),
-        bodyLarge: TextStyle(
-          color: darkTextPrimaryColor,
-          fontSize: 16,
-        ),
-        bodyMedium: TextStyle(
-          color: darkTextSecondaryColor,
-          fontSize: 14,
-        ),
-        titleLarge: TextStyle(
-          color: darkTextPrimaryColor,
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-        ),
+      textTheme: _paperTextTheme(
+        primary: darkTextPrimaryColor,
+        secondary: darkTextSecondaryColor,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ButtonStyle(
@@ -344,14 +393,13 @@ class AppTheme {
           shape: WidgetStateProperty.all<RoundedRectangleBorder>(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          elevation: WidgetStateProperty.all(2),
-          shadowColor:
-              WidgetStateProperty.all(Colors.black.withValues(alpha: 0.3)),
+          elevation: WidgetStateProperty.all(0),
+          shadowColor: WidgetStateProperty.all(Colors.transparent),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: darkCardColor,
+        fillColor: darkSurfaceRaisedColor,
         hintStyle: const TextStyle(color: darkTextTertiaryColor),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -369,20 +417,21 @@ class AppTheme {
         ),
       ),
       cardTheme: const CardThemeData(
-        elevation: 2,
+        color: darkCardColor,
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
         margin: EdgeInsets.zero,
       ),
       iconTheme: const IconThemeData(
-        color: primaryLightColor,
-        size: 24,
+        color: darkTextSecondaryColor,
+        size: 20,
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
-        elevation: 6,
+        elevation: 0,
         shape: CircleBorder(),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
@@ -424,7 +473,7 @@ class AppTheme {
       ),
       listTileTheme: const ListTileThemeData(
         tileColor: darkCardColor,
-        iconColor: primaryLightColor,
+        iconColor: darkTextSecondaryColor,
         textColor: darkTextPrimaryColor,
       ),
       tabBarTheme: const TabBarThemeData(

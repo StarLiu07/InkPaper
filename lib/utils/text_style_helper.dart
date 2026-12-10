@@ -12,6 +12,11 @@ class AppTextStyles {
     return family == null ? style : style.copyWith(fontFamily: family);
   }
 
+  /// 等宽数位：让计数、时间戳、统计数字在数值变化时不出现宽度跳动。
+  static TextStyle tabular(TextStyle style) => style.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
   // Font weights
   static const FontWeight light = FontWeight.w300;
   static const FontWeight regular = FontWeight.w400;
@@ -138,7 +143,7 @@ class AppTextStyles {
         fontSize: ResponsiveUtils.responsiveFontSize(context, 15),
         fontWeight: fontWeight ?? medium,
         color: color,
-        letterSpacing: letterSpacing ?? 0.15,
+        letterSpacing: letterSpacing ?? 0,
         height: height ?? 1.5,
       );
 
@@ -153,7 +158,7 @@ class AppTextStyles {
         fontSize: ResponsiveUtils.responsiveFontSize(context, 13),
         fontWeight: fontWeight ?? medium,
         color: color,
-        letterSpacing: letterSpacing ?? 0.1,
+        letterSpacing: letterSpacing ?? 0,
         height: height ?? 1.43,
       );
 
@@ -169,7 +174,7 @@ class AppTextStyles {
         fontSize: ResponsiveUtils.responsiveFontSize(context, 13),
         fontWeight: fontWeight ?? medium,
         color: color,
-        letterSpacing: letterSpacing ?? 0.1,
+        letterSpacing: letterSpacing ?? 0,
         height: height ?? 1.43,
       );
 
@@ -181,10 +186,10 @@ class AppTextStyles {
     double? height,
   }) =>
       TextStyle(
-        fontSize: ResponsiveUtils.responsiveFontSize(context, 11),
+        fontSize: ResponsiveUtils.responsiveFontSize(context, 12),
         fontWeight: fontWeight ?? medium,
         color: color,
-        letterSpacing: letterSpacing ?? 0.5,
+        letterSpacing: letterSpacing ?? 0,
         height: height ?? 1.33,
       );
 
@@ -196,10 +201,10 @@ class AppTextStyles {
     double? height,
   }) =>
       TextStyle(
-        fontSize: ResponsiveUtils.responsiveFontSize(context, 10),
+        fontSize: ResponsiveUtils.responsiveFontSize(context, 11),
         fontWeight: fontWeight ?? medium,
         color: color,
-        letterSpacing: letterSpacing ?? 0.5,
+        letterSpacing: letterSpacing ?? 0,
         height: height ?? 1.45,
       );
 
@@ -215,8 +220,8 @@ class AppTextStyles {
         fontSize: ResponsiveUtils.responsiveFontSize(context, 15),
         fontWeight: fontWeight ?? regular,
         color: color,
-        letterSpacing: letterSpacing ?? 0.15,
-        height: height ?? 1.5,
+        letterSpacing: letterSpacing ?? 0,
+        height: height ?? 1.55,
       );
 
   static TextStyle bodyMedium(
@@ -227,11 +232,11 @@ class AppTextStyles {
     double? height,
   }) =>
       TextStyle(
-        fontSize: ResponsiveUtils.responsiveFontSize(context, 13),
+        fontSize: ResponsiveUtils.responsiveFontSize(context, 14),
         fontWeight: fontWeight ?? regular,
         color: color,
-        letterSpacing: letterSpacing ?? 0.25,
-        height: height ?? 1.43,
+        letterSpacing: letterSpacing ?? 0,
+        height: height ?? 1.5,
       );
 
   static TextStyle bodySmall(
@@ -242,11 +247,11 @@ class AppTextStyles {
     double? height,
   }) =>
       TextStyle(
-        fontSize: ResponsiveUtils.responsiveFontSize(context, 11),
+        fontSize: ResponsiveUtils.responsiveFontSize(context, 12),
         fontWeight: fontWeight ?? regular,
         color: color,
-        letterSpacing: letterSpacing ?? 0.4,
-        height: height ?? 1.33,
+        letterSpacing: letterSpacing ?? 0,
+        height: height ?? 1.45,
       );
 
   // Custom style with specific font size
@@ -281,7 +286,7 @@ class AppTextStyles {
             ResponsiveUtils.responsiveFontSize(context, isLarge ? 16.0 : 14.0),
         fontWeight: medium,
         color: color,
-        letterSpacing: 0.1,
+        letterSpacing: 0,
         height: 1.43,
       );
 
@@ -293,7 +298,7 @@ class AppTextStyles {
         fontSize: ResponsiveUtils.responsiveFontSize(context, 12),
         fontWeight: regular,
         color: color,
-        letterSpacing: 0.4,
+        letterSpacing: 0,
         height: 1.33,
       );
 
