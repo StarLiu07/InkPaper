@@ -359,11 +359,8 @@ void main() {
     expect(find.byKey(const ValueKey(_searchFieldKey)), findsNothing);
     expect(tester.takeException(), isNull);
 
-    // 恢复后的标题仍可点，排序菜单照旧从标题锚点展开。
+    // 恢复后的标题已是静态文字，点击不应再弹出排序菜单。
     await tester.tap(find.byKey(const ValueKey(_titleKey)));
-    await tester.pumpAndSettle();
-    expect(find.text('排序方式'), findsOneWidget);
-    await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     expect(find.text('排序方式'), findsNothing);
 
