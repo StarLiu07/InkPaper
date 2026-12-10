@@ -1147,23 +1147,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 胶囊里文字的行高倍数。
   static const double _shortcutPillLineHeight = 1.15;
 
-  /// 快捷入口的条目数：一行放下就是一行，否则折成两行、每行两项。
-
   /// 第一层下拉露出的快捷入口，跟随信息流收起。
   ///
-  /// 顺序固定为 AI 洞察 → 随机漫步 → 随机回顾 → 拆成卡片：前三项是「读」，
-  /// 最后一项是把一条笔记拆成卡片（进入选源页）。宽度够就一行排开，窄屏或
+  /// 顺序固定为 AI 洞察 → 随机漫步 → 随机回顾。宽度够就一行排开，窄屏或
   /// 大字体折成两行、每行两项，行数与高度由 [_updateShortcutPillRows] 算。
   Widget _buildShortcutPills() {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final fillColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final iconColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-
     final entries = _shortcutPillEntries(context);
     final perRow = (entries.length / _shortcutPillRows).ceil();
 
@@ -1190,12 +1178,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible
                   // 让极窄屏/超长文案时能收窄并省略，不至于把整行挤爆
                   Flexible(
-                    child: _buildShortcutPill(
+                    child: _HomeShortcutPill(
                       label: entries[i].label,
                       icon: entries[i].icon,
-                      fillColor: fillColor,
-                      textColor: textColor,
-                      iconColor: iconColor,
                       onTap: () => context.push(entries[i].route),
                     ),
                   ),
@@ -1234,7 +1219,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// 一个胶囊在「不被压缩」时的宽度：左右内边距 + 图标 + 间隔 + 文字宽。
   ///
-  /// 与 [_buildShortcutPill] 里的尺寸逐项对应；改那边必须同步改这里，否则
+  /// 与 [_HomeShortcutPill] 里的尺寸逐项对应；改那边必须同步改这里，否则
   /// 行数判断会和实际排版对不上（一行摆不下却判成一行 → 文字被省略）。
   double _shortcutPillIntrinsicWidth(
     ({String label, IconData icon, String route}) entry, {
@@ -1259,60 +1244,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _shortcutPillIconSize +
         _shortcutPillIconGap +
         textWidth;
-  }
-
-  Widget _buildShortcutPill({
-    required String label,
-    required IconData icon,
-    required Color fillColor,
-    required Color textColor,
-    required Color iconColor,
-    required VoidCallback onTap,
-  }) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final radius = BorderRadius.circular(12);
-    return SizedBox(
-      // 尺寸全部走上面那组常量：_shortcutPillIntrinsicWidth 量的是同一套数字，
-      // 两边一旦不一致，行数判断就会和实际排版对不上。
-      height: _shortcutPillRowHeight,
-      child: Material(
-        color: fillColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: AppTheme.hairlineBorder(isDarkMode),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: _shortcutPillInnerPadding,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: _shortcutPillIconSize, color: iconColor),
-                const SizedBox(width: _shortcutPillIconGap),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: _shortcutPillFontSize,
-                      height: _shortcutPillLineHeight,
-                      fontWeight: FontWeight.w500,
-                      color: textColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _buildOnThisDayCard() {
@@ -3249,6 +3180,118 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         (AppLocalizationsSimple.of(context)?.loadedAll ?? '已加载全部 {count} 条笔记')
             .replaceAll('{count}', '$loadedCount'),
         style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.6)),
+      ),
+    );
+  }
+}
+
+/// 首页快捷入口胶囊。
+///
+/// 默认落在比笔记卡片低一档的暖纸上，按下时抬回卡片层并换成品牌绿细边：
+/// 两档纸面 + 一条细边线表达状态，不引入阴影，也不新增第二种强调色。
+/// 宽度仍由内容决定（与 `_HomeScreenState._shortcutPillIntrinsicWidth` 同口径），
+/// 因此折行测量不受状态影响。
+class _HomeShortcutPill extends StatefulWidget {
+  const _HomeShortcutPill({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  State<_HomeShortcutPill> createState() => _HomeShortcutPillState();
+}
+
+class _HomeShortcutPillState extends State<_HomeShortcutPill> {
+  bool _pressed = false;
+
+  void _setPressed(bool pressed) {
+    if (_pressed == pressed) {
+      return;
+    }
+    setState(() => _pressed = pressed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final textColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final idleIconColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final fillColor = _pressed
+        ? (isDarkMode ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceColor)
+        : (isDarkMode
+            ? AppTheme.darkSurfaceColor
+            : AppTheme.surfaceSubtleColor);
+    final borderColor = _pressed ? accent : AppTheme.hairlineColor(isDarkMode);
+    final radius = BorderRadius.circular(12);
+
+    return SizedBox(
+      // 尺寸全部走 _HomeScreenState 那组常量：_shortcutPillIntrinsicWidth
+      // 量的是同一套数字，两边一旦不一致，行数判断就会和实际排版对不上。
+      height: _HomeScreenState._shortcutPillRowHeight,
+      child: AnimatedContainer(
+        duration: AppTheme.motionFast,
+        curve: AppTheme.motionCurve,
+        decoration: BoxDecoration(
+          color: fillColor,
+          borderRadius: radius,
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: borderColor, width: 0.75),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            onHighlightChanged: _setPressed,
+            highlightColor: Colors.transparent,
+            splashColor: accent.withValues(alpha: 0.1),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _HomeScreenState._shortcutPillInnerPadding,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: _HomeScreenState._shortcutPillIconSize,
+                    color: _pressed ? accent : idleIconColor,
+                  ),
+                  const SizedBox(
+                    width: _HomeScreenState._shortcutPillIconGap,
+                  ),
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: _HomeScreenState._shortcutPillFontSize,
+                        height: _HomeScreenState._shortcutPillLineHeight,
+                        fontWeight: FontWeight.w500,
+                        color: textColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
