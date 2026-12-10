@@ -43,9 +43,9 @@ class _SearchCall {
   final int limit;
 }
 
-/// 只接管 `searchNotesPage` 的 provider：首页其余数据都按空信息流处理。
+/// 只接管 `searchNotesPage` 的 provider：首页其余数据按传入的首屏快照处理。
 class _SearchProvider extends AppProvider {
-  _SearchProvider(this.handler);
+  _SearchProvider(this.handler, {super.initialFeed});
 
   final Future<NoteSearchPage> Function(
     String query,
@@ -58,9 +58,6 @@ class _SearchProvider extends AppProvider {
 
   @override
   bool get isInitialized => true;
-
-  @override
-  List<Note> get notes => <Note>[];
 
   @override
   int get loadedNotesCount => 0;
@@ -124,6 +121,25 @@ Future<void> _tearDown(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(const Duration(seconds: 10));
 }
+
+/// 信息流列表自身及祖先上的透明度乘积。
+///
+/// 搜索结果摘要的 FadeTransition 是列表的后代，属于列表内部内容；
+/// 这里只沿 ListView 往上找，专门盯「整列被压暗」这一层。
+double _feedOpacity(WidgetTester tester) {
+  var opacity = 1.0;
+  tester.element(find.byType(ListView).first).visitAncestorElements((element) {
+    final widget = element.widget;
+    if (widget is FadeTransition) {
+      opacity *= widget.opacity.value;
+    }
+    return true;
+  });
+  return opacity;
+}
+
+const String _searchFieldKey = 'home_search_field';
+const String _titleKey = 'home_title';
 
 void main() {
   setUp(() {
@@ -275,6 +291,184 @@ void main() {
     expect(provider.calls.length, callsAfterFailure + 1);
     expect(find.text('工作 第三条', findRichText: true), findsOneWidget);
     expect(find.widgetWithText(TextButton, '重试'), findsNothing);
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('进入搜索时笔记列表保持不透明，不播整列淡入', (tester) async {
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async => NoteSearchPage.empty,
+      initialFeed: <Note>[_note('n1', '背景笔记一'), _note('n2', '背景笔记二')],
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpHome(tester, provider);
+    expect(_feedOpacity(tester), 1.0, reason: '静止态信息流本来就该不透明');
+    expect(find.text('背景笔记一', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.byTooltip('搜索').first);
+    await tester.pump();
+
+    expect(
+      _feedOpacity(tester),
+      1.0,
+      reason: '进入搜索只切换头部，不该把整列压到 35% 再淡回',
+    );
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_titleKey)), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('home_search_cancel')));
+    await tester.pump();
+
+    expect(_feedOpacity(tester), 1.0, reason: '取消搜索也不该让整列闪一下');
+    expect(find.byKey(const ValueKey(_titleKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsNothing);
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('快速进出搜索时只有当前模式的标题或输入框', (tester) async {
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async => NoteSearchPage.empty,
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpHome(tester, provider);
+
+    // 进入后只推一帧，紧接着在 220ms 过渡期里取消。
+    await tester.tap(find.byTooltip('搜索').first);
+    await tester.pump();
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_titleKey)), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('home_search_cancel')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey(_titleKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 立即反向切回搜索，再取消一次。
+    await tester.tap(find.byTooltip('搜索').first);
+    await tester.pump();
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_titleKey)), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('home_search_cancel')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey(_titleKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 恢复后的标题仍可点，排序菜单照旧从标题锚点展开。
+    await tester.tap(find.byKey(const ValueKey(_titleKey)));
+    await tester.pumpAndSettle();
+    expect(find.text('排序方式'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('排序方式'), findsNothing);
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('取消发生在首帧延迟请求焦点之前时，退出后不再抢回键盘', (tester) async {
+    final provider = _SearchProvider(
+      (query, afterCreatedAt, afterId, limit) async => NoteSearchPage.empty,
+    );
+    addTearDown(provider.dispose);
+
+    await _pumpHome(tester, provider);
+
+    FocusNode? searchFocusNode;
+    // 这个回调先于 `_enterSearch` 的 postFrame 回调注册：搜索框建好后
+    // 立刻取消，模拟「用户在同一帧里点了搜索又点了取消」。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      searchFocusNode =
+          tester.widget<TextField>(find.byType(TextField).first).focusNode;
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey('home_search_cancel')),
+          )
+          .onPressed!();
+    });
+
+    await tester.tap(find.byTooltip('搜索').first);
+    await tester.pump();
+    expect(searchFocusNode, isNotNull);
+
+    await tester.pump();
+    expect(find.byKey(const ValueKey(_titleKey)), findsOneWidget);
+    expect(find.byKey(const ValueKey(_searchFieldKey)), findsNothing);
+    expect(
+      searchFocusNode!.hasFocus,
+      isFalse,
+      reason: '取消之后，排队的焦点请求必须看到 _isSearchActive 已为 false',
+    );
+    expect(tester.takeException(), isNull);
+
+    await _tearDown(tester);
+  });
+
+  testWidgets('清空、结果落地与退出搜索都不会让笔记列表变淡', (tester) async {
+    final pending = <String, Completer<NoteSearchPage>>{};
+    final provider = _SearchProvider((query, afterCreatedAt, afterId, limit) {
+      final completer = Completer<NoteSearchPage>();
+      pending['$query|$afterId'] = completer;
+      return completer.future;
+    });
+    addTearDown(provider.dispose);
+
+    await _pumpHome(tester, provider);
+
+    await tester.tap(find.byTooltip('搜索').first);
+    await tester.pumpAndSettle();
+    expect(_feedOpacity(tester), 1.0, reason: '进入搜索后整列保持可读');
+
+    // 结果从无到有。
+    await tester.enterText(find.byType(TextField).first, '工作');
+    await tester.pump(const Duration(milliseconds: 300));
+    pending['工作|null']!.complete(
+      _page(<Note>[_note('a', '工作 结果')], hasMore: false),
+    );
+    await tester.pump();
+    expect(find.text('工作 结果', findRichText: true), findsOneWidget);
+    expect(_feedOpacity(tester), 1.0, reason: '首批结果落地不该压暗整列');
+
+    // 清空：结果从有到无。
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pump();
+    expect(find.text('工作 结果', findRichText: true), findsNothing);
+    expect(_feedOpacity(tester), 1.0, reason: '清空搜索不该压暗整列');
+
+    // 再次有结果，然后换成零命中：结果从有到无的另一条路径。
+    await tester.enterText(find.byType(TextField).first, '工作');
+    await tester.pump(const Duration(milliseconds: 300));
+    pending['工作|null']!.complete(
+      _page(<Note>[_note('b', '工作 另一条')], hasMore: false),
+    );
+    await tester.pump();
+    expect(_feedOpacity(tester), 1.0);
+
+    await tester.enterText(find.byType(TextField).first, '无结果');
+    await tester.pump(const Duration(milliseconds: 300));
+    pending['无结果|null']!.complete(NoteSearchPage.empty);
+    await _settle(tester);
+    expect(find.textContaining('没有找到相关笔记'), findsWidgets);
+    expect(_feedOpacity(tester), 1.0, reason: '结果清零不该压暗整列');
+
+    // 请求还在路上就退出：列表立即回全部笔记，随后结果才回来。
+    await tester.enterText(find.byType(TextField).first, '迟到');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('home_search_cancel')));
+    await tester.pump();
+    expect(_feedOpacity(tester), 1.0, reason: '退出搜索不该压暗整列');
+
+    pending['迟到|null']!.complete(
+      _page(<Note>[_note('late', '迟到的结果')], hasMore: false),
+    );
+    await tester.pump();
+    expect(_feedOpacity(tester), 1.0, reason: '退出后晚到的结果也不该压暗整列');
+    expect(find.text('迟到的结果', findRichText: true), findsNothing);
+    expect(tester.takeException(), isNull);
 
     await _tearDown(tester);
   });
