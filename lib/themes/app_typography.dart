@@ -10,14 +10,14 @@ class AppTypography {
   static const double _baseHeadlineMedium = 28;
   static const double _baseHeadlineSmall = 24;
   static const double _baseTitleLarge = 22;
-  static const double _baseTitleMedium = 15; // 16→15（微信标准）
-  static const double _baseTitleSmall = 13; // 14→13
-  static const double _baseLabelLarge = 13; // 14→13
-  static const double _baseLabelMedium = 11; // 12→11
-  static const double _baseLabelSmall = 10; // 11→10
-  static const double _baseBodyLarge = 15; // 16→15（微信标准正文）
-  static const double _baseBodyMedium = 13; // 14→13
-  static const double _baseBodySmall = 11; // 12→11
+  static const double _baseTitleMedium = 15;
+  static const double _baseTitleSmall = 13;
+  static const double _baseLabelLarge = 13;
+  static const double _baseLabelMedium = 12;
+  static const double _baseLabelSmall = 11; // 不低于 11，10sp 中文太小
+  static const double _baseBodyLarge = 15;
+  static const double _baseBodyMedium = 14;
+  static const double _baseBodySmall = 12;
 
   // 字体权重
   static const FontWeight light = FontWeight.w300;
@@ -99,14 +99,14 @@ class AppTypography {
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseTitleMedium),
         fontWeight: medium,
         color: baseColor,
-        letterSpacing: 0.15,
+        letterSpacing: 0,
         height: 1.5,
       ),
       titleSmall: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseTitleSmall),
         fontWeight: medium,
         color: baseColor,
-        letterSpacing: 0.1,
+        letterSpacing: 0,
         height: 1.43,
       ),
 
@@ -115,21 +115,21 @@ class AppTypography {
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseLabelLarge),
         fontWeight: medium,
         color: baseColor,
-        letterSpacing: 0.1,
+        letterSpacing: 0,
         height: 1.43,
       ),
       labelMedium: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseLabelMedium),
         fontWeight: medium,
         color: baseColor,
-        letterSpacing: 0.5,
+        letterSpacing: 0,
         height: 1.33,
       ),
       labelSmall: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseLabelSmall),
         fontWeight: medium,
         color: baseColor,
-        letterSpacing: 0.5,
+        letterSpacing: 0,
         height: 1.45,
       ),
 
@@ -138,22 +138,22 @@ class AppTypography {
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseBodyLarge),
         fontWeight: regular,
         color: baseColor,
-        letterSpacing: 0.15,
-        height: 1.5,
+        letterSpacing: 0,
+        height: 1.55,
       ),
       bodyMedium: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseBodyMedium),
         fontWeight: regular,
         color: baseColor,
-        letterSpacing: 0.25,
-        height: 1.43,
+        letterSpacing: 0,
+        height: 1.5,
       ),
       bodySmall: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseBodySmall),
         fontWeight: regular,
         color: secondaryColor,
-        letterSpacing: 0.4,
-        height: 1.33,
+        letterSpacing: 0,
+        height: 1.45,
       ),
     );
   }
@@ -231,8 +231,8 @@ class AppTypography {
         ),
         fontWeight: fontWeight ?? regular,
         color: color,
-        letterSpacing: letterSpacing ?? 0.15,
-        height: height ?? 1.5,
+        letterSpacing: letterSpacing ?? 0,
+        height: height ?? 1.55,
       );
 
   static TextStyle getLabelStyle(
@@ -250,7 +250,7 @@ class AppTypography {
         ),
         fontWeight: fontWeight ?? medium,
         color: color,
-        letterSpacing: letterSpacing ?? 0.1,
+        letterSpacing: letterSpacing ?? 0,
         height: height ?? 1.43,
       );
 
@@ -265,7 +265,7 @@ class AppTypography {
             ResponsiveUtils.responsiveFontSize(context, isLarge ? 16.0 : 14.0),
         fontWeight: medium,
         color: color,
-        letterSpacing: 0.1,
+        letterSpacing: 0,
         height: 1.43,
       );
 
@@ -277,7 +277,7 @@ class AppTypography {
         fontSize: ResponsiveUtils.responsiveFontSize(context, 12),
         fontWeight: regular,
         color: color,
-        letterSpacing: 0.4,
+        letterSpacing: 0,
         height: 1.33,
       );
 

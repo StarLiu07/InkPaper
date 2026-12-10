@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/capsule_text_selection_toolbar.dart';
 
 void main() {
@@ -64,7 +65,7 @@ void main() {
 
     expect(
       tester.widget<Material>(findCapsule()).color,
-      const Color(0xFF252525),
+      AppTheme.darkCardColor,
     );
     expect(
       tester.widget<Text>(find.text('Copy')).style?.color,
