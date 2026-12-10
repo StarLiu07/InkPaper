@@ -27,7 +27,7 @@ class IOSDateTimePicker {
       builder: (BuildContext context) {
         final isDarkMode = Theme.of(context).brightness == Brightness.dark;
         final backgroundColor =
-            isDarkMode ? AppTheme.darkCardColor : Colors.white;
+            isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
         final textColor = isDarkMode
             ? AppTheme.darkTextPrimaryColor
             : AppTheme.textPrimaryColor;
@@ -45,13 +45,9 @@ class IOSDateTimePicker {
               color: backgroundColor,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDarkMode ? 0.5 : 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, -2),
-                ),
-              ],
+              border: Border.fromBorderSide(
+                AppTheme.hairlineBorder(isDarkMode),
+              ),
             ),
             child: SafeArea(
               child: Column(
@@ -139,7 +135,7 @@ class IOSDateTimePicker {
                               13,
                               color: secondaryColor,
                               fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
+                              letterSpacing: 0,
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -223,27 +219,27 @@ class IOSDateTimePicker {
       {
         'label': '1小时后',
         'time': now.add(const Duration(hours: 1)),
-        'icon': CupertinoIcons.time,
+        'icon': Icons.schedule_outlined,
       },
       {
         'label': '今晚8点',
         'time': DateTime(now.year, now.month, now.day, 20),
-        'icon': CupertinoIcons.moon_stars,
+        'icon': Icons.nights_stay_outlined,
       },
       {
         'label': '明早9点',
         'time': DateTime(now.year, now.month, now.day + 1, 9),
-        'icon': CupertinoIcons.sunrise,
+        'icon': Icons.wb_twilight_outlined,
       },
       {
         'label': '明晚8点',
         'time': DateTime(now.year, now.month, now.day + 1, 20),
-        'icon': CupertinoIcons.moon,
+        'icon': Icons.bedtime_outlined,
       },
       {
         'label': '下周一9点',
         'time': _getNextWeekday(now, DateTime.monday, 9),
-        'icon': CupertinoIcons.calendar,
+        'icon': Icons.calendar_today_outlined,
       },
     ];
 
@@ -316,12 +312,14 @@ class _QuickOptionChipState extends State<_QuickOptionChip> {
     final backgroundColor = widget.isSelected
         ? widget.primaryColor
         : (widget.isDarkMode
-            ? const Color(0xFF2C2C2E)
-            : const Color(0xFFF2F2F7));
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor);
 
     final textColor = widget.isSelected
         ? Colors.white
-        : (widget.isDarkMode ? Colors.white : Colors.black87);
+        : (widget.isDarkMode
+            ? AppTheme.darkTextPrimaryColor
+            : AppTheme.textPrimaryColor);
 
     final iconColor = widget.isSelected ? Colors.white : widget.primaryColor;
 
@@ -332,28 +330,19 @@ class _QuickOptionChipState extends State<_QuickOptionChip> {
       onTap: widget.onTap,
       child: AnimatedScale(
         scale: _isPressed ? 0.95 : 1.0,
-        duration: const Duration(milliseconds: 100),
+        duration: AppTheme.motionFast,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
             color: backgroundColor,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: widget.isSelected
-                  ? widget.primaryColor
-                  : (widget.isDarkMode
-                      ? Colors.white.withValues(alpha: 0.1)
-                      : Colors.black.withValues(alpha: 0.06)),
-              width: widget.isSelected ? 1.5 : 1,
-            ),
+            border: widget.isSelected
+                ? Border.all(color: widget.primaryColor)
+                : Border.fromBorderSide(
+                    AppTheme.hairlineBorder(widget.isDarkMode),
+                  ),
             boxShadow: widget.isSelected
-                ? [
-                    BoxShadow(
-                      color: widget.primaryColor.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
+                ? AppTheme.paperCardShadow(isDark: widget.isDarkMode)
                 : null,
           ),
           child: Row(

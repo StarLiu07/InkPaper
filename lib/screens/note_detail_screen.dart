@@ -467,18 +467,18 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     // 配色对齐全屏编辑器（note_editor.dart _buildEditor）：整页一张实色底，
     // 不再有「灰底 + 白色圆角卡」的容器层级
-    final surfaceColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final surfaceColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
-        ? (Colors.grey[600] ?? Colors.grey)
-        : (Colors.grey[800] ?? Colors.grey);
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
     // 底部时间条与首页卡片同一档灰，避免同一段时间在列表和详情里两种深浅。
     final timestampColor =
         isDarkMode ? AppTheme.darkTimestampColor : AppTheme.timestampColor;
-    final dividerColor = isDarkMode
-        ? Colors.grey[800] ?? Colors.grey.shade800
-        : Colors.grey[200] ?? Colors.grey.shade200;
+    final dividerColor =
+        isDarkMode ? AppTheme.darkDividerColor : AppTheme.dividerColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final hasMedia =
@@ -561,31 +561,20 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                 // AI 摘要卡片
                                 if (_showSummary)
                                   AnimatedContainer(
-                                    duration: const Duration(milliseconds: 300),
+                                    duration: AppTheme.motionNormal,
+                                    curve: AppTheme.motionCurve,
                                     margin: const EdgeInsets.only(bottom: 16),
                                     padding: const EdgeInsets.all(16),
                                     decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: isDarkMode
-                                            ? [
-                                                AppTheme.primaryColor
-                                                    .withValues(alpha: 0.1),
-                                                AppTheme.accentColor
-                                                    .withValues(alpha: 0.1),
-                                              ]
-                                            : [
-                                                AppTheme.primaryColor
-                                                    .withValues(alpha: 0.05),
-                                                AppTheme.accentColor
-                                                    .withValues(alpha: 0.05),
-                                              ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
+                                      color: isDarkMode
+                                          ? AppTheme.darkCardColor
+                                          : AppTheme.surfaceSubtleColor,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.fromBorderSide(
+                                        AppTheme.hairlineBorder(isDarkMode),
                                       ),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: iconColor.withValues(alpha: 0.3),
-                                        width: 1.5,
+                                      boxShadow: AppTheme.paperCardShadow(
+                                        isDark: isDarkMode,
                                       ),
                                     ),
                                     child: Column(
@@ -594,39 +583,29 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                       children: [
                                         Row(
                                           children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  colors: [
-                                                    iconColor,
-                                                    AppTheme.accentColor,
-                                                  ],
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                              ),
-                                              child: const Icon(
-                                                Icons.auto_awesome,
-                                                color: Colors.white,
-                                                size: 16,
-                                              ),
+                                            Icon(
+                                              Icons.summarize_outlined,
+                                              size: 18,
+                                              color: iconColor,
                                             ),
-                                            const SizedBox(width: 12),
+                                            const SizedBox(width: 8),
                                             Text(
                                               AppLocalizationsSimple.of(context)
                                                       ?.aiSummary ??
                                                   'AI Summary',
-                                              style: const TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.bold,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing: 0,
+                                                color: textColor,
                                               ),
                                             ),
                                             const Spacer(),
                                             IconButton(
-                                              icon: const Icon(
+                                              icon: Icon(
                                                 Icons.close,
                                                 size: 18,
+                                                color: secondaryTextColor,
                                               ),
                                               onPressed: () => setState(
                                                 () => _showSummary = false,
@@ -661,6 +640,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                                   style: TextStyle(
                                                     fontSize: 13,
                                                     color: secondaryTextColor,
+                                                    letterSpacing: 0,
                                                   ),
                                                 ),
                                               ],
@@ -672,6 +652,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                             style: TextStyle(
                                               fontSize: 14,
                                               height: 1.6,
+                                              letterSpacing: 0,
                                               color: textColor,
                                             ),
                                           ),
@@ -836,7 +817,9 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     required Color dividerColor,
   }) {
     final note = _note!;
-    final infoStyle = TextStyle(fontSize: 14, color: timestampColor);
+    final infoStyle = AppTextStyles.tabular(
+      TextStyle(fontSize: 12, height: 1.4, color: timestampColor),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -892,10 +875,13 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                 const SizedBox(width: 4),
                 Text(
                   DateFormat('MM-dd HH:mm').format(note.reminderTime!),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: iconColor,
-                    fontWeight: FontWeight.w500,
+                  style: AppTextStyles.tabular(
+                    TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: iconColor,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
