@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 
 import 'package:http/http.dart' as http;
 import 'package:inkpaper/config/app_config.dart';
@@ -53,7 +54,8 @@ class UpdateSource {
   /// 仍然保留，供显式传入的测试和关于页解锁后的备用下载源使用。
   ///
   /// 请求是开屏后台发起的，失败最多等一个 [AppConfig.updateCheckTimeout]，
-  /// 不会拖慢启动；没有备用源时失败会直接抛错，而不是悄悄换成别的仓库。
+  /// 不会拖慢启动；API 被限流时会改走同一仓库的公开 Release 页，不会换成
+  /// 别的仓库。
   static const List<UpdateSource> all = [github];
 
   static const UpdateSource gitee = UpdateSource(
@@ -266,12 +268,41 @@ class UpdateCheckService {
     http.Client? client,
     List<UpdateSource>? sources,
   })  : _client = client ?? http.Client(),
-        _sources = sources ?? UpdateSource.all;
+        _sources = sources ?? UpdateSource.all,
+        // 只有默认实例共享冷却：开屏自动检查与关于页手动检查各建一个 service，
+        // 不共享的话连点会把同一个 REST 限流窗口再撞一遍。注入 client 的调用
+        // （测试）各自持有冷却表，互不影响。
+        _restBackoff =
+            client == null ? _sharedRestBackoff : <String, _RestBackoff>{};
 
   static const Logger _log = Logger('UpdateCheck');
 
+  /// 确认限流后的 REST 冷却，键是 API 地址。
+  static final Map<String, _RestBackoff> _sharedRestBackoff =
+      <String, _RestBackoff>{};
+
+  /// 响应没有给出可用截止时间时的短暂退避。
+  static const Duration _defaultRateLimitBackoff = Duration(minutes: 1);
+
+  /// CI 发布的 tag 固定为 `vX.Y.Z`（release.yml 会校验与 pubspec 一致）。
+  static final RegExp _releaseTagPattern = RegExp(r'^v\d+\.\d+\.\d+$');
+
+  /// `releases/latest` 正常会用其中一种状态码跳转。
+  static const Set<int> _redirectStatusCodes = {
+    301,
+    302,
+    303,
+    307,
+    308,
+  };
+
+  /// 公开 Release 页的最新版地址；不经过 API，所以不受 API 限流影响。
+  static final Uri _publicLatestReleaseUri =
+      Uri.parse('${AppConfig.githubRepo}/releases/latest');
+
   final http.Client _client;
   final List<UpdateSource> _sources;
+  final Map<String, _RestBackoff> _restBackoff;
 
   /// 检查更新；所有数据源都失败时抛 [UpdateCheckException]。
   Future<UpdateCheckResult> check() async {
@@ -291,6 +322,22 @@ class UpdateCheckService {
   }
 
   Future<UpdateCheckResult> _checkFrom(UpdateSource source) async {
+    final isPersonalForkGitHub = source.apiUrl == UpdateSource.github.apiUrl;
+
+    if (isPersonalForkGitHub) {
+      final blocked = _restBackoff[source.apiUrl];
+      if (blocked != null) {
+        if (blocked.until.isAfter(DateTime.now())) {
+          _log.info(
+            'GitHub REST is cooling down, checking public release page',
+            data: {'until': blocked.until.toIso8601String()},
+          );
+          return _checkPublicReleasePage(source, restError: blocked.error);
+        }
+        _restBackoff.remove(source.apiUrl);
+      }
+    }
+
     final uri = Uri.parse(source.apiUrl);
     http.Response response;
     try {
@@ -308,8 +355,27 @@ class UpdateCheckService {
     }
 
     // 未认证的 GitHub API 按 IP 限流（60 次/小时），触发时是 403 / 429。
+    // 只有确认限流才显示「频繁」：GitHub 的普通 403 更可能是访问受限。
     if (response.statusCode == 403 || response.statusCode == 429) {
-      throw const UpdateCheckException('请求过于频繁，请稍后再试');
+      if (!isPersonalForkGitHub) {
+        throw const UpdateCheckException('请求过于频繁，请稍后再试');
+      }
+      final rateLimited =
+          response.statusCode == 429 || _hasRateLimitEvidence(response);
+      final error = rateLimited
+          ? const UpdateCheckException('请求过于频繁，请稍后再试')
+          : const UpdateCheckException('访问受限（HTTP 403），请稍后再试');
+      if (rateLimited) {
+        final deadline = _rateLimitDeadline(response);
+        _restBackoff.update(
+          source.apiUrl,
+          (current) => deadline.isAfter(current.until)
+              ? _RestBackoff(deadline, error)
+              : current,
+          ifAbsent: () => _RestBackoff(deadline, error),
+        );
+      }
+      return _checkPublicReleasePage(source, restError: error);
     }
     if (response.statusCode == 404) {
       throw const UpdateCheckException('仓库还没有已发布的正式版本');
@@ -347,5 +413,159 @@ class UpdateCheckService {
     return result;
   }
 
+  /// 公开 Release 页兜底：REST 被限流时仍能拿到最新版本。
+  ///
+  /// 只认同仓库 `https://github.com/StarLiu07/InkPaper/releases/tag/vX.Y.Z`
+  /// 的跳转，既防跨站/跨仓库跳转，也保证 tag 符合发布工作流的命名约定。
+  /// 兜底失败时抛出 [restError]，保留原始 API 错误作为面向用户的诊断。
+  Future<UpdateCheckResult> _checkPublicReleasePage(
+    UpdateSource source, {
+    required UpdateCheckException restError,
+  }) async {
+    try {
+      final response = await _sendHead(_publicLatestReleaseUri);
+      final location = response.headers['location'];
+      // 不依赖 isRedirect：MockClient 构造的 3xx 响应默认不会带上该标记。
+      final tag =
+          _redirectStatusCodes.contains(response.statusCode) && location != null
+              ? _releaseTagFromRedirect(_publicLatestReleaseUri, location)
+              : null;
+      if (tag == null) {
+        throw UpdateCheckException(
+          '公开更新页返回异常（HTTP ${response.statusCode}）',
+        );
+      }
+
+      final result = parseLatestRelease(
+        {'tag_name': tag},
+        currentVersion: AppInfoService.version,
+        source: source,
+      );
+      _log.info(
+        'Checked latest release from public page',
+        data: {
+          'source': source.id,
+          'latest': result.latestVersion,
+          'hasUpdate': result.hasUpdate,
+        },
+      );
+      return result;
+    } on UpdateCheckException catch (e) {
+      _log.warning(
+        'Public release page fallback failed',
+        data: {'source': source.id, 'error': e.message},
+      );
+      throw restError;
+    }
+  }
+
+  /// HEAD 公开页拿跳转地址，超时/网络错误统一转成 [UpdateCheckException]。
+  Future<http.Response> _sendHead(Uri uri) async {
+    try {
+      final request = http.Request('HEAD', uri)
+        ..followRedirects = false
+        ..headers['User-Agent'] = AppInfoService.userAgent;
+      return await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(AppConfig.updateCheckTimeout);
+    } on TimeoutException catch (e) {
+      throw UpdateCheckException('请求超时，请稍后重试', cause: e);
+    } on Object catch (e) {
+      throw UpdateCheckException('网络请求失败，请检查网络后重试', cause: e);
+    }
+  }
+
+  /// 从相对/绝对 Location 中提取合法 tag；不合法返回 null。
+  static String? _releaseTagFromRedirect(Uri base, String location) {
+    final Uri target;
+    try {
+      target = base.resolve(location.trim());
+    } on FormatException {
+      return null;
+    }
+    if (target.scheme != 'https' || target.host != 'github.com') {
+      return null;
+    }
+    if (target.hasQuery || target.hasFragment) {
+      return null;
+    }
+
+    final repo = Uri.parse(AppConfig.githubRepo).pathSegments;
+    final segments = target.pathSegments;
+    if (segments.length != repo.length + 3) {
+      return null;
+    }
+    for (var i = 0; i < repo.length; i++) {
+      if (segments[i] != repo[i]) {
+        return null;
+      }
+    }
+    if (segments[repo.length] != 'releases' ||
+        segments[repo.length + 1] != 'tag') {
+      return null;
+    }
+
+    final tag = segments.last;
+    return _releaseTagPattern.hasMatch(tag) ? tag : null;
+  }
+
+  /// 429 / 403 是否真的带限流证据；普通 403 不算。
+  static bool _hasRateLimitEvidence(http.Response response) {
+    if (response.headers['x-ratelimit-remaining']?.trim() == '0') {
+      return true;
+    }
+    if ((response.headers['retry-after']?.trim() ?? '').isNotEmpty) {
+      return true;
+    }
+    final body =
+        utf8.decode(response.bodyBytes, allowMalformed: true).toLowerCase();
+    return body.contains('rate limit') || body.contains('too many requests');
+  }
+
+  /// 取 Retry-After 与 x-ratelimit-reset 中较晚的有效截止时间。
+  static DateTime _rateLimitDeadline(http.Response response) {
+    final now = DateTime.now().toUtc();
+    DateTime? deadline;
+
+    final retryAfter = response.headers['retry-after']?.trim() ?? '';
+    if (retryAfter.isNotEmpty) {
+      final seconds = int.tryParse(retryAfter);
+      if (seconds != null) {
+        deadline = now.add(Duration(seconds: seconds));
+      } else {
+        try {
+          deadline = HttpDate.parse(retryAfter);
+        } on Object {
+          // 解析不了就当没有这个头，走下面的短暂退避。
+        }
+      }
+    }
+
+    final reset = int.tryParse(
+      response.headers['x-ratelimit-reset']?.trim() ?? '',
+    );
+    if (reset != null) {
+      final resetAt =
+          DateTime.fromMillisecondsSinceEpoch(reset * 1000, isUtc: true);
+      if (deadline == null || resetAt.isAfter(deadline)) {
+        deadline = resetAt;
+      }
+    }
+
+    if (deadline != null && deadline.isAfter(now)) {
+      return deadline;
+    }
+    return now.add(_defaultRateLimitBackoff);
+  }
+
   void dispose() => _client.close();
+}
+
+/// 一次确认限流的冷却记录。
+class _RestBackoff {
+  const _RestBackoff(this.until, this.error);
+
+  final DateTime until;
+  final UpdateCheckException error;
 }
