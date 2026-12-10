@@ -160,7 +160,13 @@ void main() {
     });
 
     test('maps rate limiting to a readable message', () async {
-      final client = MockClient((request) async => http.Response('', 403));
+      final client = MockClient(
+        (request) async => http.Response(
+          '',
+          403,
+          headers: const {'x-ratelimit-remaining': '0'},
+        ),
+      );
       final service = UpdateCheckService(client: client);
       addTearDown(service.dispose);
 
@@ -330,6 +336,300 @@ void main() {
       expect(api.host, repo.host);
       expect(api.pathSegments.sublist(3, 5), repo.pathSegments);
       expect(api.pathSegments.last, 'latest');
+    });
+  });
+
+  group('GitHub 限流时的公开页兜底', () {
+    const apiUrl =
+        'https://api.github.com/repos/StarLiu07/InkPaper/releases/latest';
+    const publicUrl = 'https://github.com/StarLiu07/InkPaper/releases/latest';
+    const tagUrl =
+        'https://github.com/StarLiu07/InkPaper/releases/tag/v1.1.161';
+    const apkUrl = 'https://github.com/StarLiu07/InkPaper/releases/download/'
+        'v1.1.161/InkPaper-v1.1.161-android.apk';
+
+    MockClient clientFor(
+      List<String> calls, {
+      int apiStatus = 403,
+      Map<String, String> apiHeaders = const {
+        'x-ratelimit-remaining': '0',
+      },
+      String apiBody = '{"message":"API rate limit exceeded for 1.2.3.4."}',
+      String location = tagUrl,
+      http.Response? publicResponse,
+      List<bool>? headRedirectFlags,
+    }) =>
+        MockClient((request) async {
+          calls.add('${request.method} ${request.url}');
+          if (request.url.toString() == apiUrl) {
+            return http.Response(apiBody, apiStatus, headers: apiHeaders);
+          }
+          if (request.url.toString() == publicUrl && request.method == 'HEAD') {
+            headRedirectFlags?.add(request.followRedirects);
+            return publicResponse ??
+                http.Response('', 302, headers: {'location': location});
+          }
+          return http.Response('unexpected', 500);
+        });
+
+    test('403 限流时从公开 Release 页解析版本与同 tag 的 APK', () async {
+      final calls = <String>[];
+      final headRedirectFlags = <bool>[];
+      final service = UpdateCheckService(
+        client: clientFor(calls, headRedirectFlags: headRedirectFlags),
+      );
+      addTearDown(service.dispose);
+
+      final result = await service.check();
+
+      expect(calls, ['GET $apiUrl', 'HEAD $publicUrl']);
+      expect(headRedirectFlags, [false]);
+      expect(result.sourceId, 'github');
+      expect(result.latestVersion, '1.1.161');
+      expect(result.hasUpdate, isTrue);
+      expect(result.releasePageUrl.toString(), tagUrl);
+      expect(result.apkDownloadUrl.toString(), apkUrl);
+      expect(result.apkSizeBytes, isNull);
+      expect(result.releaseNotes, isEmpty);
+      expect(result.releaseName, 'v1.1.161');
+      expect(result.publishedAt, isNull);
+    });
+
+    test('接受同仓库的相对 Location', () async {
+      final calls = <String>[];
+      final service = UpdateCheckService(
+        client: clientFor(
+          calls,
+          location: '/StarLiu07/InkPaper/releases/tag/v1.1.161',
+        ),
+      );
+      addTearDown(service.dispose);
+
+      final result = await service.check();
+
+      expect(result.latestVersion, '1.1.161');
+      expect(result.apkDownloadUrl.toString(), apkUrl);
+    });
+
+    test('限流退避窗口内重复检查只走公开页', () async {
+      final calls = <String>[];
+      final service = UpdateCheckService(
+        client: clientFor(
+          calls,
+          apiHeaders: const {
+            'retry-after': '120',
+            'x-ratelimit-remaining': '0',
+          },
+        ),
+      );
+      addTearDown(service.dispose);
+
+      await service.check();
+      calls.clear();
+      final result = await service.check();
+
+      expect(calls, ['HEAD $publicUrl']);
+      expect(result.latestVersion, '1.1.161');
+    });
+
+    test('缺失或过期的截止时间也给短暂退避', () async {
+      final headerCases = <Map<String, String>>[
+        const {'x-ratelimit-remaining': '0'},
+        const {'retry-after': '0', 'x-ratelimit-reset': '1'},
+      ];
+      for (final headers in headerCases) {
+        final calls = <String>[];
+        final service = UpdateCheckService(
+          client: clientFor(calls, apiHeaders: headers),
+        );
+        addTearDown(service.dispose);
+
+        await service.check();
+        calls.clear();
+        await service.check();
+
+        expect(calls, ['HEAD $publicUrl'], reason: '$headers');
+      }
+    });
+
+    test('Retry-After 与 x-ratelimit-reset 取较晚者', () async {
+      final reset = DateTime.now()
+              .add(const Duration(seconds: 120))
+              .millisecondsSinceEpoch ~/
+          1000;
+      final calls = <String>[];
+      final client = MockClient((request) async {
+        calls.add('${request.method} ${request.url}');
+        if (request.url.toString() == apiUrl) {
+          return http.Response(
+            '{"message":"API rate limit exceeded"}',
+            429,
+            headers: {'retry-after': '1', 'x-ratelimit-reset': '$reset'},
+          );
+        }
+        return http.Response('', 302, headers: const {'location': tagUrl});
+      });
+      final service = UpdateCheckService(client: client);
+      addTearDown(service.dispose);
+
+      await service.check();
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      calls.clear();
+      final result = await service.check();
+
+      expect(calls, ['HEAD $publicUrl']);
+      expect(result.latestVersion, '1.1.161');
+    });
+
+    test('非 GitHub 源不接受公开页兜底', () async {
+      final calls = <String>[];
+      final client = MockClient((request) async {
+        calls.add('${request.method} ${request.url}');
+        return http.Response('{"message":"API rate limit exceeded"}', 403);
+      });
+      final service = UpdateCheckService(
+        client: client,
+        sources: const [UpdateSource.gitee],
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(service.check(), throwsA(isA<UpdateCheckException>()));
+
+      expect(calls, ['GET ${AppConfig.giteeLatestReleaseApi}']);
+    });
+
+    test('退避到期后恢复 REST 优先', () async {
+      final calls = <String>[];
+      var apiCalls = 0;
+      final client = MockClient((request) async {
+        calls.add('${request.method} ${request.url}');
+        if (request.url.toString() == apiUrl) {
+          apiCalls++;
+          if (apiCalls == 1) {
+            return http.Response(
+              '{"message":"API rate limit exceeded"}',
+              429,
+              headers: const {'retry-after': '1'},
+            );
+          }
+          return http.Response.bytes(
+            utf8.encode(jsonEncode(_releasePayload())),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('', 302, headers: const {'location': tagUrl});
+      });
+      final service = UpdateCheckService(client: client);
+      addTearDown(service.dispose);
+
+      await service.check();
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      final result = await service.check();
+
+      expect(calls, ['GET $apiUrl', 'HEAD $publicUrl', 'GET $apiUrl']);
+      expect(result.latestVersion, '1.1.69');
+      expect(result.releaseNotes, isNotEmpty);
+    });
+
+    test('单纯 403 显示访问受限，429 与限流证据显示频繁', () async {
+      Future<String> messageFor({
+        required int status,
+        required Map<String, String> headers,
+        String body = '{"message":"Forbidden"}',
+      }) async {
+        final calls = <String>[];
+        final service = UpdateCheckService(
+          client: clientFor(
+            calls,
+            apiStatus: status,
+            apiHeaders: headers,
+            apiBody: body,
+            publicResponse: http.Response('', 500),
+          ),
+        );
+        addTearDown(service.dispose);
+        try {
+          await service.check();
+          fail('应当抛错');
+        } on UpdateCheckException catch (e) {
+          expect(calls, ['GET $apiUrl', 'HEAD $publicUrl']);
+          return e.message;
+        }
+      }
+
+      expect(
+        await messageFor(status: 403, headers: const {}),
+        contains('访问受限'),
+      );
+      expect(
+        await messageFor(
+          status: 403,
+          headers: const {'x-ratelimit-remaining': '0'},
+        ),
+        contains('频繁'),
+      );
+      expect(
+        await messageFor(
+          status: 429,
+          headers: const {'retry-after': '30'},
+        ),
+        contains('频繁'),
+      );
+    });
+
+    test('拒绝跨仓库、跨站、非正式版等非法跳转', () async {
+      final invalidLocations = <String>[
+        'https://github.com/Somebody/InkPaper/releases/tag/v1.1.161',
+        'https://example.com/StarLiu07/InkPaper/releases/tag/v1.1.161',
+        'http://github.com/StarLiu07/InkPaper/releases/tag/v1.1.161',
+        '/StarLiu07/InkPaper/releases/tag/nightly',
+        '/StarLiu07/InkPaper/releases/tag/v1.1.161/assets',
+        '/StarLiu07/InkPaper/releases/tag/v1.1.161?from=latest',
+        '/Somebody/InkPaper/releases/tag/v1.1.161',
+      ];
+      for (final location in invalidLocations) {
+        final calls = <String>[];
+        final service = UpdateCheckService(
+          client: clientFor(calls, apiStatus: 429, location: location),
+        );
+        addTearDown(service.dispose);
+
+        await expectLater(
+          service.check(),
+          throwsA(
+            isA<UpdateCheckException>().having(
+              (e) => e.message,
+              'message',
+              contains('频繁'),
+            ),
+          ),
+          reason: location,
+        );
+      }
+    });
+
+    test('公开页没有 Location 时不采用', () async {
+      final calls = <String>[];
+      final service = UpdateCheckService(
+        client: clientFor(
+          calls,
+          apiStatus: 429,
+          publicResponse: http.Response('', 302),
+        ),
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(
+        service.check(),
+        throwsA(
+          isA<UpdateCheckException>().having(
+            (e) => e.message,
+            'message',
+            contains('频繁'),
+          ),
+        ),
+      );
     });
   });
 
