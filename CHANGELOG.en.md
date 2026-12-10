@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.160] - 2026-12-10
+
+### Improved
+
+- **Paper-and-ink visual refresh**: Unified warm paper light and deep ink dark tones across screens.
+- **Typography and spacing**: Refined Chinese spacing and tabular numbers across cards, sidebar, and heatmap.
+- **Cleaner icons and copy**: Simplified gradients, icons, share cards, and wording across secondary screens.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
 ## [1.1.159] - 2026-12-08
 
 ### Improved
