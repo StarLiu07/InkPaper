@@ -33,7 +33,7 @@ class CompactMenuSwitch extends StatelessWidget {
         activeTrackColor:
             isDark ? const Color(0xFF408873) : AppTheme.primaryColor,
         inactiveTrackColor:
-            isDark ? const Color(0xFF525B58) : const Color(0xFFD1DAD5),
+            isDark ? AppTheme.darkTextTertiaryColor : AppTheme.dividerColor,
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       ),
     );
@@ -62,7 +62,7 @@ class MenuSwitch extends StatelessWidget {
     return MergeSemantics(
       child: ListTile(
         visualDensity: menuListDensity,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         leading: Icon(icon, color: foreground.withValues(alpha: 0.84)),
         title: Text(title),
         subtitle: Text(
@@ -86,12 +86,12 @@ class MenuSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: Text(
               title,
               style: theme.textTheme.labelLarge?.copyWith(
@@ -135,7 +135,7 @@ class MenuRow extends StatelessWidget {
     final value = this.value;
     return ListTile(
       visualDensity: menuListDensity,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading:
           Icon(icon, color: iconColor ?? foreground.withValues(alpha: 0.84)),
       title: Text(title),

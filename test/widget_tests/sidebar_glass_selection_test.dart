@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,7 +34,7 @@ void main() {
 
   testWidgets('SBG-01 只有选中项带浅绿平面底色', (tester) async {
     await tester.pumpWidget(_wrap('/'));
-    // 级联入场动画最长 300 + index * 50ms，等它跑完
+    // 侧栏已不再播逐项入场动画，推一帧让首帧布局稳定即可
     await tester.pump(const Duration(milliseconds: 1200));
 
     expect(find.text('全部笔记'), findsOneWidget);
@@ -54,8 +55,11 @@ void main() {
 
     final row = tester.widget<Container>(find.byKey(_selectedRow));
     final decoration = row.decoration! as BoxDecoration;
-    expect(decoration.color, const Color(0xFFE5F4EC));
-    expect(decoration.borderRadius, BorderRadius.circular(10));
+    expect(
+      decoration.color,
+      AppTheme.primaryColor.withValues(alpha: 0.10),
+    );
+    expect(decoration.borderRadius, BorderRadius.circular(8));
     expect(decoration.gradient, isNull);
     expect(decoration.boxShadow, isNull);
 

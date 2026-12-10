@@ -1182,7 +1182,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   static const double _shortcutPillInnerPadding = 16;
 
   /// 图标与文字之间的间隔。
-  static const double _shortcutPillIconGap = 6;
+  static const double _shortcutPillIconGap = 8;
 
   /// 胶囊里图标的边长。
   static const double _shortcutPillIconSize = 16;
@@ -1204,7 +1204,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final fillColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final fillColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    final iconColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
 
     final entries = _shortcutPillEntries(context);
     final perRow = (entries.length / _shortcutPillRows).ceil();
@@ -1237,6 +1241,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       icon: entries[i].icon,
                       fillColor: fillColor,
                       textColor: textColor,
+                      iconColor: iconColor,
                       onTap: () => context.push(entries[i].route),
                     ),
                   ),
@@ -1257,7 +1262,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return <({String label, IconData icon, String route})>[
       (
         label: l10n?.aiInsight ?? 'AI 洞察',
-        icon: Icons.auto_awesome_outlined,
+        icon: Icons.insights_outlined,
         route: '/ai-insight',
       ),
       (
@@ -1307,8 +1312,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     required IconData icon,
     required Color fillColor,
     required Color textColor,
+    required Color iconColor,
     required VoidCallback onTap,
   }) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final radius = BorderRadius.circular(12);
     return SizedBox(
       // 尺寸全部走上面那组常量：_shortcutPillIntrinsicWidth 量的是同一套数字，
@@ -1316,7 +1323,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       height: _shortcutPillRowHeight,
       child: Material(
         color: fillColor,
-        borderRadius: radius,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: AppTheme.hairlineBorder(isDarkMode),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -1328,7 +1338,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: _shortcutPillIconSize, color: textColor),
+                Icon(icon, size: _shortcutPillIconSize, color: iconColor),
                 const SizedBox(width: _shortcutPillIconGap),
                 Flexible(
                   child: Text(
@@ -1831,8 +1841,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildNotificationBannerBody(BuildContext context, int unreadCount) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
-    // 设置颜色 - 使用卡片背景色和应用主题强调色
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    // 设置颜色 - 纸墨表面 + 发丝描边，不再额外叠阴影
+    final backgroundColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final iconColor = textColor;
@@ -1853,14 +1864,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             decoration: BoxDecoration(
               color: backgroundColor,
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.05),
-                  offset: const Offset(0, 1),
-                  blurRadius: 3,
-                ),
-              ],
+              border: Border.fromBorderSide(
+                AppTheme.hairlineBorder(isDarkMode),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(
@@ -1988,7 +1994,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Widget _buildEmptyState() {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -1996,7 +2003,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         : AppTheme.textSecondaryColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final cardShadow = AppTheme.neuCardShadow(isDark: isDarkMode);
+    final cardShadow = AppTheme.paperCardShadow(isDark: isDarkMode);
 
     return Center(
       child: Column(
@@ -2009,6 +2016,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(60),
+              border: Border.fromBorderSide(
+                AppTheme.hairlineBorder(isDarkMode),
+              ),
               boxShadow: cardShadow,
             ),
             child: Center(
@@ -2030,7 +2040,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ),
           const SizedBox(height: 12),
           Text(
-            AppLocalizationsSimple.of(context)?.clickToCreate ?? '点击右下角的按钮开始创建',
+            _emptyFeedHint(context),
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
               color: secondaryTextColor,
@@ -2039,6 +2050,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ],
       ),
     );
+  }
+
+  /// 首页空态文案。
+  ///
+  /// l10n 里的旧文案还指着「右下角按钮」，而记录入口已经改成底部输入条；
+  /// 中文按当前界面给，其他语言继续用现有译文。
+  String _emptyFeedHint(BuildContext context) {
+    if (Localizations.localeOf(context).languageCode == 'zh') {
+      return '点击底部输入框开始记录';
+    }
+    return AppLocalizationsSimple.of(context)?.clickToCreate ?? '点击底部输入框开始记录';
   }
 
   /// 首屏数据尚未就绪时的占位骨架。
@@ -2132,7 +2154,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor =
         isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -2257,12 +2280,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
             Expanded(
-              // 高度必须给死：搜索框 42、标题行约 36，交叉淡入的那 220ms 里
+              // 高度必须给死：搜索框 40、标题行约 36，交叉淡入的那 220ms 里
               // 新旧两个 child 同时存在，Stack 按较高者撑开、随后又缩回去。
               // 表现就是输入框先往下「弹一下」再落位——用户说的「不是一次
-              // 定位的」就是这个。外层钉死 42，切换期间高度恒定。
+              // 定位的」就是这个。外层钉死 40，切换期间高度恒定。
               child: SizedBox(
-                height: 42,
+                height: 40,
                 child: AnimatedSwitcher(
                   duration: _searchTransition,
                   switchInCurve: Curves.easeOutCubic,
@@ -2282,14 +2305,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   child: _isSearchActive
                       ? Container(
                           key: const ValueKey('home_search_field'),
-                          height: 42,
+                          height: 40,
                           decoration: BoxDecoration(
                             color: cardColor,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : Colors.black.withValues(alpha: 0.06),
+                            border: Border.fromBorderSide(
+                              AppTheme.hairlineBorder(isDarkMode),
                             ),
                           ),
                           child: TextField(
@@ -2328,7 +2349,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               border: InputBorder.none,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
-                                vertical: 10,
+                                vertical: 8,
                               ),
                             ),
                             style: TextStyle(
@@ -2346,9 +2367,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             key: _titleAnchorKey,
                             // 文字与列表内容左边缘对齐，不再额外缩进
                             padding: const EdgeInsets.only(
-                              right: 6,
-                              top: 6,
-                              bottom: 6,
+                              right: 8,
+                              top: 8,
+                              bottom: 8,
                             ),
                             decoration: BoxDecoration(
                               color: Colors.transparent,
@@ -2977,7 +2998,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Row(
         children: [
           Icon(

@@ -113,12 +113,12 @@ class _NoteCardState extends State<NoteCard>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 150),
+      duration: AppTheme.motionFast,
     );
     // 0 → 1 表示「按下程度」。旧值 1 → 0.98 会让两端的缩放差只有 0.0006，
     // 实际表现是卡片恒定居中缩小 3%，点按时几乎没有反馈。
     _scaleAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+      CurvedAnimation(parent: _controller, curve: AppTheme.motionCurve),
     );
   }
 
@@ -175,7 +175,7 @@ class _NoteCardState extends State<NoteCard>
             );
 
         // 计算图片网格尺寸
-        const spacing = 6.0;
+        const spacing = 4.0;
         final imageWidth = (availableWidth - spacing * 2) / 3;
         final imageCount = imagePaths.length > 9 ? 9 : imagePaths.length;
         final rowsNeeded = ((imageCount - 1) ~/ 3 + 1).clamp(0, 3);
@@ -753,23 +753,14 @@ class _NoteCardState extends State<NoteCard>
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final cardShadow = isDarkMode
-        ? null
-        : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.025),
-              blurRadius: 6,
-              offset: const Offset(0, 1),
-            ),
-          ];
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    final cardShadow = AppTheme.paperCardShadow(isDark: isDarkMode);
     // 圆角对齐 flomo：卡片=cornerRadiusLarge(12)，图片=cornerRadiusMedium(6)
     final cardRadius = BorderRadius.circular(12);
     final borderColor = widget.isPinned
         ? AppTheme.primaryColor.withValues(alpha: isDarkMode ? 0.5 : 0.32)
-        : (isDarkMode
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.05));
+        : AppTheme.hairlineColor(isDarkMode);
 
     return Container(
       // 间距对齐 flomo：左右 12dp，卡片之间 8dp（flomo 的卡片是紧贴的窄缝）
@@ -838,7 +829,7 @@ class _NoteCardState extends State<NoteCard>
   Widget _buildCardBody({
     required Color cardColor,
     required BorderRadius cardRadius,
-    required List<BoxShadow>? cardShadow,
+    required List<BoxShadow> cardShadow,
     required Color borderColor,
     required bool isDarkMode,
   }) {
@@ -856,14 +847,14 @@ class _NoteCardState extends State<NoteCard>
           boxShadow: cardShadow,
           border: Border.all(
             color: borderColor,
-            width: widget.isPinned ? 1 : 0.5,
+            width: widget.isPinned ? 1 : 0.75,
           ),
         ),
         child: ClipRRect(
           borderRadius: cardRadius,
           child: Padding(
-            // 顶部收窄：时间行本身很薄，14 的留白会把正文整体压下去
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            // 顶部收窄：时间行本身很薄，12 的留白已经够把正文托住
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -873,15 +864,17 @@ class _NoteCardState extends State<NoteCard>
                   children: [
                     Text(
                       formatNoteTimestamp(widget.timestamp),
-                      style: TextStyle(
-                        // 对齐 flomo：fontTiny 10sp + textSubtle(#949494)，比正文更小更细
-                        fontSize: 10,
-                        height: 1.1,
-                        fontWeight: FontWeight.w300,
-                        letterSpacing: 0.2,
-                        color: isDarkMode
-                            ? AppTheme.darkTimestampColor
-                            : AppTheme.timestampColor,
+                      style: AppTextStyles.tabular(
+                        TextStyle(
+                          // 对齐 flomo：fontTiny 档，比正文更小更安静
+                          fontSize: 11,
+                          height: 1.1,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0,
+                          color: isDarkMode
+                              ? AppTheme.darkTimestampColor
+                              : AppTheme.timestampColor,
+                        ),
                       ),
                     ),
                     Builder(
@@ -1007,7 +1000,7 @@ class _NoteCardState extends State<NoteCard>
               borderRadius: BorderRadius.circular(4),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                margin: const EdgeInsets.only(right: 6),
+                margin: const EdgeInsets.only(right: 8),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1016,13 +1009,15 @@ class _NoteCardState extends State<NoteCard>
                       size: 12,
                       color: referenceColor,
                     ),
-                    const SizedBox(width: 3),
+                    const SizedBox(width: 4),
                     Text(
                       '${outgoingRefs.length}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: referenceColor,
+                      style: AppTextStyles.tabular(
+                        TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: referenceColor,
+                        ),
                       ),
                     ),
                   ],
@@ -1045,13 +1040,15 @@ class _NoteCardState extends State<NoteCard>
                       size: 12,
                       color: referenceColor,
                     ),
-                    const SizedBox(width: 3),
+                    const SizedBox(width: 4),
                     Text(
                       '${incomingRefs.length}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: referenceColor,
+                      style: AppTextStyles.tabular(
+                        TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: referenceColor,
+                        ),
                       ),
                     ),
                   ],
