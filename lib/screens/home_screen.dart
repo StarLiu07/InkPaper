@@ -172,22 +172,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 第一层拉满（快捷入口完全露出）之后，再往下拉这么远才触发刷新。
   static const double _refreshPullSpan = 110;
 
-  /// 搜索态三处位移（抽屉收起、标题↔搜索框、右侧图标↔取消）共用同一组
-  /// 时长与曲线，整体才像一次动作；分开配曲线会各走各的，看着发飘。
-  static const Duration _searchTransition = Duration(milliseconds: 220);
-
-  /// 抽屉按钮的固有尺寸。AnimatedContainer 只做横向收放，高度必须给死——
-  /// AppBar 的 title 槽位高约束是无限的，宽度动画带上无限高度会让里面的
-  /// OverflowBox 撑到 Infinity。
+  /// 抽屉按钮的固有尺寸。搜索态只改外层宽度，高度必须给死——
+  /// AppBar 的 title 槽位高约束是无限的，宽度收紧时若带着无限高度，
+  /// 里面的 OverflowBox 会按 fit=max 撑到 Infinity。
   static const double _drawerButtonExtent = 48;
 
-  /// 信息流「换源」时的一点淡起。
-  ///
-  /// 这里不能把 ListView 塞进 AnimatedSwitcher：切换期间新旧两个 ListView
-  /// 会同时挂到同一个 _scrollController 上，直接触发 assert。所以只在外面
-  /// 挂一层 FadeTransition，靠重播 value 表达「这一块内容换过了」。
-  late final AnimationController _feedFadeController;
-  late final Animation<double> _feedFade;
   SortOrder _currentSortOrder = SortOrder.newest;
 
   /// 正在播放「从右往左退出」的行。
@@ -281,15 +270,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     // 📝 欢迎笔记：时间取首次构建时刻，列表为空时展示
     _welcomeNoteTime = DateTime.now();
-
-    // 静置态是不透明的，只在换源时重播一次
-    _feedFadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 200),
-    )..value = 1;
-    _feedFade = Tween<double>(begin: 0.35, end: 1).animate(
-      CurvedAnimation(parent: _feedFadeController, curve: Curves.easeOut),
-    );
 
     // 🕰️ 那年今日：首帧之后异步查库，避免阻塞启动
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -410,7 +390,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _resetSearchPaging();
     });
     FocusScope.of(context).unfocus(); // 收起键盘
-    _replayFeedFade();
   }
 
   void _enterSearch() {
@@ -422,10 +401,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     setState(() {
       _isSearchActive = true;
     });
-    _replayFeedFade();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && _isSearchActive) {
         _searchFocusNode.requestFocus();
       }
     });
@@ -435,17 +413,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _searchController.clear();
     _searchDebounceTimer?.cancel();
     _searchRequestSeq++;
-    final hadResults = _searchResults.isNotEmpty;
     setState(() {
       _searchResults = <Note>[];
       _isSearchLoading = false;
       _resetSearchPaging();
     });
     _searchFocusNode.requestFocus();
-    // 清空输入会把列表从「结果」切回全部笔记，整块内容换了才淡一下
-    if (hadResults) {
-      _replayFeedFade();
-    }
   }
 
   void _dismissSearchKeyboard() {
@@ -454,29 +427,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
-  /// 换源那一帧把信息流从半透明拉到不透明，替代没法做的整块交叉淡入。
-  void _replayFeedFade() {
-    if (!mounted) {
-      return;
-    }
-    _feedFadeController.forward(from: 0);
-  }
-
   void _handleSearchChanged(String query) {
     final normalizedQuery = query.trim();
     _searchDebounceTimer?.cancel();
     final requestSeq = ++_searchRequestSeq;
 
     if (normalizedQuery.isEmpty) {
-      final hadResults = _searchResults.isNotEmpty;
       setState(() {
         _searchResults = <Note>[];
         _isSearchLoading = false;
         _resetSearchPaging();
       });
-      if (hadResults) {
-        _replayFeedFade();
-      }
       return;
     }
 
@@ -492,7 +453,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         if (!mounted || requestSeq != _searchRequestSeq) {
           return;
         }
-        final hadResults = _searchResults.isNotEmpty;
         // 首批同样原样收下：查询飞行途中被删掉的条目要留着，渲染时由
         // `_visibleSearchResults` 藏起来（撤销之后它还得回来）。`toList` 是
         // 为了拿到可增长的容器 —— 结果列表后续一直做增删。
@@ -507,11 +467,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _isSearchLoadingMore = false;
           _searchLoadMoreFailed = false;
         });
-        // 只在「有结果 ↔ 无结果」那一下淡起：逐字输入时结果集是连续的，
-        // 每条都播一次会闪。
-        if (hadResults != _visibleSearchResults(appProvider).isNotEmpty) {
-          _replayFeedFade();
-        }
         // 结果没把首屏填满时用户没法下滑，直接在下一帧补一页。
         _scheduleSearchFill(appProvider);
       } on Object catch (e) {
@@ -840,7 +795,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _searchController.dispose();
     _searchFocusNode.dispose();
     _scrollController.dispose(); // 🚀 释放滚动控制器
-    _feedFadeController.dispose();
     _pullSettleController.dispose();
     super.dispose();
   }
@@ -2217,25 +2171,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         titleSpacing: 0,
         title: Row(
           children: [
-            // 抽屉按钮：搜索态横向收起（44 → 12）。里面的按钮用 OverflowBox
-            // 保持 44 的自身尺寸，只让外层 ClipRect 裁掉多余部分，否则宽度
-            // 收到 12 时 IconButton 会被压变形、点按热区也跟着缩。
+            // 抽屉按钮：搜索态横向收起（44 → 12），与标题↔搜索框在同一帧
+            // 完成，不做过渡。里面的按钮用 OverflowBox 保持 44 的自身尺寸，
+            // 只让外层 ClipRect 裁掉多余部分，否则宽度收到 12 时 IconButton
+            // 会被压变形、点按热区也跟着缩。
             //
             // ⚠️ height 必须显式给：AppBar 的 title 槽位高约束是无限的，
-            // AnimatedContainer 只给 width 时会把 maxHeight=∞ 透传给
-            // OverflowBox，它按 fit=max 撑到 Infinity → 整个 title 子树
-            // 布局失败（release 下不红屏，只是整块画不出来）。
+            // 只给 width 会把 maxHeight=∞ 透传给 OverflowBox，它按 fit=max
+            // 撑到 Infinity → 整个 title 子树布局失败（release 下不红屏，
+            // 只是整块画不出来）。
             ClipRect(
               child: IgnorePointer(
                 // 收到 12px 后图标已被裁掉，但那条缝仍会吃掉点击，
                 // 搜索态下点它等于误开抽屉。
                 ignoring: _isSearchActive,
-                child: AnimatedContainer(
-                  duration: _searchTransition,
-                  curve: Curves.easeOutCubic,
+                child: SizedBox(
                   width: _isSearchActive ? 12 : 44,
                   height: _drawerButtonExtent,
-                  alignment: Alignment.centerLeft,
                   child: OverflowBox(
                     minWidth: 44,
                     maxWidth: 44,
@@ -2280,28 +2232,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
             Expanded(
-              // 高度必须给死：搜索框 40、标题行约 36，交叉淡入的那 220ms 里
-              // 新旧两个 child 同时存在，Stack 按较高者撑开、随后又缩回去。
-              // 表现就是输入框先往下「弹一下」再落位——用户说的「不是一次
-              // 定位的」就是这个。外层钉死 40，切换期间高度恒定。
+              // 高度必须给死：搜索框 40、标题行约 36。两种模式在同一帧
+              // 直接互换，不再有过渡期把高度撑开又缩回。
               child: SizedBox(
                 height: 40,
-                child: AnimatedSwitcher(
-                  duration: _searchTransition,
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  // 只做淡入淡出，不再叠 6px 上浮：位移和上面的高度变化
-                  // 叠在一起时，输入框落位要分两段才完成。
-                  transitionBuilder: (child, animation) =>
-                      FadeTransition(opacity: animation, child: child),
-                  // 默认的 Stack 是居中的，标题得靠左
-                  layoutBuilder: (currentChild, previousChildren) => Stack(
-                    alignment: Alignment.centerLeft,
-                    children: <Widget>[
-                      ...previousChildren,
-                      if (currentChild != null) currentChild,
-                    ],
-                  ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
                   child: _isSearchActive
                       ? Container(
                           key: const ValueKey('home_search_field'),
@@ -2429,7 +2365,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           // 搜索态与普通态的右侧宽度差很多（三图标 ≈144 /「取消」≈60）。
           // 这里连 AnimatedSize 都不能用：只要宽度在动画里逐渐变化，AppBar
           // 的 title 区（Expanded）就跟着变宽，搜索框看起来会「先出现、再
-          // 往右扩一下」。宽度必须一帧到位——淡入交给上面的 AnimatedSwitcher。
+          // 往右扩一下」。宽度必须一帧到位，与左侧标题/输入框同帧切换。
           if (_isSearchActive)
             TextButton(
               key: const ValueKey('home_search_cancel'),
@@ -2582,259 +2518,249 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     GestureDetector(
                       onTap: _dismissSearchKeyboard,
                       behavior: HitTestBehavior.translucent,
-                      // 换源那一下整体淡起（见 _replayFeedFade）：
-                      // 只有一个 ListView，不会和 AnimatedSwitcher 抢 controller
-                      child: FadeTransition(
-                        opacity: _feedFade,
-                        // 下拉分两层，判定都收在 _handleFeedScrollNotification：
-                        // 第一层跟着手指把快捷入口拉下来，拉满后才开始累计
-                        // 刷新进度，松手时看进度决定刷新还是回弹。
-                        child: NotificationListener<ScrollNotification>(
-                          onNotification: _handleFeedScrollNotification,
-                          child: SlidableAutoCloseBehavior(
-                            // 🔥 类似微信：同时只能打开一个侧滑项
-                            child: notes.isEmpty
-                                ? ListView(
-                                    physics:
-                                        const AlwaysScrollableScrollPhysics(),
-                                    children: [
-                                      // 空态下也要给快捷入口：虽然这会儿没有
-                                      // 笔记可刷，但周期回顾 / 洞察仍能打开
-                                      if (!_isSearchActive)
-                                        _buildRevealingShortcutPills(),
-                                      if (!_isSearchActive)
-                                        _buildNotificationBanner(),
-                                      // 固定高度只给需要撑满首屏的空态/加载态；
-                                      // 欢迎卡片必须按内容自适应，否则小屏/大字号下
-                                      // 会被「屏幕高度 - 240」压出 RenderFlex 溢出
-                                      if (showSearchSummary && _isSearchLoading)
-                                        SizedBox(
-                                          height: MediaQuery.of(context)
-                                                  .size
-                                                  .height -
-                                              240,
-                                          child: _buildSearchLoadingState(),
-                                        )
-                                      else if (showSearchSummary)
-                                        SizedBox(
-                                          height: MediaQuery.of(context)
-                                                  .size
-                                                  .height -
-                                              240,
-                                          child: _buildSearchPendingOrEmpty(
-                                            searchQuery,
-                                          ),
-                                        )
-                                      else if (_isSearchActive)
-                                        SizedBox(
-                                          height: MediaQuery.of(context)
-                                                  .size
-                                                  .height -
-                                              240,
-                                          child: _buildEmptyState(),
-                                        )
-                                      // 首屏数据没就绪时给骨架，别先闪一条「欢迎笔记」
-                                      else if (!appProvider.isInitialized)
-                                        _buildFeedSkeleton()
-                                      // 筛选态还没查到结果：继续给骨架，别闪欢迎卡片
-                                      else if (feed.isMediaFilterLoading)
-                                        _buildFeedSkeleton()
-                                      else if (canFillFilteredFeed &&
-                                          (shouldFill ||
-                                              _isLoadingMore ||
-                                              feed.isLoadingMore))
-                                        _buildFeedSkeleton()
-                                      // 筛出来是空的：明确告诉用户这个口径下没有笔记，
-                                      // 而不是落到「欢迎笔记」（那是给全新用户的）
-                                      else if (appProvider.isMediaFilterActive)
-                                        _buildMediaFilterEmptyState()
-                                      // 首页被标签屏蔽清空了：给个回设置的入口，
-                                      // 否则用户只会以为笔记丢了
-                                      else if (appProvider.hasHiddenHomeTags &&
-                                          (appProvider.notes.isNotEmpty ||
-                                              canFillFilteredFeed))
-                                        _buildTagFilterEmptyState(
-                                          canRetry: canFillFilteredFeed,
-                                        )
-                                      // 确认本地一条笔记都没有时才展示欢迎笔记
-                                      else
-                                        _buildWelcomeNoteCard(),
-                                    ],
-                                  )
-                                : ListView.builder(
-                                    controller: _scrollController, // 🚀 添加滚动控制器
-                                    physics:
-                                        const AlwaysScrollableScrollPhysics(), // 🎯 确保下拉刷新可用
-                                    itemCount:
-                                        notes.length + 3, // +1头部 +1加载指示器 +1底部间距
-                                    padding: EdgeInsets.zero,
-                                    itemBuilder: (context, index) {
-                                      // 第一个item是「那年今日」+ 通知栏 / 搜索结果摘要
-                                      if (index == 0) {
-                                        // 头部整块换：搜索摘要 ↔ 那年今日/通知。
-                                        // 竖向 SizeTransition 让高度跟着收放，否则
-                                        // 摘要一出现，下面所有卡片会瞬移一段。
-                                        return AnimatedSwitcher(
-                                          duration: const Duration(
-                                            milliseconds: 180,
-                                          ),
-                                          switchInCurve: Curves.easeOutCubic,
-                                          switchOutCurve: Curves.easeInCubic,
-                                          transitionBuilder:
-                                              (child, animation) =>
-                                                  FadeTransition(
-                                            opacity: animation,
-                                            child: SizeTransition(
-                                              sizeFactor: animation,
-                                              child: child,
-                                            ),
-                                          ),
-                                          child: showSearchSummary
-                                              ? KeyedSubtree(
-                                                  key: const ValueKey(
-                                                    'feed_search_summary',
-                                                  ),
-                                                  child: _buildSearchSummary(
-                                                    notes.length,
-                                                  ),
-                                                )
-                                              : KeyedSubtree(
-                                                  key: const ValueKey(
-                                                    'feed_headers',
-                                                  ),
-                                                  child: Column(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      // 三个快捷入口常驻列表顶部，
-                                                      // 搜索态收起来（那时用户在找
-                                                      // 具体一条，不需要入口）
-                                                      if (!_isSearchActive)
-                                                        _buildRevealingShortcutPills(),
-                                                      // 有图片 / 有视频是「只看某类
-                                                      // 媒体」的视图，那条横幅展示的
-                                                      // 是任意旧笔记，混进去等于筛选
-                                                      // 失效。
-                                                      if (appProvider
-                                                              .mediaFilter ==
-                                                          NoteMediaFilter.all)
-                                                        _buildOnThisDayCard(),
-                                                      _buildNotificationBanner(),
-                                                    ],
-                                                  ),
-                                                ),
-                                        );
-                                      }
-
-                                      // 倒数第二个item是加载更多指示器
-                                      if (index == notes.length + 1) {
-                                        if (_isSearchActive) {
-                                          return _buildSearchLoadMoreIndicator();
-                                        }
-                                        return _buildLoadMoreIndicator(
-                                          appProvider,
-                                        );
-                                      }
-
-                                      // 最后一个item是底部间距
-                                      // 🧊 底部玻璃输入条会盖住一段，留足空间让最后一条
-                                      // 笔记能滚到条下方，模糊叠加才看得见
-                                      if (index == notes.length + 2) {
-                                        return const SizedBox(height: 120);
-                                      }
-
-                                      final noteIndex =
-                                          index - 1; // 调整索引，因为第一个是通知栏
-
-                                      final note = notes[noteIndex];
-                                      return RepaintBoundary(
-                                        key: ValueKey(
-                                          note.id,
-                                        ), // 🚀 添加key避免不必要的重建
-                                        child: SlideOutRow(
-                                          key: ValueKey('exit_${note.id}'),
-                                          leaving: _leavingNoteIds.contains(
-                                            note.id,
-                                          ),
-                                          onExited: () =>
-                                              _handleNoteExitFinished(
-                                            note.id,
-                                          ),
-                                          child: NoteCard(
-                                            key: ValueKey(
-                                              'card_${note.id}',
-                                            ), // 🚀 为NoteCard添加key
-                                            note: note, // 🚀 直接传递Note对象，避免内部查找
-                                            highlightQuery: showSearchSummary
-                                                ? searchQuery
-                                                : null,
-                                            // 卡片里「⋯」菜单的删除先播退出动效
-                                            playDeleteExit: () =>
-                                                _playNoteExit(note.id),
-                                            onEdit: () {
-                                              // 🚀 编辑笔记（静默）
-                                              _showEditNoteForm(note);
-                                            },
-                                            onDelete: () {
-                                              // 与「⋯」菜单收敛到同一条路径：
-                                              // 二次确认 + 行退出 + 原生提示条。
-                                              NoteActionsUi.deleteNote(
-                                                context: context,
-                                                note: note,
-                                                playExit: () =>
-                                                    _playNoteExit(note.id),
-                                                onDeleted: () {
-                                                  // 卡片删除与详情页删除收敛到同一条
-                                                  // 路径：都只记删除状态，结果由
-                                                  // _visibleSearchResults 过滤。
-                                                  // 这样撤销把 id 摘掉后，条目还
-                                                  // 能回到原来的位置。
-                                                  _finishNoteDelete(
-                                                    note.id,
-                                                    Provider.of<AppProvider>(
-                                                      context,
-                                                      listen: false,
-                                                    ),
-                                                  );
-                                                },
-                                              );
-                                            },
-                                            onPin: () async {
-                                              final appProvider =
-                                                  Provider.of<AppProvider>(
-                                                context,
-                                                listen: false,
-                                              );
-                                              // 🔥 保存切换前的状态
-                                              final willPin = !note.isPinned;
-                                              await appProvider
-                                                  .togglePinStatus(note);
-                                              if (context.mounted) {
-                                                SnackBarUtils.showSuccess(
-                                                  context,
-                                                  // 🔥 显示切换后的状态
-                                                  willPin
-                                                      ? (AppLocalizationsSimple
-                                                              .of(
-                                                            context,
-                                                          )?.pinned ??
-                                                          '已置顶')
-                                                      : (AppLocalizationsSimple
-                                                              .of(
-                                                            context,
-                                                          )?.unpinned ??
-                                                          '已取消置顶'),
-                                                );
-                                              }
-                                            },
+                      // 下拉分两层，判定都收在 _handleFeedScrollNotification：
+                      // 第一层跟着手指把快捷入口拉下来，拉满后才开始累计
+                      // 刷新进度，松手时看进度决定刷新还是回弹。
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _handleFeedScrollNotification,
+                        child: SlidableAutoCloseBehavior(
+                          // 🔥 类似微信：同时只能打开一个侧滑项
+                          child: notes.isEmpty
+                              ? ListView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  children: [
+                                    // 空态下也要给快捷入口：虽然这会儿没有
+                                    // 笔记可刷，但周期回顾 / 洞察仍能打开
+                                    if (!_isSearchActive)
+                                      _buildRevealingShortcutPills(),
+                                    if (!_isSearchActive)
+                                      _buildNotificationBanner(),
+                                    // 固定高度只给需要撑满首屏的空态/加载态；
+                                    // 欢迎卡片必须按内容自适应，否则小屏/大字号下
+                                    // 会被「屏幕高度 - 240」压出 RenderFlex 溢出
+                                    if (showSearchSummary && _isSearchLoading)
+                                      SizedBox(
+                                        height:
+                                            MediaQuery.of(context).size.height -
+                                                240,
+                                        child: _buildSearchLoadingState(),
+                                      )
+                                    else if (showSearchSummary)
+                                      SizedBox(
+                                        height:
+                                            MediaQuery.of(context).size.height -
+                                                240,
+                                        child: _buildSearchPendingOrEmpty(
+                                          searchQuery,
+                                        ),
+                                      )
+                                    else if (_isSearchActive)
+                                      SizedBox(
+                                        height:
+                                            MediaQuery.of(context).size.height -
+                                                240,
+                                        child: _buildEmptyState(),
+                                      )
+                                    // 首屏数据没就绪时给骨架，别先闪一条「欢迎笔记」
+                                    else if (!appProvider.isInitialized)
+                                      _buildFeedSkeleton()
+                                    // 筛选态还没查到结果：继续给骨架，别闪欢迎卡片
+                                    else if (feed.isMediaFilterLoading)
+                                      _buildFeedSkeleton()
+                                    else if (canFillFilteredFeed &&
+                                        (shouldFill ||
+                                            _isLoadingMore ||
+                                            feed.isLoadingMore))
+                                      _buildFeedSkeleton()
+                                    // 筛出来是空的：明确告诉用户这个口径下没有笔记，
+                                    // 而不是落到「欢迎笔记」（那是给全新用户的）
+                                    else if (appProvider.isMediaFilterActive)
+                                      _buildMediaFilterEmptyState()
+                                    // 首页被标签屏蔽清空了：给个回设置的入口，
+                                    // 否则用户只会以为笔记丢了
+                                    else if (appProvider.hasHiddenHomeTags &&
+                                        (appProvider.notes.isNotEmpty ||
+                                            canFillFilteredFeed))
+                                      _buildTagFilterEmptyState(
+                                        canRetry: canFillFilteredFeed,
+                                      )
+                                    // 确认本地一条笔记都没有时才展示欢迎笔记
+                                    else
+                                      _buildWelcomeNoteCard(),
+                                  ],
+                                )
+                              : ListView.builder(
+                                  controller: _scrollController, // 🚀 添加滚动控制器
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(), // 🎯 确保下拉刷新可用
+                                  itemCount:
+                                      notes.length + 3, // +1头部 +1加载指示器 +1底部间距
+                                  padding: EdgeInsets.zero,
+                                  itemBuilder: (context, index) {
+                                    // 第一个item是「那年今日」+ 通知栏 / 搜索结果摘要
+                                    if (index == 0) {
+                                      // 头部整块换：搜索摘要 ↔ 那年今日/通知。
+                                      // 竖向 SizeTransition 让高度跟着收放，否则
+                                      // 摘要一出现，下面所有卡片会瞬移一段。
+                                      return AnimatedSwitcher(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        switchInCurve: Curves.easeOutCubic,
+                                        switchOutCurve: Curves.easeInCubic,
+                                        transitionBuilder: (child, animation) =>
+                                            FadeTransition(
+                                          opacity: animation,
+                                          child: SizeTransition(
+                                            sizeFactor: animation,
+                                            child: child,
                                           ),
                                         ),
+                                        child: showSearchSummary
+                                            ? KeyedSubtree(
+                                                key: const ValueKey(
+                                                  'feed_search_summary',
+                                                ),
+                                                child: _buildSearchSummary(
+                                                  notes.length,
+                                                ),
+                                              )
+                                            : KeyedSubtree(
+                                                key: const ValueKey(
+                                                  'feed_headers',
+                                                ),
+                                                child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    // 三个快捷入口常驻列表顶部，
+                                                    // 搜索态收起来（那时用户在找
+                                                    // 具体一条，不需要入口）
+                                                    if (!_isSearchActive)
+                                                      _buildRevealingShortcutPills(),
+                                                    // 有图片 / 有视频是「只看某类
+                                                    // 媒体」的视图，那条横幅展示的
+                                                    // 是任意旧笔记，混进去等于筛选
+                                                    // 失效。
+                                                    if (appProvider
+                                                            .mediaFilter ==
+                                                        NoteMediaFilter.all)
+                                                      _buildOnThisDayCard(),
+                                                    _buildNotificationBanner(),
+                                                  ],
+                                                ),
+                                              ),
                                       );
-                                    },
-                                  ), // ListView.builder 结束
-                          ), // SlidableAutoCloseBehavior 结束
-                        ), // NotificationListener 结束
-                      ), // FadeTransition 结束
+                                    }
+
+                                    // 倒数第二个item是加载更多指示器
+                                    if (index == notes.length + 1) {
+                                      if (_isSearchActive) {
+                                        return _buildSearchLoadMoreIndicator();
+                                      }
+                                      return _buildLoadMoreIndicator(
+                                        appProvider,
+                                      );
+                                    }
+
+                                    // 最后一个item是底部间距
+                                    // 🧊 底部玻璃输入条会盖住一段，留足空间让最后一条
+                                    // 笔记能滚到条下方，模糊叠加才看得见
+                                    if (index == notes.length + 2) {
+                                      return const SizedBox(height: 120);
+                                    }
+
+                                    final noteIndex =
+                                        index - 1; // 调整索引，因为第一个是通知栏
+
+                                    final note = notes[noteIndex];
+                                    return RepaintBoundary(
+                                      key: ValueKey(
+                                        note.id,
+                                      ), // 🚀 添加key避免不必要的重建
+                                      child: SlideOutRow(
+                                        key: ValueKey('exit_${note.id}'),
+                                        leaving: _leavingNoteIds.contains(
+                                          note.id,
+                                        ),
+                                        onExited: () => _handleNoteExitFinished(
+                                          note.id,
+                                        ),
+                                        child: NoteCard(
+                                          key: ValueKey(
+                                            'card_${note.id}',
+                                          ), // 🚀 为NoteCard添加key
+                                          note: note, // 🚀 直接传递Note对象，避免内部查找
+                                          highlightQuery: showSearchSummary
+                                              ? searchQuery
+                                              : null,
+                                          // 卡片里「⋯」菜单的删除先播退出动效
+                                          playDeleteExit: () =>
+                                              _playNoteExit(note.id),
+                                          onEdit: () {
+                                            // 🚀 编辑笔记（静默）
+                                            _showEditNoteForm(note);
+                                          },
+                                          onDelete: () {
+                                            // 与「⋯」菜单收敛到同一条路径：
+                                            // 二次确认 + 行退出 + 原生提示条。
+                                            NoteActionsUi.deleteNote(
+                                              context: context,
+                                              note: note,
+                                              playExit: () =>
+                                                  _playNoteExit(note.id),
+                                              onDeleted: () {
+                                                // 卡片删除与详情页删除收敛到同一条
+                                                // 路径：都只记删除状态，结果由
+                                                // _visibleSearchResults 过滤。
+                                                // 这样撤销把 id 摘掉后，条目还
+                                                // 能回到原来的位置。
+                                                _finishNoteDelete(
+                                                  note.id,
+                                                  Provider.of<AppProvider>(
+                                                    context,
+                                                    listen: false,
+                                                  ),
+                                                );
+                                              },
+                                            );
+                                          },
+                                          onPin: () async {
+                                            final appProvider =
+                                                Provider.of<AppProvider>(
+                                              context,
+                                              listen: false,
+                                            );
+                                            // 🔥 保存切换前的状态
+                                            final willPin = !note.isPinned;
+                                            await appProvider
+                                                .togglePinStatus(note);
+                                            if (context.mounted) {
+                                              SnackBarUtils.showSuccess(
+                                                context,
+                                                // 🔥 显示切换后的状态
+                                                willPin
+                                                    ? (AppLocalizationsSimple
+                                                            .of(
+                                                          context,
+                                                        )?.pinned ??
+                                                        '已置顶')
+                                                    : (AppLocalizationsSimple
+                                                            .of(
+                                                          context,
+                                                        )?.unpinned ??
+                                                        '已取消置顶'),
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ), // ListView.builder 结束
+                        ), // SlidableAutoCloseBehavior 结束
+                      ), // NotificationListener 结束
                     ), // GestureDetector 结束 - 点击空白处退出搜索
 
                     // 第二层：拉满快捷入口之后才出现的刷新提示。
