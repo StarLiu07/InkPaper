@@ -185,12 +185,15 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor =
         isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final unselectedColor = isDarkMode ? Colors.grey[400] : Colors.grey;
+    final unselectedColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
 
     return Scaffold(
       appBar: AppBar(
@@ -200,7 +203,11 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
         ),
         elevation: 0,
         backgroundColor: cardColor,
-        iconTheme: IconThemeData(color: isDarkMode ? Colors.white : null),
+        iconTheme: IconThemeData(
+          color: isDarkMode
+              ? AppTheme.darkTextPrimaryColor
+              : AppTheme.textPrimaryColor,
+        ),
         bottom: TabBar(
           controller: _tabController,
           labelColor: iconColor,
@@ -227,6 +234,14 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
           _buildMaintenanceTab(),
         ],
       ),
+    );
+  }
+
+  ShapeBorder _cardShape() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: AppTheme.hairlineColor(isDark)),
     );
   }
 
@@ -411,8 +426,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   Widget _buildOrphanCard() {
     final report = _orphanReport;
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      elevation: 0,
+      shape: _cardShape(),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -428,7 +443,10 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
               '这里把它们找出来并删除，释放存储空间。',
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey[600],
+                color: Theme.of(context)
+                    .colorScheme
+                    .onSurface
+                    .withValues(alpha: 0.68),
                 height: 1.5,
               ),
             ),
@@ -439,8 +457,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: report.isEmpty
-                      ? Colors.green.withValues(alpha: 0.1)
-                      : Colors.orange.withValues(alpha: 0.1),
+                      ? AppTheme.successColor.withValues(alpha: 0.12)
+                      : AppTheme.warningColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -451,8 +469,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                   style: TextStyle(
                     fontSize: 14,
                     color: report.isEmpty
-                        ? Colors.green.shade700
-                        : Colors.orange.shade800,
+                        ? AppTheme.successColor
+                        : AppTheme.warningColor,
                   ),
                 ),
               ),
@@ -488,10 +506,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 重复笔记清理卡片
   Widget _buildDuplicateCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -508,7 +524,10 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 '保留最早的那条，标签 / 置顶 / 引用取并集。',
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.grey[600],
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: 0.68),
                   height: 1.5,
                 ),
               ),
@@ -534,7 +553,13 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 subtitle: Text(
                   '只按正文逐字相同判定。用于清理「同一篇被导入两次」的残留 —— '
                   '这类副本的创建时间可能相隔好几天，默认规则会放过它们。',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.68),
+                  ),
                 ),
               ),
               if (_hasScannedDuplicates) ...[
@@ -544,8 +569,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: _duplicateRemovable > 0
-                        ? Colors.orange.withValues(alpha: 0.1)
-                        : Colors.green.withValues(alpha: 0.1),
+                        ? AppTheme.warningColor.withValues(alpha: 0.12)
+                        : AppTheme.successColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -555,8 +580,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                     style: TextStyle(
                       fontSize: 14,
                       color: _duplicateRemovable > 0
-                          ? Colors.orange[800]
-                          : Colors.green[700],
+                          ? AppTheme.warningColor
+                          : AppTheme.successColor,
                     ),
                   ),
                 ),
@@ -646,10 +671,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 备份信息卡片
   Widget _buildInfoCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -689,10 +712,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 导出选项卡片
   Widget _buildExportOptionsCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -731,11 +752,17 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                         });
                       }
                     },
-                    selectedColor: AppTheme.primaryColor.withValues(alpha: 0.2),
+                    selectedColor:
+                        (Theme.of(context).brightness == Brightness.dark
+                                ? AppTheme.primaryLightColor
+                                : AppTheme.primaryColor)
+                            .withValues(alpha: 0.2),
                     labelStyle: TextStyle(
                       // 未选中态不能用写死的黑色：暗夜模式下的暗底 chip 会看不清
                       color: isSelected
-                          ? AppTheme.primaryColor
+                          ? (Theme.of(context).brightness == Brightness.dark
+                              ? AppTheme.primaryLightColor
+                              : AppTheme.primaryColor)
                           : Theme.of(context).colorScheme.onSurface,
                       fontWeight:
                           isSelected ? FontWeight.bold : FontWeight.normal,
@@ -801,10 +828,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 加密选项卡片
   Widget _buildEncryptionCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -873,7 +898,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                   AppLocalizationsSimple.of(context)?.rememberPasswordWarning ??
                       '请记住您的密码，如果忘记将无法恢复备份数据',
                   style: const TextStyle(
-                    color: Colors.red,
+                    color: AppTheme.errorColor,
                     fontSize: 12,
                   ),
                 ),
@@ -885,8 +910,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                     AppLocalizationsSimple.of(context)?.encryptVideosWarning ??
                         '加密会把整个备份包再转一次 Base64，视频较大时容易失败；'
                             '大视频建议改用 WebDAV 备份',
-                    style: TextStyle(
-                      color: Colors.orange.shade800,
+                    style: const TextStyle(
+                      color: AppTheme.warningColor,
                       fontSize: 12,
                     ),
                   ),
@@ -932,10 +957,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 导入信息卡片
   Widget _buildImportInfoCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -982,15 +1005,17 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
+                  color: AppTheme.warningColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade200),
+                  border: Border.all(
+                    color: AppTheme.warningColor.withValues(alpha: 0.35),
+                  ),
                 ),
                 child: Row(
                   children: [
                     const Icon(
                       Icons.warning_amber_rounded,
-                      color: Colors.amber,
+                      color: AppTheme.warningColor,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -998,7 +1023,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                         AppLocalizationsSimple.of(context)?.importWarning ??
                             '导入操作可能会影响现有数据，建议先备份当前数据',
                         style: const TextStyle(
-                          color: Colors.black87,
+                          color: AppTheme.textPrimaryColor,
                         ),
                       ),
                     ),
@@ -1012,10 +1037,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 导入选项卡片
   Widget _buildImportOptionsCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1075,10 +1098,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 导入历史卡片
   Widget _buildImportHistoryCard() => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        elevation: 0,
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1155,8 +1176,16 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
-        backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.1),
-        child: Icon(formatIcon, color: AppTheme.primaryColor),
+        backgroundColor: (Theme.of(context).brightness == Brightness.dark
+                ? AppTheme.primaryLightColor
+                : AppTheme.primaryColor)
+            .withValues(alpha: 0.12),
+        child: Icon(
+          formatIcon,
+          color: Theme.of(context).brightness == Brightness.dark
+              ? AppTheme.primaryLightColor
+              : AppTheme.primaryColor,
+        ),
       ),
       title: Text(history['source'] as String),
       subtitle: Text(
@@ -1207,15 +1236,20 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                color: (Theme.of(context).brightness == Brightness.dark
+                        ? AppTheme.primaryLightColor
+                        : AppTheme.primaryColor)
+                    .withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 format,
-                style: const TextStyle(
-                  color: AppTheme.primaryColor,
+                style: TextStyle(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppTheme.primaryLightColor
+                      : AppTheme.primaryColor,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1236,12 +1270,20 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   // 信息行
   Widget _infoRow(IconData icon, String title, String value) => Row(
         children: [
-          Icon(icon, size: 20, color: Colors.grey),
+          Icon(
+            icon,
+            size: 20,
+            color:
+                Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+          ),
           const SizedBox(width: 8),
           Text(
-            '$title:',
-            style: const TextStyle(
-              color: Colors.grey,
+            '$title：',
+            style: TextStyle(
+              color: Theme.of(context)
+                  .colorScheme
+                  .onSurface
+                  .withValues(alpha: 0.5),
             ),
           ),
           const SizedBox(width: 8),
@@ -1284,7 +1326,10 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                   subtitle,
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.grey.shade600,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.68),
                   ),
                 ),
               ],
@@ -1293,7 +1338,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
           Switch(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: AppTheme.primaryColor,
+            activeThumbColor: Theme.of(context).brightness == Brightness.dark
+                ? AppTheme.primaryLightColor
+                : AppTheme.primaryColor,
           ),
         ],
       );
@@ -1547,8 +1594,16 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   }) =>
       ListTile(
         leading: CircleAvatar(
-          backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.1),
-          child: Icon(icon, color: AppTheme.primaryColor),
+          backgroundColor: (Theme.of(context).brightness == Brightness.dark
+                  ? AppTheme.primaryLightColor
+                  : AppTheme.primaryColor)
+              .withValues(alpha: 0.12),
+          child: Icon(
+            icon,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? AppTheme.primaryLightColor
+                : AppTheme.primaryColor,
+          ),
         ),
         title: Text(title),
         subtitle: Text(subtitle),
@@ -1940,7 +1995,10 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.grey.shade100,
+                color: Theme.of(context)
+                    .colorScheme
+                    .onSurface
+                    .withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(

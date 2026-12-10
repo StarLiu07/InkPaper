@@ -37,7 +37,7 @@ class SettingsScreen extends StatelessWidget {
                       onTap: () => context.push('/preferences'),
                     ),
                     MenuRow(
-                      icon: Icons.auto_awesome_outlined,
+                      icon: Icons.hub_outlined,
                       title: l10n?.aiSettings ?? 'AI 助手',
                       onTap: () => context.push('/ai-settings'),
                     ),

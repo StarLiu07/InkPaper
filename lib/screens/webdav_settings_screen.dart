@@ -35,6 +35,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
   bool _isBackingUp = false;
   bool _isRestoring = false;
 
+  String _text(String zh, String en) =>
+      Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
+
   @override
   void initState() {
     super.initState();
@@ -197,7 +200,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
               _buildPresetSelector(isDarkMode, textColor),
               const SizedBox(height: 16),
 
-              // 🎯 大厂标准：只有选择"自定义"时才显示URL输入框
+              // 只有选择“自定义”时才显示 URL 输入框
               if (_selectedPreset == '自定义') ...[
                 // 服务器地址
                 _buildTextField(
@@ -219,7 +222,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                 ),
                 const SizedBox(height: 16),
               ] else ...[
-                // 🎯 显示当前选择的服务商信息（只读）
+                // 显示当前选择的服务商信息（只读）
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -342,15 +345,10 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
+        boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
       ),
       child: Row(
         children: [
@@ -387,11 +385,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDarkMode ? Colors.grey[800]! : Colors.grey[300]!,
-        ),
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
@@ -400,7 +396,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
           icon: const Icon(Icons.arrow_drop_down),
           style: TextStyle(fontSize: 16, color: textColor),
           items: WebDavPresets.presets.keys.map((String preset) {
-            // 如果是"自定义"，则使用国际化文本
+            // 如果是“自定义”，则使用国际化文本
             final displayText =
                 preset == '自定义' ? (l10n?.custom ?? '自定义') : preset;
             return DropdownMenuItem<String>(
@@ -416,7 +412,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
             if (value != null) {
               setState(() {
                 _selectedPreset = value;
-                // 🎯 大厂标准：切换预设时自动填充对应的URL
+                // 切换预设时自动填充对应的 URL
                 final url = WebDavPresets.presets[value] ?? '';
                 if (url.isNotEmpty) {
                   _serverUrlController.text = url;
@@ -454,7 +450,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         filled: true,
-        fillColor: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        fillColor: isDarkMode
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor,
       ),
     );
   }
@@ -490,7 +488,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         filled: true,
-        fillColor: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        fillColor: isDarkMode
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor,
         helperText: l10n?.clickHelpIcon ?? '点击右上角 ? 查看如何获取',
         helperMaxLines: 2,
       ),
@@ -565,7 +565,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
               ? (isDarkMode
                   ? AppTheme.primaryLightColor
                   : AppTheme.primaryColor)
-              : Colors.grey,
+              : AppTheme.textTertiaryColor,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -576,6 +576,11 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
 
   Widget _buildRestoreButton(bool isDarkMode) {
     final l10n = AppLocalizationsSimple.of(context);
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final disabled = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     return SizedBox(
       width: double.infinity,
       height: 48,
@@ -588,30 +593,24 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                 height: 20,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: isDarkMode ? Colors.orange[300] : Colors.orange,
+                  color: accent,
                 ),
               )
             : Icon(
-                Icons.cloud_download,
-                color: _enabled
-                    ? (isDarkMode ? Colors.orange[300] : Colors.orange)
-                    : Colors.grey,
+                Icons.cloud_download_outlined,
+                color: _enabled ? accent : disabled,
               ),
         label: Text(
           _isRestoring
               ? (l10n?.restoring ?? 'Restoring...')
               : (l10n?.restoreFromWebdav ?? 'Restore from WebDAV'),
           style: TextStyle(
-            color: _enabled
-                ? (isDarkMode ? Colors.orange[300] : Colors.orange)
-                : Colors.grey,
+            color: _enabled ? accent : disabled,
           ),
         ),
         style: OutlinedButton.styleFrom(
           side: BorderSide(
-            color: _enabled
-                ? (isDarkMode ? Colors.orange[300]! : Colors.orange)
-                : Colors.grey,
+            color: _enabled ? accent : disabled,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -634,8 +633,8 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     }
 
     final statusColor = !result.success
-        ? Colors.red.shade600
-        : (result.errors > 0 ? Colors.orange.shade700 : AppTheme.successColor);
+        ? AppTheme.errorColor
+        : (result.errors > 0 ? AppTheme.warningColor : AppTheme.successColor);
     final statusText =
         !result.success ? '失败' : (result.errors > 0 ? '部分完成' : '成功');
     final title = result.isBackup ? '上次备份' : '上次恢复';
@@ -668,11 +667,11 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.04)
-            : Colors.black.withValues(alpha: 0.03),
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: statusColor.withValues(alpha: 0.4)),
       ),
@@ -688,13 +687,15 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                 size: 18,
                 color: statusColor,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 '$title · ${_formatResultTime(result.finishedAt)}',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: isDarkMode ? Colors.white : Colors.black87,
+                  color: isDarkMode
+                      ? AppTheme.darkTextPrimaryColor
+                      : AppTheme.textPrimaryColor,
                 ),
               ),
               const Spacer(),
@@ -708,17 +709,19 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             detail.toString(),
             style: TextStyle(
               fontSize: 13,
-              height: 1.4,
-              color: isDarkMode ? Colors.white70 : Colors.black54,
+              height: 1.5,
+              color: isDarkMode
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textSecondaryColor,
             ),
           ),
           if (!result.success && result.message.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             SelectableText(
               result.message,
               maxLines: 4,
@@ -730,31 +733,35 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
             ),
           ],
           if (result.resourcesUnavailable > 0) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               '这 ${result.resourcesUnavailable} 张附件本机从来没有缓存过，也没有可取回'
               '的来源，本次只备份了笔记正文里的引用。需要这些文件时，请从原来的'
               '服务器另行导出。',
               style: TextStyle(
-                fontSize: 11.5,
-                height: 1.35,
-                color: isDarkMode ? Colors.white54 : Colors.black45,
+                fontSize: 12,
+                height: 1.5,
+                color: isDarkMode
+                    ? AppTheme.darkTextTertiaryColor
+                    : AppTheme.textTertiaryColor,
               ),
             ),
           ],
           if (result.errorSamples.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             ...result.errorSamples.take(3).map(
                   (sample) => Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
+                    padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
                       '· $sample',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.35,
-                        color: isDarkMode ? Colors.white54 : Colors.black45,
+                        fontSize: 12,
+                        height: 1.5,
+                        color: isDarkMode
+                            ? AppTheme.darkTextTertiaryColor
+                            : AppTheme.textTertiaryColor,
                       ),
                     ),
                   ),
@@ -840,18 +847,22 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
 
   Widget _buildHelpText(Color textColor) {
     final l10n = AppLocalizationsSimple.of(context);
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.blue.withValues(alpha: 0.1),
+        color: accent.withValues(alpha: isDarkMode ? 0.12 : 0.06),
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.info_outline, color: Colors.blue, size: 20),
+              Icon(Icons.info_outline, color: accent, size: 20),
               const SizedBox(width: 8),
               Text(
                 l10n?.help ?? '使用说明',
@@ -865,18 +876,26 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            l10n?.webdavHelpText ??
-                '• 推荐使用坚果云等专业 WebDAV 服务\n'
-                    '• ⚠️ 密码栏必须填写"应用专用密码"，不是登录密码！\n'
-                    '• 点击右上角"?"查看详细配置步骤\n'
-                    '• 立即测试：验证服务器连接是否正常\n'
-                    '• 立即备份：单向上传，备份笔记；开启图片附件后会同时备份可读取的图片\n'
-                    '• 从 WebDAV 恢复：下载云备份并与本地合并，本地独有的笔记保留\n'
-                    '• 定时备份：可选择每次启动或定时自动备份',
+            _text(
+              '• 推荐使用坚果云等专业 WebDAV 服务\n'
+                  '• 密码栏必须填写“应用专用密码”，不是登录密码\n'
+                  '• 点击右上角“?”查看详细配置步骤\n'
+                  '• 立即测试：验证服务器连接是否正常\n'
+                  '• 立即备份：单向上传，备份笔记；开启图片附件后会同时备份可读取的图片\n'
+                  '• 从 WebDAV 恢复：下载云备份并与本地合并，本地独有的笔记保留\n'
+                  '• 定时备份：可选择每次启动或定时自动备份',
+              '• Recommend a dedicated WebDAV service such as Nutstore\n'
+                  '• Use an app-specific password, not your login password\n'
+                  '• Tap “?” at the top right for detailed setup steps\n'
+                  '• Test Now: verify the server connection\n'
+                  '• Backup Now: one-way upload of notes and readable images\n'
+                  '• Restore from WebDAV: download and merge, keeping local-only notes\n'
+                  '• Timed backup: on every startup or at a fixed interval',
+            ),
             style: TextStyle(
               fontSize: 13,
               color: textColor.withValues(alpha: 0.8),
-              height: 1.5,
+              height: 1.6,
             ),
           ),
         ],
@@ -1012,9 +1031,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
         lastSyncTime: appProvider.webDavConfig.lastSyncTime,
       );
 
-      // 🔧 改进：保存配置时跳过服务器连接，避免网络问题导致保存失败
+      // 保存配置时跳过服务器连接，避免网络问题导致保存失败
       // 配置保存是纯本地操作，不需要验证服务器连接
-      // 用户可以使用"立即测试"按钮来验证连接
+      // 用户可以使用“立即测试”按钮来验证连接
       await appProvider.updateWebDavConfig(config, skipInitialize: true);
 
       if (mounted) {
@@ -1072,7 +1091,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
       // 保存配置（跳过初始化，备份操作会自动初始化）
       await appProvider.updateWebDavConfig(config, skipInitialize: true);
 
-      // 🎯 大厂标准：显示真实进度对话框
+      // 显示真实进度对话框
       if (!mounted) {
         return;
       }
@@ -1154,7 +1173,8 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
   // 显示常见问题对话框
   void _showFAQDialog() {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final backgroundColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryColor = isDarkMode
@@ -1217,75 +1237,75 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                     children: [
                       _buildFAQItem(
                         context,
-                        question: '🤔 什么是 WebDAV？',
+                        question: '什么是 WebDAV？',
                         answer:
                             'WebDAV 是一种网络协议，可以让你将笔记备份到云端服务器。本应用支持使用 WebDAV 进行笔记备份和恢复。',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '🔑 推荐的 WebDAV 服务？',
+                        question: '推荐的 WebDAV 服务？',
                         answer: '• 坚果云（推荐）：国内访问速度快，每月免费1GB流量\n'
                             '• Nextcloud：开源自建方案\n'
                             '• Synology NAS：自建私有云',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '🔑 密码不是登录密码！如何获取？',
-                        answer: '⚠️ 重要：这里需要填写的是"应用专用密码"，不是账号的登录密码！\n\n'
+                        question: '密码不是登录密码，如何获取？',
+                        answer: '重要：这里需要填写的是“应用专用密码”，不是账号的登录密码。\n\n'
                             '为什么不能用登录密码？\n'
                             '• 出于安全考虑，WebDAV 服务需要单独的授权密码\n'
                             '• 应用专用密码可以随时删除，不影响账号安全\n'
                             '• 即使密码泄露，也只影响这个应用\n\n'
                             '如何生成应用专用密码（以坚果云为例）：\n'
                             '1. 登录坚果云网页版\n'
-                            '2. 右上角头像 → "账户信息"\n'
-                            '3. 找到"安全选项"部分\n'
-                            '4. 点击"添加应用密码"\n'
-                            '5. 应用名称填"IntRoot"或其他名称\n'
-                            '6. 点击"生成密码"\n'
-                            '7. ✅ 复制生成的密码，粘贴到这里的"密码"栏\n\n'
-                            '💡 提示：生成后的密码只显示一次，请立即复制保存！',
+                            '2. 右上角头像 → “账户信息”\n'
+                            '3. 找到“安全选项”部分\n'
+                            '4. 点击“添加应用密码”\n'
+                            '5. 应用名称填“IntRoot”或其他名称\n'
+                            '6. 点击“生成密码”\n'
+                            '7. 复制生成的密码，粘贴到这里的“密码”栏\n\n'
+                            '提示：生成后的密码只显示一次，请立即复制保存。',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '🌐 服务器地址和用户名怎么填？',
+                        question: '服务器地址和用户名怎么填？',
                         answer: '以坚果云为例：\n\n'
-                            '📍 服务器地址（固定的）：\n'
+                            '服务器地址（固定的）：\n'
                             'https://dav.jianguoyun.com/dav/\n'
-                            '⚠️ 注意：必须以 / 结尾！\n\n'
-                            '👤 用户名：\n'
+                            '注意：必须以 / 结尾。\n\n'
+                            '用户名：\n'
                             '你的坚果云账号邮箱地址（完整邮箱）\n'
                             '例如：zhangsan@example.com\n\n'
-                            '🔐 密码：\n'
+                            '密码：\n'
                             '应用专用密码（参考上一条问题）\n\n'
-                            '📁 同步文件夹：\n'
+                            '同步文件夹：\n'
                             '${AppConfig.defaultWebDavPath}（推荐）\n'
                             '或自定义任意路径，如 /备份/笔记/\n'
-                            '⚠️ 必须以 / 开头和结尾！',
+                            '必须以 / 开头和结尾。',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '🌰 其他 WebDAV 服务如何配置？',
+                        question: '其他 WebDAV 服务如何配置？',
                         answer: '各服务商配置方法类似：\n\n'
-                            '1️⃣ Nextcloud（自建）：\n'
+                            '1. Nextcloud（自建）：\n'
                             '• 服务器：https://你的域名/remote.php/dav/files/用户名/\n'
                             '• 用户名：Nextcloud 用户名\n'
                             '• 密码：在 Nextcloud 设置中生成应用密码\n\n'
-                            '2️⃣ Synology NAS：\n'
+                            '2. Synology NAS：\n'
                             '• 服务器：https://你的NAS地址:5006/（推荐HTTPS）\n'
                             '• 用户名：NAS 账号\n'
                             '• 密码：建议在 DSM 中创建专用账号\n\n'
-                            '💡 通用原则：大多数服务都需要"应用专用密码"而非登录密码！',
+                            '通用原则：大多数服务都需要“应用专用密码”而非登录密码。',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '📤 "立即备份"是什么意思？',
+                        question: '“立即备份”是什么意思？',
                         answer:
                             '立即备份会将所有本地笔记上传到 WebDAV 服务器。这是单向上传操作，不会下载或删除任何本地数据。开启“备份图片附件”后，会同时备份本机上的图片和视频；只剩服务器一份的旧附件已无法取回。',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '📥 "从 WebDAV 恢复"会怎样？',
+                        question: '“从 WebDAV 恢复”会怎样？',
                         answer: '从 WebDAV 恢复会下载云备份并与本地合并。\n\n合并规则：\n'
                             '• 本地独有的笔记会保留，不会被删除\n'
                             '• 两边都有的笔记取更新时间较新的版本\n'
@@ -1294,37 +1314,37 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                       ),
                       _buildFAQItem(
                         context,
-                        question: '⏰ 定时备份如何工作？',
+                        question: '定时备份如何工作？',
                         answer: '启用定时备份后，应用会在指定时机自动备份笔记：\n'
                             '• 每次启动：每次打开应用时自动备份\n'
-                            '• 15/30/60分钟：后台定期自动备份\n\n建议选择"每次启动"，既保证数据安全又节省流量。',
+                            '• 15/30/60分钟：后台定期自动备份\n\n建议选择“每次启动”，既保证数据安全又节省流量。',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '❌ 常见错误排查',
-                        answer: '1. ⚠️ 认证失败 / 401 错误（最常见）\n'
-                            '   原因：使用了登录密码而非应用专用密码！\n'
+                        question: '常见错误排查',
+                        answer: '1. 认证失败 / 401 错误（最常见）\n'
+                            '   原因：使用了登录密码而非应用专用密码。\n'
                             '   解决：\n'
-                            '   • 坚果云：在网页版生成"应用密码"\n'
-                            '   • iCloud：在 Apple ID 网站生成"应用专用密码"\n'
-                            '   • Nextcloud：在设置中生成"应用密码"\n'
-                            '   ❗ 绝对不要填写登录密码！\n\n'
-                            '2. 🔌 连接失败 / 网络错误\n'
+                            '   • 坚果云：在网页版生成“应用密码”\n'
+                            '   • iCloud：在 Apple ID 网站生成“应用专用密码”\n'
+                            '   • Nextcloud：在设置中生成“应用密码”\n'
+                            '   绝对不要填写登录密码。\n\n'
+                            '2. 连接失败 / 网络错误\n'
                             '   • 检查手机网络连接\n'
                             '   • 确认服务器地址正确且以 / 结尾\n'
                             '   • 检查服务器是否可访问（浏览器打开试试）\n'
                             '   • 如果是自建服务，确认端口和防火墙设置\n\n'
-                            '3. 📁 路径错误\n'
+                            '3. 路径错误\n'
                             '   • 同步路径必须以 / 开头和结尾\n'
                             '   • 正确：${AppConfig.defaultWebDavPath} 或 /备份/笔记/\n'
                             '   • 错误：InkPaper 或 /InkPaper\n\n'
-                            '4. 👤 用户名错误\n'
+                            '4. 用户名错误\n'
                             '   • 坚果云：必须填写完整邮箱\n'
                             '   • 其他服务：填写实际的登录用户名',
                       ),
                       _buildFAQItem(
                         context,
-                        question: '🔒 数据安全吗？',
+                        question: '数据安全吗？',
                         answer: '• WebDAV 使用 HTTPS 加密传输\n'
                             '• 密码仅存储在本地设备\n'
                             '• 数据存储在你选择的服务器上\n'
@@ -1332,7 +1352,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                       ),
                       _buildFAQItem(
                         context,
-                        question: '💾 备份包含哪些内容？',
+                        question: '备份包含哪些内容？',
                         answer: '备份会包含：\n'
                             '• 所有笔记内容\n'
                             '• 笔记的创建和修改时间\n'
@@ -1344,11 +1364,11 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                       ),
                       _buildFAQItem(
                         context,
-                        question: '📊 流量消耗如何？',
+                        question: '流量消耗如何？',
                         answer: '• 纯文本笔记流量消耗很小\n'
                             '• 坚果云免费用户：每月1GB上传流量，3GB下载流量\n'
                             '• 一般用户足够使用\n'
-                            '• 建议使用"每次启动"而非高频定时备份',
+                            '• 建议使用“每次启动”而非高频定时备份',
                       ),
                       const SizedBox(height: 20),
                       Container(
@@ -1360,14 +1380,14 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.lightbulb_outline,
+                              Icons.info_outline,
                               color: primaryColor,
                               size: 24,
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                '提示：建议先使用"测试连接"确保配置正确，再进行备份操作。',
+                                '提示：建议先使用“测试连接”确保配置正确，再进行备份操作。',
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: textColor,
@@ -1477,7 +1497,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
             ElevatedButton(
               onPressed: () => Navigator.of(context).pop(true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
+                backgroundColor: Theme.of(context).brightness == Brightness.dark
+                    ? AppTheme.primaryLightColor
+                    : AppTheme.primaryColor,
               ),
               child: Text(
                 l10n?.confirmRestore ?? '确认恢复',
@@ -1516,7 +1538,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
       // 保存配置（跳过初始化，恢复操作会自动初始化）
       await appProvider.updateWebDavConfig(config, skipInitialize: true);
 
-      // 🎯 大厂标准：显示真实进度对话框
+      // 显示真实进度对话框
       if (!mounted) {
         return;
       }
@@ -1596,7 +1618,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
   }
 }
 
-// 🎯 大厂标准：真实进度对话框（线性进度条 + 百分比）
+// 真实进度对话框（线性进度条 + 百分比）
 class _ProgressDialog extends StatefulWidget {
   const _ProgressDialog({
     required this.title,
@@ -1653,7 +1675,8 @@ class _ProgressDialogState extends State<_ProgressDialog> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final backgroundColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final primaryColor =
@@ -1662,7 +1685,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
     final hasError = _error != null;
-    final statusColor = hasError ? Colors.red : primaryColor;
+    final statusColor = hasError ? AppTheme.errorColor : primaryColor;
 
     return PopScope(
       canPop: hasError,
@@ -1719,8 +1742,8 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                     value: _progress,
                     minHeight: 8,
                     backgroundColor: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.1)
-                        : Colors.black.withValues(alpha: 0.05),
+                        ? AppTheme.darkSurfaceRaisedColor
+                        : AppTheme.dividerColor,
                     valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
                   ),
                 ),
@@ -1758,8 +1781,8 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
                     color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : Colors.black.withValues(alpha: 0.03),
+                        ? AppTheme.darkSurfaceRaisedColor
+                        : AppTheme.surfaceSubtleColor,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(

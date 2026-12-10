@@ -572,7 +572,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
+                backgroundColor: AppTheme.errorColor,
               ),
               child: Text(AppLocalizationsSimple.of(context)?.confirm ?? '确认'),
             ),
@@ -596,7 +596,8 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     final isDarkMode = theme.brightness == Brightness.dark;
     final backgroundColor =
         isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final cardColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
@@ -618,7 +619,6 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 数据统计卡片
                 _buildStatisticsCard(cardColor, textColor),
 
                 const SizedBox(height: 16),
@@ -649,13 +649,19 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     );
   }
 
+  ShapeBorder _cardShape() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: AppTheme.hairlineColor(isDark)),
+    );
+  }
+
   // 数据统计卡片
   Widget _buildStatisticsCard(Color cardColor, Color textColor) => Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -731,7 +737,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
               ],
               const SizedBox(height: 8),
               _buildStatItem(
-                Icons.bolt_outlined,
+                Icons.speed_outlined,
                 '缩略图命中',
                 '${ThumbCache.instance.lookupHits} 命中 / '
                     '${ThumbCache.instance.lookupMisses} 未命中',
@@ -761,11 +767,21 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   // 统计项
   Widget _buildStatItem(IconData icon, String label, String value) => Row(
         children: [
-          Icon(icon, size: 20, color: Colors.grey),
+          Icon(
+            icon,
+            size: 20,
+            color: Theme.of(context).colorScheme.onSurface.withValues(
+                  alpha: 0.5,
+                ),
+          ),
           const SizedBox(width: 12),
           Text(
-            '$label:',
-            style: const TextStyle(color: Colors.grey),
+            '$label：',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface.withValues(
+                    alpha: 0.5,
+                  ),
+            ),
           ),
           const Spacer(),
           Text(
@@ -785,12 +801,12 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   Widget _buildCleanupActionsCard(Color cardColor, Color textColor) {
     final l10n = AppLocalizationsSimple.of(context);
     final retentionDays = RecentlyDeletedScreen.retention.inDays;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     return Card(
-      elevation: 1,
+      elevation: 0,
       color: cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: _cardShape(),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -816,7 +832,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                       ) ??
                       '$_deletedNotesCount 条已删除笔记，可恢复或彻底删除'
                           '（保留 $retentionDays 天）'),
-              iconColor: Colors.teal,
+              iconColor: accent,
               onTap: _openRecentlyDeleted,
             ),
             const Divider(),
@@ -826,7 +842,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
               subtitle:
                   AppLocalizationsSimple.of(context)?.cleanCacheDescription ??
                       '删除临时文件和缓存，不会影响笔记数据',
-              iconColor: Colors.orange,
+              iconColor: accent,
               onTap: _clearCache,
             ),
             const Divider(),
@@ -837,7 +853,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
               subtitle: AppLocalizationsSimple.of(context)
                       ?.cleanUnusedImagesDescription ??
                   '删除未被笔记引用的图片文件',
-              iconColor: Colors.blue,
+              iconColor: accent,
               onTap: _clearImages,
             ),
             const Divider(),
@@ -849,7 +865,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
               subtitle: AppLocalizationsSimple.of(context)
                       ?.deleteAllHistorySubtitle ??
                   '删除所有导入导出的历史记录',
-              iconColor: Colors.purple,
+              iconColor: accent,
               onTap: _clearImportExportHistory,
             ),
           ],
@@ -860,11 +876,9 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
   // 高级操作卡片
   Widget _buildAdvancedActionsCard(Color cardColor, Color textColor) => Card(
-        elevation: 1,
+        elevation: 0,
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: _cardShape(),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -887,7 +901,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                 subtitle: AppLocalizationsSimple.of(context)
                         ?.resetSettingsDescription ??
                     '将所有应用设置恢复到默认状态，不会删除笔记数据',
-                iconColor: Colors.amber,
+                iconColor: AppTheme.warningColor,
                 onTap: _resetAppSettings,
               ),
               const Divider(),
@@ -898,7 +912,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                 subtitle: AppLocalizationsSimple.of(context)
                         ?.dangerOperationSubtitle ??
                     '危险操作：删除所有本地笔记数据，此操作不可恢复',
-                iconColor: Colors.red,
+                iconColor: AppTheme.errorColor,
                 onTap: _clearAllNotes,
               ),
             ],
@@ -942,13 +956,21 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                       subtitle,
                       style: TextStyle(
                         fontSize: 14,
-                        color: Colors.grey.shade600,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurface
+                            .withValues(alpha: 0.68),
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: Colors.grey.shade400),
+              Icon(
+                Icons.chevron_right,
+                color: Theme.of(context).colorScheme.onSurface.withValues(
+                      alpha: 0.4,
+                    ),
+              ),
             ],
           ),
         ),

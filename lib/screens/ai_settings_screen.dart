@@ -137,7 +137,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   title: l10n.aiFeatures,
                   children: [
                     MenuSwitch(
-                      icon: Icons.psychology_outlined,
+                      icon: Icons.tune_rounded,
                       title: l10n.enableAIAssistant,
                       subtitle: l10n.aiAssistantDescription,
                       value: appConfig.aiEnabled,
@@ -354,7 +354,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   }) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: TextField(
         controller: controller,
         readOnly: readOnly,
@@ -389,7 +389,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
           filled: true,
           fillColor: colors.onSurface.withValues(alpha: 0.04),
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: BorderSide.none,
@@ -515,7 +515,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.flash_on,
+              icon: Icons.speed_outlined,
               title: 'DeepSeek Flash',
               subtitle: _text(
                 '官方默认，快且便宜',
@@ -526,7 +526,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.psychology,
+              icon: Icons.model_training_outlined,
               title: 'DeepSeek V4 Pro',
               subtitle: _text('推理增强', 'Reasoning-first'),
               model: AppConfig.AI_MODEL_DEEPSEEK_REASONER,
@@ -541,7 +541,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.stars,
+              icon: Icons.account_tree_outlined,
               title: 'o3-mini',
               subtitle: _text('推理模型示例', 'Reasoning model example'),
               model: AppConfig.AI_MODEL_O3_MINI,
@@ -549,7 +549,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.wb_incandescent,
+              icon: Icons.schema_outlined,
               title: 'o1',
               subtitle: _text('推理模型示例', 'Reasoning model example'),
               model: AppConfig.AI_MODEL_O1,
@@ -557,7 +557,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.bolt,
+              icon: Icons.memory_outlined,
               title: 'o1-mini',
               subtitle: _text(
                 '轻量推理模型示例',
@@ -568,7 +568,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.auto_awesome,
+              icon: Icons.view_in_ar_outlined,
               title: 'GPT-4o',
               subtitle: _text('多模态模型示例', 'Multimodal model example'),
               model: AppConfig.AI_MODEL_GPT4O,
@@ -576,7 +576,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.speed,
+              icon: Icons.speed_outlined,
               title: 'GPT-4o Mini',
               subtitle: _text('轻量模型示例', 'Lightweight model example'),
               model: AppConfig.AI_MODEL_GPT4O_MINI,
@@ -588,7 +588,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             _buildModelCategoryHeader(context, '通义千问'),
             _modelExample(
               context,
-              icon: Icons.workspace_premium,
+              icon: Icons.model_training_outlined,
               title: 'Qwen Max',
               subtitle: _text('通义千问模型示例', 'Qwen model example'),
               model: AppConfig.AI_MODEL_QWEN_MAX,
@@ -596,7 +596,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.auto_awesome,
+              icon: Icons.speed_outlined,
               title: 'Qwen Plus',
               subtitle: _text('通义千问模型示例', 'Qwen model example'),
               model: AppConfig.AI_MODEL_QWEN_PLUS,
@@ -604,7 +604,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.flash_on,
+              icon: Icons.speed_outlined,
               title: 'Qwen Turbo',
               subtitle: _text('通义千问模型示例', 'Qwen model example'),
               model: AppConfig.AI_MODEL_QWEN_TURBO,
@@ -616,7 +616,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             _buildModelCategoryHeader(context, '智谱 GLM'),
             _modelExample(
               context,
-              icon: Icons.flash_on,
+              icon: Icons.speed_outlined,
               title: 'GLM-4-Flash',
               subtitle: _text('GLM 模型示例', 'GLM model example'),
               model: AppConfig.AI_MODEL_GLM_4_FLASH,
@@ -624,7 +624,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.stars,
+              icon: Icons.model_training_outlined,
               title: 'GLM-4-Plus',
               subtitle: _text('GLM 模型示例', 'GLM model example'),
               model: AppConfig.AI_MODEL_GLM_4_PLUS,
@@ -632,7 +632,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _modelExample(
               context,
-              icon: Icons.cloud,
+              icon: Icons.cloud_outlined,
               title: 'GLM-4-Air',
               subtitle: _text('GLM 模型示例', 'GLM model example'),
               model: AppConfig.AI_MODEL_GLM_4_AIR,
@@ -641,11 +641,11 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 
             const SizedBox(height: 16),
 
-            // 🌙 Moonshot（Kimi）
+            // Moonshot（Kimi）
             _buildModelCategoryHeader(context, 'Moonshot AI'),
             _modelExample(
               context,
-              icon: Icons.nightlight,
+              icon: Icons.menu_book_outlined,
               title: 'Kimi (128K)',
               subtitle: _text('长上下文模型示例', 'Long-context model example'),
               model: AppConfig.AI_MODEL_MOONSHOT,
@@ -695,7 +695,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 
   // 测试API连接
   Future<void> _testConnection() async {
-    // 🔧 改进：使用当前输入框的值进行测试，而不是已保存的配置
+    // 使用当前输入框的值进行测试，而不是已保存的配置
     // 这样用户可以在保存前测试新配置，符合大厂最佳实践
     final currentApiUrl = _apiUrlController.text.trim();
     // 和保存走同一套清洗：免得「测试能过、保存下来的却是带引号的串」
@@ -735,7 +735,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     }
 
     try {
-      // 🎯 使用当前输入框的值创建临时配置进行测试
+      // 使用当前输入框的值创建临时配置进行测试
       final apiService = DeepSeekApiService(
         apiUrl: currentApiUrl,
         apiKey: currentApiKey,
@@ -811,7 +811,8 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: isDarkMode ? AppTheme.darkCardColor : Colors.white,
+        backgroundColor:
+            isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         title: Text(
           _text('连接失败', 'Connection failed'),
           style: TextStyle(
@@ -830,7 +831,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   row.$1,
                   style: TextStyle(fontSize: 12, color: labelColor),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 SelectableText(
                   row.$2,
                   style:
@@ -955,7 +956,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
           children: [
             _buildFAQItem(
               context,
-              question: '🔑 API 密钥从哪里来？',
+              question: 'API 密钥从哪里来？',
               answer: '请到对应 AI 服务商控制台创建 API Key。\n\n'
                   '常见兼容 OpenAI 格式的服务商包括：\n'
                   '• DeepSeek：platform.deepseek.com\n'
@@ -967,14 +968,14 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _buildFAQItem(
               context,
-              question: '🧩 模型名称怎么填？',
+              question: '模型名称怎么填？',
               answer:
                   '模型名称直接填写服务商文档中的 model 字段，例如 deepseek-flash、gpt-4o、qwen-plus。\n\n'
                   '“示例”按钮只负责快速填入常见模型和 API 地址，不限制你输入新模型。',
             ),
             _buildFAQItem(
               context,
-              question: '❌ 连接失败？',
+              question: '连接失败怎么办？',
               answer: '1. 检查 API 地址格式（需 https://）\n'
                   '2. 确认 API 密钥完整复制无误\n'
                   '3. 确认模型名和服务商当前文档一致\n'
@@ -983,7 +984,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _buildFAQItem(
               context,
-              question: '🔧 高级功能',
+              question: '高级功能',
               answer: '• 模型输入框：支持任意兼容 OpenAI 格式的模型名\n'
                   '• 聚合服务：可配置兼容 OpenAI 格式的中转服务\n'
                   '• 自定义提示词：个性化 AI 输出风格\n'
@@ -991,7 +992,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
             _buildFAQItem(
               context,
-              question: '🔒 安全说明',
+              question: '安全说明',
               answer: 'API 密钥在本机加密保存，请求时用于向你配置的 AI 服务验证身份。\n'
                   'AI 功能仅在你主动点击时调用，不会自动运行。',
             ),
@@ -1131,7 +1132,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
         ],
       );
 
-  // 🔧 清理和验证 API Key（防止粘贴污染：零宽字符、引号、Bearer 前缀）
+  // 清理和验证 API Key（防止粘贴污染：零宽字符、引号、Bearer 前缀）
   String? _cleanAndValidateApiKey(String apiKey) {
     if (apiKey.isEmpty) {
       return null;
@@ -1172,7 +1173,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
         return;
       }
 
-      // 🔧 清理和验证 API Key
+      // 清理和验证 API Key
       try {
         apiKey = _cleanAndValidateApiKey(apiKey) ?? '';
       } on Object catch (e) {

@@ -1,10 +1,12 @@
-// 🚀 性能监控看板
+// 性能监控看板
 // 用于查看应用性能指标
 
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/services/observability_service.dart';
 import 'package:inkpaper/services/performance_monitor_service.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/text_style_helper.dart';
 
 class PerformanceDashboardScreen extends StatefulWidget {
   const PerformanceDashboardScreen({super.key});
@@ -35,6 +37,8 @@ class _PerformanceDashboardScreenState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n?.performanceMonitoring ?? '性能监控'),
@@ -49,50 +53,60 @@ class _PerformanceDashboardScreenState
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _buildPerformanceSection(),
+          _buildPerformanceSection(isDarkMode),
           const SizedBox(height: 24),
-          _buildLogsSection(),
+          _buildLogsSection(isDarkMode),
           const SizedBox(height: 24),
-          _buildTracingSection(),
+          _buildTracingSection(isDarkMode),
         ],
       ),
     );
   }
 
-  Widget _buildPerformanceSection() => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.speed, color: Colors.blue),
-                  const SizedBox(width: 8),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.performanceMetrics ??
-                        '性能指标',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ],
-              ),
-              const Divider(height: 24),
-
-              // FPS
-              _buildMetricRow(
-                AppLocalizationsSimple.of(context)?.currentFps ?? '当前FPS',
-                (_performanceReport['current_fps'] as num?)
-                        ?.toStringAsFixed(1) ??
-                    '--',
-                _getFpsColor(_performanceReport['current_fps'] as num?),
-              ),
-
-              // 各类操作平均耗时
-              ..._buildMetricsList(),
-            ],
-          ),
-        ),
+  ShapeBorder _cardShape(bool isDarkMode) => RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppTheme.hairlineColor(isDarkMode)),
       );
+
+  Widget _buildPerformanceSection(bool isDarkMode) {
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return Card(
+      elevation: 0,
+      shape: _cardShape(isDarkMode),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.speed_outlined, color: accent),
+                const SizedBox(width: 8),
+                Text(
+                  AppLocalizationsSimple.of(context)?.performanceMetrics ??
+                      '性能指标',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+
+            // FPS
+            _buildMetricRow(
+              AppLocalizationsSimple.of(context)?.currentFps ?? '当前FPS',
+              (_performanceReport['current_fps'] as num?)?.toStringAsFixed(1) ??
+                  '--',
+              _getFpsColor(_performanceReport['current_fps'] as num?),
+            ),
+
+            // 各类操作平均耗时
+            ..._buildMetricsList(),
+          ],
+        ),
+      ),
+    );
+  }
 
   List<Widget> _buildMetricsList() {
     final metrics = <Widget>[];
@@ -132,15 +146,17 @@ class _PerformanceDashboardScreenState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.2),
+                color: color.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: color),
+                border: Border.all(color: color.withValues(alpha: 0.45)),
               ),
               child: Text(
                 value,
-                style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.bold,
+                style: AppTextStyles.tabular(
+                  TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -148,12 +164,16 @@ class _PerformanceDashboardScreenState
         ),
       );
 
-  Widget _buildLogsSection() {
+  Widget _buildLogsSection(bool isDarkMode) {
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final errorLogs = _logs.where((log) => log['level'] == 'ERROR').toList();
     final warningLogs =
         _logs.where((log) => log['level'] == 'WARNING').toList();
 
     return Card(
+      elevation: 0,
+      shape: _cardShape(isDarkMode),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -161,7 +181,7 @@ class _PerformanceDashboardScreenState
           children: [
             Row(
               children: [
-                const Icon(Icons.article, color: Colors.orange),
+                Icon(Icons.article_outlined, color: accent),
                 const SizedBox(width: 8),
                 Text(
                   AppLocalizationsSimple.of(context)?.logStats ?? '日志统计',
@@ -174,17 +194,19 @@ class _PerformanceDashboardScreenState
             _buildLogStatRow(
               AppLocalizationsSimple.of(context)?.errorCount ?? '错误',
               errorLogs.length,
-              Colors.red,
+              AppTheme.errorColor,
             ),
             _buildLogStatRow(
               AppLocalizationsSimple.of(context)?.warningCount ?? '警告',
               warningLogs.length,
-              Colors.orange,
+              AppTheme.warningColor,
             ),
             _buildLogStatRow(
               AppLocalizationsSimple.of(context)?.totalCount ?? '总计',
               _logs.length,
-              Colors.blue,
+              isDarkMode
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textSecondaryColor,
             ),
 
             const SizedBox(height: 16),
@@ -192,11 +214,13 @@ class _PerformanceDashboardScreenState
             // 最近的错误
             if (errorLogs.isNotEmpty) ...[
               Text(
-                AppLocalizationsSimple.of(context)?.recentErrors ?? '最近错误:',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                AppLocalizationsSimple.of(context)?.recentErrors ?? '最近错误：',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              ...errorLogs.take(3).map(_buildLogItem),
+              ...errorLogs.take(3).map(
+                    (log) => _buildLogItem(log, isDarkMode),
+                  ),
             ],
           ],
         ),
@@ -212,47 +236,59 @@ class _PerformanceDashboardScreenState
             Text(label),
             Text(
               '$count',
-              style: TextStyle(
-                color: color,
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
+              style: AppTextStyles.tabular(
+                TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 18,
+                ),
               ),
             ),
           ],
         ),
       );
 
-  Widget _buildLogItem(Map<String, dynamic> log) => Container(
+  Widget _buildLogItem(Map<String, dynamic> log, bool isDarkMode) => Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.red.shade50,
+          color: AppTheme.errorColor.withValues(
+            alpha: isDarkMode ? 0.16 : 0.1,
+          ),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.red.shade200),
+          border: Border.all(
+            color: AppTheme.errorColor.withValues(alpha: 0.35),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               log['message'] as String,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             Text(
               log['timestamp'] as String,
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.grey.shade600,
+                color: isDarkMode
+                    ? AppTheme.darkTextTertiaryColor
+                    : AppTheme.textTertiaryColor,
               ),
             ),
           ],
         ),
       );
 
-  Widget _buildTracingSection() {
+  Widget _buildTracingSection(bool isDarkMode) {
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final spans = TracingService().getCompletedSpans();
 
     return Card(
+      elevation: 0,
+      shape: _cardShape(isDarkMode),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -260,7 +296,7 @@ class _PerformanceDashboardScreenState
           children: [
             Row(
               children: [
-                const Icon(Icons.timeline, color: Colors.green),
+                Icon(Icons.timeline_outlined, color: accent),
                 const SizedBox(width: 8),
                 Text(
                   AppLocalizationsSimple.of(context)?.tracing ?? '链路追踪',
@@ -272,25 +308,30 @@ class _PerformanceDashboardScreenState
             Text(
               AppLocalizationsSimple.of(context)
                       ?.recentOperationCount(spans.length) ??
-                  '最近操作: ${spans.length}个',
+                  '最近操作：${spans.length} 个',
             ),
             const SizedBox(height: 16),
-            ...spans.take(10).map(_buildSpanItem),
+            ...spans.take(10).map(
+                  (span) => _buildSpanItem(span, isDarkMode),
+                ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSpanItem(Span span) {
+  Widget _buildSpanItem(Span span, bool isDarkMode) {
     final duration = span.duration?.inMilliseconds ?? 0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
+        color: isDarkMode
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor,
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -303,9 +344,11 @@ class _PerformanceDashboardScreenState
           ),
           Text(
             '${duration}ms',
-            style: TextStyle(
-              color: _getDurationColor(duration),
-              fontWeight: FontWeight.bold,
+            style: AppTextStyles.tabular(
+              TextStyle(
+                color: _getDurationColor(duration),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -313,29 +356,32 @@ class _PerformanceDashboardScreenState
     );
   }
 
-  Color _getFpsColor(fps) {
+  Color _getFpsColor(num? fps) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     if (fps == null) {
-      return Colors.grey;
+      return isDarkMode
+          ? AppTheme.darkTextTertiaryColor
+          : AppTheme.textTertiaryColor;
     }
-    final fpsValue = fps as double;
+    final fpsValue = fps.toDouble();
 
     if (fpsValue >= 55) {
-      return Colors.green;
+      return AppTheme.successColor;
     }
     if (fpsValue >= 30) {
-      return Colors.orange;
+      return AppTheme.warningColor;
     }
-    return Colors.red;
+    return AppTheme.errorColor;
   }
 
   Color _getDurationColor(int ms) {
     if (ms < 100) {
-      return Colors.green;
+      return AppTheme.successColor;
     }
     if (ms < 500) {
-      return Colors.orange;
+      return AppTheme.warningColor;
     }
-    return Colors.red;
+    return AppTheme.errorColor;
   }
 
   String _formatMetricName(String key) {
