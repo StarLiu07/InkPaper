@@ -755,11 +755,14 @@ class _NoteCardState extends State<NoteCard>
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final cardColor =
         isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final cardShadow = AppTheme.paperCardShadow(isDark: isDarkMode);
+    final pinnedColor =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     // 圆角对齐 flomo：卡片=cornerRadiusLarge(12)，图片=cornerRadiusMedium(6)
     final cardRadius = BorderRadius.circular(12);
+    // 纸面卡片只用一条发丝边分组、不叠投影：暖纸底色已经分出层次，
+    // 再压一层阴影会让列表看起来比正文更重。
     final borderColor = widget.isPinned
-        ? AppTheme.primaryColor.withValues(alpha: isDarkMode ? 0.5 : 0.32)
+        ? pinnedColor.withValues(alpha: isDarkMode ? 0.5 : 0.32)
         : AppTheme.hairlineColor(isDarkMode);
 
     return Container(
@@ -799,8 +802,8 @@ class _NoteCardState extends State<NoteCard>
             child: _buildCardBody(
               cardColor: cardColor,
               cardRadius: cardRadius,
-              cardShadow: cardShadow,
               borderColor: borderColor,
+              pinnedColor: pinnedColor,
               isDarkMode: isDarkMode,
             ),
             builder: (context, child) => Transform.scale(
@@ -829,8 +832,8 @@ class _NoteCardState extends State<NoteCard>
   Widget _buildCardBody({
     required Color cardColor,
     required BorderRadius cardRadius,
-    required List<BoxShadow> cardShadow,
     required Color borderColor,
+    required Color pinnedColor,
     required bool isDarkMode,
   }) {
     final body = GestureDetector(
@@ -844,7 +847,6 @@ class _NoteCardState extends State<NoteCard>
         decoration: BoxDecoration(
           color: cardColor,
           borderRadius: cardRadius,
-          boxShadow: cardShadow,
           border: Border.all(
             color: borderColor,
             width: widget.isPinned ? 1 : 0.75,
@@ -852,68 +854,92 @@ class _NoteCardState extends State<NoteCard>
         ),
         child: ClipRRect(
           borderRadius: cardRadius,
-          child: Padding(
-            // 顶部收窄：时间行本身很薄，12 的留白已经够把正文托住
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Stack(
+            // passthrough：把父级的宽度约束原样交给正文列，
+            // 置顶竖线只做叠加，不改变卡片原有的换行宽度。
+            fit: StackFit.passthrough,
+            children: [
+              Padding(
+                // 顶部收窄：时间行本身很薄，12 的留白已经够把正文托住
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      formatNoteTimestamp(widget.timestamp),
-                      style: AppTextStyles.tabular(
-                        TextStyle(
-                          // 对齐 flomo：fontTiny 档，比正文更小更安静
-                          fontSize: 11,
-                          height: 1.1,
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: 0,
-                          color: isDarkMode
-                              ? AppTheme.darkTimestampColor
-                              : AppTheme.timestampColor,
-                        ),
-                      ),
-                    ),
-                    Builder(
-                      builder: (btnContext) => SizedBox(
-                        // 头部做薄：32 → 28，按钮不再决定整行高度
-                        width: 28,
-                        height: 28,
-                        child: IconButton(
-                          tooltip:
-                              AppLocalizationsSimple.of(context)?.more ?? '更多',
-                          icon: Icon(
-                            Icons.more_horiz,
-                            color: isDarkMode
-                                ? AppTheme.darkTextSecondaryColor
-                                : AppTheme.textPrimaryColor,
-                            size: 16,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          formatNoteTimestamp(widget.timestamp),
+                          style: AppTextStyles.tabular(
+                            TextStyle(
+                              // 对齐 flomo：fontTiny 档，比正文更小更安静
+                              fontSize: 11,
+                              height: 1.1,
+                              fontWeight: FontWeight.w400,
+                              letterSpacing: 0,
+                              color: isDarkMode
+                                  ? AppTheme.darkTimestampColor
+                                  : AppTheme.timestampColor,
+                            ),
                           ),
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact,
-                          constraints: const BoxConstraints(),
-                          onPressed: () => _showMoreOptions(btnContext),
                         ),
-                      ),
+                        Builder(
+                          builder: (btnContext) => SizedBox(
+                            // 头部做薄：32 → 28，按钮不再决定整行高度
+                            width: 28,
+                            height: 28,
+                            child: IconButton(
+                              tooltip:
+                                  AppLocalizationsSimple.of(context)?.more ??
+                                      '更多',
+                              icon: Icon(
+                                Icons.more_horiz,
+                                // 视觉降到次级灰：正文优先，28 的点击区域不变
+                                color: isDarkMode
+                                    ? AppTheme.darkTextSecondaryColor
+                                    : AppTheme.textSecondaryColor,
+                                size: 15,
+                              ),
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(),
+                              onPressed: () => _showMoreOptions(btnContext),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // 头部与正文之间留一点空白：元信息后退，正文先被看到
+                    const SizedBox(height: 6),
+                    Flexible(
+                      child: _buildContent(),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(child: _buildReferences()),
+                      ],
                     ),
                   ],
                 ),
-                // flomo 的 card_header marginBottom 是 4dp，这里同步收紧
-                const SizedBox(height: 4),
-                Flexible(
-                  child: _buildContent(),
+              ),
+              // 置顶只借既有品牌绿：左边一条短竖线，滚动时比整圈描边更快认出来；
+              // 位置避开圆角，也不占正文的缩进。
+              if (widget.isPinned)
+                Positioned(
+                  left: 0,
+                  top: 14,
+                  bottom: 14,
+                  child: Container(
+                    width: 2.5,
+                    decoration: BoxDecoration(
+                      color: pinnedColor,
+                      borderRadius: BorderRadius.circular(2.5),
+                    ),
+                  ),
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(child: _buildReferences()),
-                  ],
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
