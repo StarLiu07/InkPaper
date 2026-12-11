@@ -1,0 +1,626 @@
+// ============================================================
+// 🧊 Glass-Paper Design Kit · 组件测试
+//
+// 锁定全站设计底座的渲染与交互契约：素纸底纹默认不画网格线、玻璃脚手架
+// 全透明、玻璃卡片 / 胶囊 / 圆钮 / 主按钮的点击行为、长列表纸卡与分组发丝
+// 线，以及弹窗 / 对话框的统一外壳。
+// ============================================================
+
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
+
+const Size _viewport = Size(600, 900);
+
+Future<void> _pump(
+  WidgetTester tester,
+  Widget home, {
+  bool dark = false,
+}) async {
+  tester.view.physicalSize = _viewport;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: dark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+      home: home,
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('GlassPaperBackdrop', () {
+    testWidgets('默认不画网格线，保留素纸底与水墨晕染', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(body: GlassPaperBackdrop(child: Text('纸面'))),
+      );
+
+      final backdrop = tester.widget<GlassPaperBackdrop>(
+        find.byType(GlassPaperBackdrop),
+      );
+      expect(backdrop.showGrid, isFalse);
+      expect(backdrop.gridExtent, 26);
+      expect(backdrop.showAccents, isTrue);
+      expect(find.text('纸面'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('暗色主题同样无异常，显式开启 showGrid 仍可绘制', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: GlassPaperBackdrop(showGrid: true, showAccents: false),
+        ),
+        dark: true,
+      );
+
+      final backdrop = tester.widget<GlassPaperBackdrop>(
+        find.byType(GlassPaperBackdrop),
+      );
+      expect(backdrop.showGrid, isTrue);
+      expect(backdrop.showAccents, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('GlassScaffold', () {
+    testWidgets('透明 Scaffold + 透明居中 AppBar', (tester) async {
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => GlassScaffold(
+            appBar: GlassScaffold.buildGlassAppBar(context, title: '设置'),
+            body: const Text('页面内容'),
+          ),
+        ),
+      );
+
+      expect(find.byType(GlassPaperBackdrop), findsOneWidget);
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        Colors.transparent,
+      );
+      final appBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(appBar.backgroundColor, Colors.transparent);
+      expect(appBar.elevation, 0);
+      expect(appBar.scrolledUnderElevation, 0);
+      expect(appBar.surfaceTintColor, Colors.transparent);
+      expect(appBar.centerTitle, isTrue);
+      expect(find.text('设置'), findsOneWidget);
+      expect(find.text('页面内容'), findsOneWidget);
+    });
+
+    testWidgets('抽屉菜单按钮触发回调，二级页自动给返回键', (tester) async {
+      var menuTaps = 0;
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => GlassScaffold(
+            appBar: GlassScaffold.buildGlassAppBar(
+              context,
+              title: '首页',
+              showMenuButton: true,
+              onMenuPressed: () => menuTaps++,
+            ),
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (routeContext) => GlassScaffold(
+                      appBar: GlassScaffold.buildGlassAppBar(
+                        routeContext,
+                        title: '二级页',
+                      ),
+                      body: const Text('二级内容'),
+                    ),
+                  ),
+                ),
+                child: const Text('打开二级页'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsNothing);
+      await tester.tap(find.byIcon(Icons.menu_rounded));
+      expect(menuTaps, 1);
+
+      await tester.tap(find.text('打开二级页'));
+      await tester.pumpAndSettle();
+      expect(find.text('二级页'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('首页'), findsOneWidget);
+    });
+  });
+
+  group('GlassPanel', () {
+    testWidgets('渲染自有玻璃层，支持点按与长按', (tester) async {
+      var taps = 0;
+      var longs = 0;
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: GlassPanel(
+              onTap: () => taps++,
+              onLongPress: () => longs++,
+              child: const Text('玻璃卡'),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(LiquidGlass), findsOneWidget);
+      expect(find.byType(LiquidGlassLayer), findsOneWidget);
+      await tester.tap(find.text('玻璃卡'));
+      expect(taps, 1);
+      await tester.longPress(find.text('玻璃卡'));
+      expect(longs, 1);
+    });
+
+    testWidgets('inExistingLayer 复用外层玻璃层', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(
+            child: GlassLayerScope(
+              child: GlassPanel(
+                inExistingLayer: true,
+                child: Text('复用'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(LiquidGlass), findsOneWidget);
+      expect(find.byType(LiquidGlassLayer), findsOneWidget);
+      expect(find.text('复用'), findsOneWidget);
+    });
+  });
+
+  group('GlassPill', () {
+    testWidgets('图标自动套徽章，尾部部件与点按生效', (tester) async {
+      var taps = 0;
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: GlassPill(
+              icon: Icons.auto_awesome_outlined,
+              label: '视角',
+              trailing: const Text('3'),
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(GlassIconBadge), findsOneWidget);
+      expect(find.text('视角'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(
+        tester.widget<LiquidGlass>(find.byType(LiquidGlass)).appearance,
+        isNull,
+      );
+      await tester.tap(find.text('视角'));
+      expect(taps, 1);
+    });
+
+    testWidgets('selected 叠一层更浓的青瓷 tint', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(
+            child: GlassPill(label: '选中', selected: true),
+          ),
+        ),
+      );
+
+      final appearance =
+          tester.widget<LiquidGlass>(find.byType(LiquidGlass)).appearance;
+      expect(appearance, isNotNull);
+      expect(appearance!.tint.a, closeTo(0.24, 1e-6));
+    });
+  });
+
+  group('PaperSurfaceCard', () {
+    testWidgets('亮色半透纸底 + 发丝描边 + 轻影', (tester) async {
+      var taps = 0;
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: PaperSurfaceCard(
+              onTap: () => taps++,
+              child: const Text('纸卡'),
+            ),
+          ),
+        ),
+      );
+
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byType(PaperSurfaceCard),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          )
+          .decoration as BoxDecoration;
+      expect(
+        decoration.color,
+        AppTheme.surfaceColor.withValues(alpha: 0.88),
+      );
+      expect(
+        decoration.border,
+        Border.fromBorderSide(AppTheme.hairlineBorder(false)),
+      );
+      expect(decoration.boxShadow, AppTheme.paperCardShadow());
+      await tester.tap(find.text('纸卡'));
+      expect(taps, 1);
+    });
+
+    testWidgets('暗色改用暗纸底且不投影', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(child: PaperSurfaceCard(child: Text('暗纸卡'))),
+        ),
+        dark: true,
+      );
+
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byType(PaperSurfaceCard),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          )
+          .decoration as BoxDecoration;
+      expect(
+        decoration.color,
+        AppTheme.darkCardColor.withValues(alpha: 0.82),
+      );
+      expect(
+        decoration.border,
+        Border.fromBorderSide(AppTheme.hairlineBorder(true)),
+      );
+      expect(decoration.boxShadow, isEmpty);
+    });
+  });
+
+  group('PaperGroupContainer', () {
+    testWidgets('多个子行共用一块纸面，行间只有发丝线', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(16),
+            child: PaperGroupContainer(
+              children: <Widget>[
+                Padding(padding: EdgeInsets.all(12), child: Text('第一行')),
+                Padding(padding: EdgeInsets.all(12), child: Text('第二行')),
+                Padding(padding: EdgeInsets.all(12), child: Text('第三行')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(Card), findsNothing);
+      expect(find.byType(Divider), findsNothing);
+      final separators = tester
+          .widgetList<SizedBox>(
+            find.descendant(
+              of: find.byType(PaperGroupContainer),
+              matching: find.byType(SizedBox),
+            ),
+          )
+          .where((box) => box.height == 0.75)
+          .length;
+      expect(separators, 2);
+    });
+  });
+
+  group('GlassIconBadge', () {
+    testWidgets('默认青瓷淡底圆形徽章', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(
+            child: GlassIconBadge(icon: Icons.tune_rounded),
+          ),
+        ),
+      );
+
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find.descendant(
+              of: find.byType(GlassIconBadge),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .decoration as BoxDecoration;
+      expect(decoration.shape, BoxShape.circle);
+      expect(
+        decoration.color,
+        AppTheme.primaryColor.withValues(alpha: 0.12),
+      );
+      final icon = tester.widget<Icon>(find.byType(Icon));
+      expect(icon.size, 14);
+      expect(icon.color, AppTheme.primaryColor);
+    });
+
+    testWidgets('暗色与自定义色 / 尺寸', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(
+            child: GlassIconBadge(
+              icon: Icons.history_rounded,
+              color: AppTheme.warmStoneColor,
+              size: 30,
+              iconSize: 18,
+            ),
+          ),
+        ),
+        dark: true,
+      );
+
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find.descendant(
+              of: find.byType(GlassIconBadge),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .decoration as BoxDecoration;
+      expect(
+        decoration.color,
+        AppTheme.warmStoneColor.withValues(alpha: 0.16),
+      );
+      final icon = tester.widget<Icon>(find.byType(Icon));
+      expect(icon.size, 18);
+      expect(icon.color, AppTheme.warmStoneColor);
+      expect(
+        tester.getSize(find.byType(GlassIconBadge)),
+        const Size(30, 30),
+      );
+    });
+  });
+
+  group('GlassCircleButton', () {
+    testWidgets('默认 30dp，点击回调生效', (tester) async {
+      var taps = 0;
+      const key = ValueKey<String>('circle');
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: GlassCircleButton(
+              semanticsKey: key,
+              icon: Icons.close_rounded,
+              label: '关闭',
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        tester.getSize(find.byType(GlassCircleButton)),
+        const Size(30, 30),
+      );
+      expect(
+        tester.widget<Semantics>(find.byKey(key)).properties.enabled,
+        isTrue,
+      );
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      expect(taps, 1);
+    });
+
+    testWidgets('禁用时语义关闭且吞掉点击', (tester) async {
+      const key = ValueKey<String>('circle-disabled');
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(
+            child: GlassCircleButton(
+              semanticsKey: key,
+              icon: Icons.close_rounded,
+              label: '关闭',
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        tester.widget<Semantics>(find.byKey(key)).properties.enabled,
+        isFalse,
+      );
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('GlassPrimaryButton', () {
+    testWidgets('青瓷胶囊主按钮可点击，禁用后不触发', (tester) async {
+      var taps = 0;
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: GlassPrimaryButton(
+              label: '开始洞察',
+              onPressed: () => taps++,
+            ),
+          ),
+        ),
+      );
+
+      final enabled = tester.widget<FilledButton>(find.byType(FilledButton));
+      expect(enabled.onPressed, isNotNull);
+      final shape = enabled.style!.shape!.resolve(<WidgetState>{});
+      expect(shape, isA<StadiumBorder>());
+      await tester.tap(find.text('开始洞察'));
+      expect(taps, 1);
+
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(child: GlassPrimaryButton(label: '禁用')),
+        ),
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+    });
+  });
+
+  group('GlassSectionHeader', () {
+    testWidgets('12.5sp w600 柔和墨色标签', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(body: GlassSectionHeader(title: '外观')),
+      );
+
+      final text = tester.widget<Text>(find.text('外观'));
+      expect(text.style?.fontSize, 12.5);
+      expect(text.style?.fontWeight, FontWeight.w600);
+      expect(
+        text.style?.color,
+        isNot(AppTheme.textPrimaryColor),
+      );
+    });
+  });
+
+  group('GlassSheetSurface', () {
+    testWidgets('顶部 24 圆角 + 背景模糊 + 拖手', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: GlassSheetSurface(
+              child: SizedBox(height: 120, child: Text('弹窗内容')),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      final filter = tester.widget<BackdropFilter>(find.byType(BackdropFilter));
+      expect(filter.filter, isA<ui.ImageFilter>());
+      expect(
+        tester.getSize(
+          find.byWidgetPredicate(
+            (widget) => widget is SizedBox && widget.width == 36,
+          ),
+        ),
+        const Size(36, 4),
+      );
+      expect(find.text('弹窗内容'), findsOneWidget);
+    });
+
+    testWidgets('showGlassBottomSheet 打开并可关闭', (tester) async {
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showGlassBottomSheet<void>(
+                  context: context,
+                  builder: (sheetContext) => Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Text('底部弹窗'),
+                        TextButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          child: const Text('关闭弹窗'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                child: const Text('打开弹窗'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('打开弹窗'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassSheetSurface), findsOneWidget);
+      expect(find.text('底部弹窗'), findsOneWidget);
+
+      await tester.tap(find.text('关闭弹窗'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassSheetSurface), findsNothing);
+    });
+  });
+
+  group('showGlassDialog', () {
+    testWidgets('统一 22dp 圆角仍可承载 AlertDialog', (tester) async {
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showGlassDialog<void>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('对话框'),
+                    content: const Text('对话框内容'),
+                    actions: <Widget>[
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('好'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: const Text('打开对话框'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('打开对话框'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      final dialogContext = tester.element(find.byType(AlertDialog));
+      final shape =
+          Theme.of(dialogContext).dialogTheme.shape! as RoundedRectangleBorder;
+      expect(
+        shape.borderRadius,
+        BorderRadius.circular(22),
+      );
+
+      await tester.tap(find.text('好'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  });
+}

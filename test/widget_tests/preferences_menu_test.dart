@@ -8,6 +8,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/import_export_main_screen.dart';
 import 'package:inkpaper/screens/preferences_screen.dart';
 import 'package:inkpaper/screens/settings_screen.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:provider/provider.dart';
 
@@ -88,6 +89,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Card), findsNothing);
     expect(find.byType(Divider), findsNothing);
+    // 分组已经换成圆角纸感容器 + 行间发丝线。
+    expect(find.byType(PaperGroupContainer), findsWidgets);
+    expect(find.byType(GlassIconBadge), findsWidgets);
     expect(
       tester
           .widget<ListTile>(find.widgetWithText(ListTile, '笔记正文字体'))
