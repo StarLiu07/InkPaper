@@ -12,6 +12,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/screens/ai_insight_screen.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/glass_accordion.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const Size _viewport = Size(600, 900);
@@ -21,6 +22,9 @@ const String _defaultLens = 'default';
 const String _valuesLens = 'values';
 
 Key _headerKey(String value) => ValueKey<String>('glassAccordionHeader_$value');
+Key _itemKey(String value) => ValueKey<String>('glassAccordionItem_$value');
+Key _surfaceKey(String value) =>
+    ValueKey<String>('glassAccordionSurface_$value');
 Key _contentKey(String value) =>
     ValueKey<String>('glassAccordionContent_$value');
 Key _prevKey(String value) => ValueKey<String>('glassAccordionPrev_$value');
@@ -36,8 +40,10 @@ Future<void> _pumpScreen(
   WidgetTester tester, {
   bool dark = false,
   Map<String, Object> prefs = const <String, Object>{},
+  Size viewport = _viewport,
+  Offset offset = Offset.zero,
 }) async {
-  tester.view.physicalSize = _viewport;
+  tester.view.physicalSize = viewport;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues(prefs);
@@ -52,7 +58,11 @@ Future<void> _pumpScreen(
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const <Locale>[Locale('zh'), Locale('en')],
-      home: const AiInsightScreen(),
+      // 位移祖先：模拟 ListView 滚动 / 页面切换后控件不在页面原点的情况。
+      home: Transform.translate(
+        offset: offset,
+        child: const AiInsightScreen(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -183,6 +193,42 @@ void main() {
       expect(find.byKey(_contentKey('custom_test')), findsNothing);
       // 失效 id 不能残留在受控值里。
       expect(_accordion(tester).values, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AII-09 窄屏与位移下胶囊底面贴合自身盒模型，不依赖整组捕获', (tester) async {
+      await _pumpScreen(
+        tester,
+        viewport: const Size(320, 720),
+        offset: const Offset(9, 13),
+      );
+
+      // 底面必须由每颗胶囊自己的盒模型绘制。整组 LiquidGlass 捕获在窄屏 /
+      // 位移 / 滚动下会画到组原点，留下向左下漂移的深灰底。
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(find.byType(LiquidGlassLayer), findsNothing);
+
+      void expectSurfaceTracksPill(String value) {
+        final pill = tester.getRect(find.byKey(_itemKey(value)));
+        final surface = tester.getRect(find.byKey(_surfaceKey(value)));
+        expect(
+          surface,
+          pill,
+          reason: '底面 $value 必须与胶囊同框，不得脱离组件位置',
+        );
+      }
+
+      expectSurfaceTracksPill(_defaultLens);
+      expectSurfaceTracksPill(_valuesLens);
+
+      // 滚动后底面仍随胶囊移动，而不是停在捕获时的整组原点。
+      await tester.dragFrom(
+        tester.getCenter(find.text('分析范围')),
+        const Offset(0, -40),
+      );
+      await tester.pumpAndSettle();
+      expectSurfaceTracksPill(_defaultLens);
+      expectSurfaceTracksPill(_valuesLens);
       expect(tester.takeException(), isNull);
     });
 
