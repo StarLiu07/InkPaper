@@ -8,6 +8,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/periodic_review_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 
@@ -20,7 +21,6 @@ class PeriodicReviewScreen extends StatefulWidget {
 }
 
 class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final PeriodicReviewService _service = PeriodicReviewService();
 
   ReviewPeriod _period = ReviewPeriod.week;
@@ -49,8 +49,6 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     _refreshDebounce?.cancel();
     super.dispose();
   }
-
-  void _openDrawer() => _scaffoldKey.currentState?.openDrawer();
 
   String _fingerprintOf(List<Note> notes) {
     var latest = 0;
@@ -146,48 +144,18 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final l10n = AppLocalizationsSimple.of(context);
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: backgroundColor,
+    return GlassScaffold(
       drawer: const Sidebar(),
-      drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          tooltip: '菜单',
-          icon: Icon(Icons.menu_rounded, color: iconColor),
-          onPressed: _openDrawer,
-        ),
-        centerTitle: true,
-        title: Text(
-          l10n?.periodicReview ?? '周期回顾',
-          style: TextStyle(
-            color: textColor,
-            fontWeight: FontWeight.w600,
-            fontSize: 18,
-          ),
-        ),
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        showMenuButton: true,
+        title: l10n?.periodicReview ?? '周期回顾',
         actions: [
           IconButton(
             tooltip: l10n?.reviewRegenerate ?? '重新生成',
-            icon: Icon(
-              Icons.refresh_rounded,
-              color: iconColor,
-              size: 22,
-            ),
+            icon: const Icon(Icons.refresh_rounded, size: 22),
             onPressed: _isLoading ? null : () => _generate(force: true),
           ),
           const SizedBox(width: 4),
@@ -202,21 +170,21 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              _buildPeriodSwitcher(isDarkMode),
+              _buildPeriodSwitcher(),
               const SizedBox(height: 12),
               if (_error != null) _buildError(_error!),
               if (_result == null)
                 _buildLoading()
               else if (_result!.stats.isEmpty)
-                _buildEmpty(_result!, isDarkMode)
+                _buildEmpty(_result!)
               else ...[
-                _buildStatsCard(_result!, isDarkMode),
+                _buildStatsCard(_result!),
                 const SizedBox(height: 12),
                 if (_result!.stats.tagCounts.isNotEmpty) ...[
-                  _buildTagCard(_result!, isDarkMode),
+                  _buildTagCard(_result!),
                   const SizedBox(height: 12),
                 ],
-                _buildSummaryCard(_result!, isDarkMode),
+                _buildSummaryCard(_result!),
               ],
             ],
           );
@@ -225,110 +193,74 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     );
   }
 
-  Widget _buildPeriodSwitcher(bool isDarkMode) {
+  Widget _buildPeriodSwitcher() {
     final l10n = AppLocalizationsSimple.of(context);
     final items = <(ReviewPeriod, String)>[
       (ReviewPeriod.week, l10n?.last7Days ?? '近7天'),
       (ReviewPeriod.month, l10n?.last30Days ?? '近30天'),
     ];
 
-    return Row(
-      children: [
-        for (final item in items) ...[
-          Expanded(
-            child: GestureDetector(
+    // 两颗胶囊共用一层玻璃：切换周期时只有一次背景采样。
+    return GlassLayerScope(
+      floating: true,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final item in items) ...[
+            GlassPill(
+              inExistingLayer: true,
+              label: item.$2,
+              selected: _period == item.$1,
               onTap: () => _switchPeriod(item.$1),
-              behavior: HitTestBehavior.opaque,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: _period == item.$1
-                      ? (isDarkMode
-                          ? AppTheme.primaryLightColor.withValues(alpha: 0.18)
-                          : AppTheme.primaryColor.withValues(alpha: 0.12))
-                      : (isDarkMode
-                          ? AppTheme.darkCardColor
-                          : AppTheme.surfaceColor),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _period == item.$1
-                        ? (isDarkMode
-                            ? AppTheme.primaryLightColor
-                            : AppTheme.primaryColor)
-                        : AppTheme.hairlineColor(isDarkMode),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    item.$2,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: _period == item.$1
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      color: _period == item.$1
-                          ? (isDarkMode
-                              ? AppTheme.primaryLightColor
-                              : AppTheme.primaryColor)
-                          : (isDarkMode
-                              ? AppTheme.darkTextPrimaryColor
-                              : AppTheme.textPrimaryColor),
-                    ),
-                  ),
-                ),
+              borderRadius: 18,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 9,
               ),
             ),
-          ),
-          if (item.$1 != items.last.$1) const SizedBox(width: 8),
+            if (item.$1 != items.last.$1) const SizedBox(width: 8),
+          ],
         ],
-      ],
+      ),
     );
   }
 
-  Widget _buildStatsCard(PeriodicReviewResult result, bool isDarkMode) {
+  /// 英雄统计卡：真玻璃面板，压在素纸底纹上读作一块抬起的青瓷玻璃。
+  Widget _buildStatsCard(PeriodicReviewResult result) {
+    final theme = Theme.of(context);
     final stats = result.stats;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextTertiaryColor
-        : AppTheme.textTertiaryColor;
 
-    return _card(
-      isDarkMode,
+    return GlassPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '${result.range.shortLabel} · ${stats.noteCount} 条',
-            style: TextStyle(
+            style: theme.textTheme.titleSmall?.copyWith(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: textColor,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 12),
           Row(
             children: [
-              _metric(
-                '笔记',
-                '${stats.noteCount}',
-                _deltaText(stats.noteDelta),
-                isDarkMode,
-              ),
+              _metric('笔记', '${stats.noteCount}', _deltaText(stats.noteDelta)),
               _metric(
                 '活跃天数',
                 '${stats.activeDays}',
                 _deltaText(stats.activeDayDelta),
-                isDarkMode,
               ),
-              _metric('字数', _formatCount(stats.charCount), null, isDarkMode),
+              _metric('字数', _formatCount(stats.charCount), null),
             ],
           ),
           const SizedBox(height: 8),
           Text(
             '日均 ${(stats.noteCount / result.range.days).toStringAsFixed(1)} 条',
-            style: TextStyle(fontSize: 12, color: secondaryColor),
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -352,19 +284,9 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     return '$count';
   }
 
-  Widget _metric(
-    String label,
-    String value,
-    String? delta,
-    bool isDarkMode,
-  ) {
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextTertiaryColor
-        : AppTheme.textTertiaryColor;
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+  Widget _metric(String label, String value, String? delta) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
     return Expanded(
       child: Column(
@@ -378,7 +300,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: textColor,
+                  color: colors.onSurface,
                   height: 1.1,
                 ),
               ),
@@ -391,10 +313,10 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                     style: TextStyle(
                       fontSize: 11,
                       color: delta.startsWith('+')
-                          ? accent
+                          ? colors.primary
                           : (delta.startsWith('-')
                               ? AppTheme.errorColor
-                              : secondaryColor),
+                              : colors.onSurfaceVariant),
                     ),
                   ),
                 ),
@@ -404,33 +326,40 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
           const SizedBox(height: 4),
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: secondaryColor),
+            style: TextStyle(
+              fontSize: 12,
+              color: colors.onSurfaceVariant,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTagCard(PeriodicReviewResult result, bool isDarkMode) {
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+  /// 关注点分布：轻量纸卡，长滚动不付背景读回的代价。
+  Widget _buildTagCard(PeriodicReviewResult result) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
 
-    return _card(
-      isDarkMode,
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '关注点',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: textColor,
-            ),
+          Row(
+            children: [
+              const GlassIconBadge(icon: Icons.local_offer_outlined),
+              const SizedBox(width: 8),
+              Text(
+                '关注点',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -441,21 +370,23 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                     'tag-notes',
                     queryParameters: {'tag': entry.key},
                   ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
+                  child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Text(
-                      '#${entry.key} ${entry.value}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: accent,
-                        fontWeight: FontWeight.w500,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        '#${entry.key} ${entry.value}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: accent,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
@@ -467,14 +398,12 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     );
   }
 
-  Widget _buildSummaryCard(PeriodicReviewResult result, bool isDarkMode) {
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextTertiaryColor
-        : AppTheme.textTertiaryColor;
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+  /// 回顾正文：纸卡承载长文本，复制 / 重新生成收在卡底。
+  Widget _buildSummaryCard(PeriodicReviewResult result) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = colors.primary;
+    final secondary = colors.onSurfaceVariant;
 
     final paragraphs = result.content
         .split(RegExp(r'\n\s*\n'))
@@ -482,27 +411,26 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
         .where((p) => p.isNotEmpty)
         .toList();
 
-    return _card(
-      isDarkMode,
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.insights_outlined, size: 16, color: accent),
+              const GlassIconBadge(icon: Icons.insights_outlined),
               const SizedBox(width: 8),
               Text(
                 '回顾',
-                style: TextStyle(
+                style: theme.textTheme.titleSmall?.copyWith(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: textColor,
+                  color: colors.onSurface,
                 ),
               ),
               const Spacer(),
               Text(
                 result.usedRemote ? 'AI 生成' : '本地统计',
-                style: TextStyle(fontSize: 11, color: secondaryColor),
+                style: TextStyle(fontSize: 11, color: secondary),
               ),
             ],
           ),
@@ -510,7 +438,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
           if (paragraphs.isEmpty)
             Text(
               '暂无内容',
-              style: TextStyle(fontSize: 13, color: secondaryColor),
+              style: TextStyle(fontSize: 13, color: secondary),
             )
           else
             for (var i = 0; i < paragraphs.length; i++)
@@ -523,7 +451,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                   style: TextStyle(
                     fontSize: 14,
                     height: 1.7,
-                    color: textColor,
+                    color: colors.onSurface,
                   ),
                 ),
               ),
@@ -534,16 +462,12 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
               style: const TextStyle(fontSize: 11, color: AppTheme.errorColor),
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(
             children: [
               TextButton.icon(
                 onPressed: _isLoading ? null : () => _generate(force: true),
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  size: 16,
-                  color: accent,
-                ),
+                icon: Icon(Icons.refresh_rounded, size: 16, color: accent),
                 label: Text(
                   AppLocalizationsSimple.of(context)?.reviewRegenerate ??
                       '重新生成',
@@ -556,11 +480,11 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
                 icon: Icon(
                   Icons.copy_rounded,
                   size: 16,
-                  color: secondaryColor,
+                  color: secondary,
                 ),
                 label: Text(
                   AppLocalizationsSimple.of(context)?.reviewCopy ?? '复制',
-                  style: TextStyle(fontSize: 13, color: secondaryColor),
+                  style: TextStyle(fontSize: 13, color: secondary),
                 ),
               ),
             ],
@@ -570,25 +494,28 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
     );
   }
 
-  Widget _buildEmpty(PeriodicReviewResult result, bool isDarkMode) {
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextTertiaryColor
-        : AppTheme.textTertiaryColor;
+  Widget _buildEmpty(PeriodicReviewResult result) {
+    final theme = Theme.of(context);
+    final secondary = theme.colorScheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.only(top: 80),
       child: Column(
         children: [
-          Icon(Icons.auto_stories_outlined, size: 64, color: secondaryColor),
+          const GlassIconBadge(
+            icon: Icons.auto_stories_outlined,
+            size: 64,
+            iconSize: 30,
+          ),
           const SizedBox(height: 16),
           Text(
             AppLocalizationsSimple.of(context)?.reviewNoNotes ?? '这个周期还没有笔记',
-            style: TextStyle(fontSize: 14, color: secondaryColor),
+            style: TextStyle(fontSize: 14, color: secondary),
           ),
           const SizedBox(height: 8),
           // 把实际统计区间写出来，避免"我明明写了"和系统口径对不上
           Text(
             '统计范围：${result.range.shortLabel}',
-            style: TextStyle(fontSize: 12, color: secondaryColor),
+            style: TextStyle(fontSize: 12, color: secondary),
           ),
         ],
       ),
@@ -596,6 +523,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
   }
 
   Widget _buildLoading() {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 80),
       child: Column(
@@ -610,9 +538,7 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
             AppLocalizationsSimple.of(context)?.reviewGenerating ?? '正在生成回顾…',
             style: TextStyle(
               fontSize: 13,
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? AppTheme.darkTextTertiaryColor
-                  : AppTheme.textTertiaryColor,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -627,19 +553,6 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
         message,
         style: const TextStyle(fontSize: 13, color: AppTheme.errorColor),
       ),
-    );
-  }
-
-  Widget _card(bool isDarkMode, {required Widget child}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-      ),
-      child: child,
     );
   }
 }

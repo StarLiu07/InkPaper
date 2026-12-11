@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
+/// 漫步小结的内容。外层的玻璃弹窗外壳由 `showGlassBottomSheet` 统一提供，
+/// 这里只排内容：概览卡 + 起终点卡 + 三项统计卡，全部走轻量纸卡，滚动不掉帧。
 class RandomWalkRecapSheet extends StatelessWidget {
   const RandomWalkRecapSheet({required this.notes, super.key});
 
@@ -53,101 +56,108 @@ class RandomWalkRecapSheet extends StatelessWidget {
         constraints:
             BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.80),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 22),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(l10n.randomWalkRecap, style: theme.textTheme.titleLarge),
-              const SizedBox(height: 16),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(18),
+              const SizedBox(height: 14),
+              PaperSurfaceCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.randomWalkRecapRange,
+                      style: theme.textTheme.labelMedium
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.randomWalkRecapDays(days),
+                      style: theme.textTheme.displaySmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${dates.formatShortDate(firstDate)}  →  ${dates.formatShortDate(lastDate)}',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ],
                 ),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.randomWalkRecapRange,
-                        style: theme.textTheme.labelMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        l10n.randomWalkRecapDays(days),
-                        style: theme.textTheme.displaySmall?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${dates.formatShortDate(firstDate)}  →  ${dates.formatShortDate(lastDate)}',
-                        style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              PaperSurfaceCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _RecapEndpoint(
+                      label: l10n.randomWalkRecapFrom,
+                      value: previews.first,
+                    ),
+                    if (notes.length > 1) ...[
+                      const SizedBox(height: 10),
+                      _RecapEndpoint(
+                        label: l10n.randomWalkRecapTo,
+                        value: previews.last,
                       ),
                     ],
-                  ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 17),
-              _RecapEndpoint(
-                label: l10n.randomWalkRecapFrom,
-                value: previews.first,
-              ),
-              if (notes.length > 1) ...[
-                const SizedBox(height: 10),
-                _RecapEndpoint(
-                  label: l10n.randomWalkRecapTo,
-                  value: previews.last,
+              const SizedBox(height: 12),
+              PaperSurfaceCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _RecapStat(
+                        label: l10n.randomWalkRecapNotes,
+                        value: '${notes.length}',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _RecapStat(
+                        label: l10n.randomWalkRecapChars,
+                        value: '$charCount',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _RecapStat(
+                        label: l10n.randomWalkRecapFarthest,
+                        value: longestStep == 0
+                            ? '—'
+                            : l10n.randomWalkRecapStep(longestStep),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(),
               ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _RecapStat(
-                      label: l10n.randomWalkRecapNotes,
-                      value: '${notes.length}',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _RecapStat(
-                      label: l10n.randomWalkRecapChars,
-                      value: '$charCount',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _RecapStat(
-                      label: l10n.randomWalkRecapFarthest,
-                      value: longestStep == 0
-                          ? '—'
-                          : l10n.randomWalkRecapStep(longestStep),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
+                    child: TextButton(
                       onPressed: () => Navigator.of(context).pop(true),
                       child: Text(l10n.randomWalkExit),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: FilledButton(
+                    child: GlassPrimaryButton(
+                      label: l10n.randomWalkContinue,
+                      minimumSize: const Size(0, 40),
                       onPressed: () => Navigator.of(context).pop(),
-                      child: Text(l10n.randomWalkContinue),
                     ),
                   ),
                 ],
@@ -178,7 +188,12 @@ class _RecapEndpoint extends StatelessWidget {
               ?.copyWith(color: theme.colorScheme.primary),
         ),
         const SizedBox(height: 3),
-        Text(value, maxLines: 2, overflow: TextOverflow.ellipsis),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium,
+        ),
       ],
     );
   }
@@ -198,7 +213,11 @@ class _RecapStat extends StatelessWidget {
       children: [
         Text(value, style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text(label, style: theme.textTheme.bodySmall),
+        Text(
+          label,
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
       ],
     );
   }

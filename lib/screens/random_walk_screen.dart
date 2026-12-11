@@ -5,6 +5,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/random_walk_canvas.dart';
 import 'package:inkpaper/widgets/random_walk_recap.dart';
 import 'package:provider/provider.dart';
@@ -225,12 +226,12 @@ class _RandomWalkScreenState extends State<RandomWalkScreen> {
       return;
     }
     final notes = _path.map((step) => step.note).toList();
-    final exit = await showModalBottomSheet<bool>(
+    final exit = await showGlassBottomSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => RandomWalkRecapSheet(notes: notes),
+      builder: (context) => Material(
+        type: MaterialType.transparency,
+        child: RandomWalkRecapSheet(notes: notes),
+      ),
     );
     if (mounted && (exit ?? false)) {
       Navigator.of(context).pop();
@@ -242,6 +243,21 @@ class _RandomWalkScreenState extends State<RandomWalkScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
   }
+
+  /// 画布上的进度胶囊：与操作胶囊共用外层 BackdropGroup 的那一次取景。
+  Widget _progressGlass() => const GlassLayerScope(
+        useBackdropGroup: true,
+        floating: true,
+        child: GlassPanel(
+          inExistingLayer: true,
+          borderRadius: 16,
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: SizedBox.square(
+            dimension: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -255,15 +271,9 @@ class _RandomWalkScreenState extends State<RandomWalkScreen> {
     final paper = RandomWalkCanvas.paperColor(theme);
     return Scaffold(
       backgroundColor: paper,
-      appBar: AppBar(
-        backgroundColor: paper,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
-        title: Text(
-          l10n.randomWalk,
-          style: theme.textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n.randomWalk,
         leading: IconButton(
           tooltip: l10n.close,
           onPressed: () => _showRecap(closing: true),
@@ -283,44 +293,60 @@ class _RandomWalkScreenState extends State<RandomWalkScreen> {
         ],
       ),
       body: SafeArea(
-        child: switch ((focus, _loading, _failed)) {
-          (_, true, _) => const Center(child: CircularProgressIndicator()),
-          (_, _, true) => Center(
-              child: TextButton.icon(
-                onPressed: _start,
-                icon: const Icon(Icons.refresh),
-                label: Text(l10n.randomWalkError),
+        child: BackdropGroup(
+          child: switch ((focus, _loading, _failed)) {
+            (_, true, _) => const Center(child: CircularProgressIndicator()),
+            (_, _, true) => Center(
+                child: TextButton.icon(
+                  onPressed: _start,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(l10n.randomWalkError),
+                ),
               ),
-            ),
-          (final note?, _, _) => RandomWalkCanvas(
-              notes: [
-                for (final step in _path) _index!.note(step.note.id)!,
-                for (final choice in _choices) _index!.note(choice.$2)!,
-              ],
-              edges: [
-                for (final step in _path)
-                  if (step.via case final edge?) edge,
-                ..._choices,
-              ],
-              path: pathIds.toList(),
-              current: note,
-              onSelect: _select,
-              action: TextButton.icon(
-                onPressed: _busy ? null : _showRecap,
-                icon: const Icon(Icons.summarize_outlined, size: 19),
-                label: Text(l10n.randomWalkRecap),
+            (final note?, _, _) => RandomWalkCanvas(
+                notes: [
+                  for (final step in _path) _index!.note(step.note.id)!,
+                  for (final choice in _choices) _index!.note(choice.$2)!,
+                ],
+                edges: [
+                  for (final step in _path)
+                    if (step.via case final edge?) edge,
+                  ..._choices,
+                ],
+                path: pathIds.toList(),
+                current: note,
+                onSelect: _select,
+                action: GlassLayerScope(
+                  useBackdropGroup: true,
+                  floating: true,
+                  child: GlassPill(
+                    inExistingLayer: true,
+                    icon: Icons.summarize_outlined,
+                    label: l10n.randomWalkRecap,
+                    onTap: _busy ? null : _showRecap,
+                  ),
+                ),
+                status: _busy
+                    ? _progressGlass()
+                    : _choices.isEmpty
+                        ? GlassLayerScope(
+                            useBackdropGroup: true,
+                            floating: true,
+                            child: GlassPill(
+                              inExistingLayer: true,
+                              label: l10n.randomWalkEnd,
+                              minHeight: 32,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                            ),
+                          )
+                        : null,
               ),
-              status: _busy
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : _choices.isEmpty
-                      ? Text(l10n.randomWalkEnd)
-                      : null,
-            ),
-          _ => Center(child: Text(l10n.randomWalkEmpty)),
-        },
+            _ => Center(child: Text(l10n.randomWalkEmpty)),
+          },
+        ),
       ),
     );
   }
