@@ -1,9 +1,10 @@
 // ============================================================
 // 🃏 随机回顾 · 堆叠卡片测试
 //
-// 锁定牌堆的可观察契约：年龄胶囊的档位边界、首屏三层叠放、左右滑切卡、
-// 不足阈值回弹、控制器首尾边界、完成态的两个出口、长文本内部滚动与
-// 双主题无溢出、删除当前笔记后的下标夹紧，以及页面侧首帧状态与删末卡。
+// 锁定牌堆的可观察契约：年龄胶囊的档位边界、首屏三层叠放、左滑翻到下一张 /
+// 右滑撤销上一页（含短距离 fling 与首张无历史）、不足阈值回弹、控制器首尾
+// 边界、完成态的两个出口与右滑回末张、长文本内部滚动与双主题无溢出、删除
+// 当前笔记后的下标夹紧，以及页面侧首帧状态、底栏说明与删末卡。
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -379,11 +380,71 @@ void main() {
       expect(find.text('第二条正文', findRichText: true), findsOneWidget);
     });
 
-    testWidgets('RRD-B03 右滑同样翻到下一张', (tester) async {
+    testWidgets('RRD-B03 左滑翻到下一张后右滑撤销，回到上一张', (tester) async {
       final state = await _pumpDeck(tester, notes);
-      await _dragDeck(tester, 220);
+      await _dragDeck(tester, -220);
       expect(state.controller.index, 1);
       expect(find.text('第二条正文', findRichText: true), findsOneWidget);
+
+      await _dragDeck(tester, 220);
+      expect(state.controller.index, 0);
+      expect(find.text('第一条正文', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-B03b 首张右滑只归位：不推进也不浮出撤销胶囊', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      final center = tester.getCenter(find.byType(RandomReviewCardDeck));
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(20, 0));
+        await tester.pump();
+      }
+      expect(find.text('松手回到上一张 →'), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(state.controller.index, 0);
+      expect(find.text('第一条正文', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-B03c 有上一张时右拖浮出撤销提示，松手回到上一张', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      await _dragDeck(tester, -220);
+      expect(state.controller.index, 1);
+
+      final center = tester.getCenter(find.byType(RandomReviewCardDeck));
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(20, 0));
+        await tester.pump();
+      }
+      expect(find.text('松手回到上一张 →'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(state.controller.index, 0);
+      expect(find.text('第一条正文', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-B03d 右滑短距离 fling 靠速度撤销', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      await _dragDeck(tester, -220);
+      expect(state.controller.index, 1);
+
+      // 80px 不到卡宽 25%（390 * 0.25 = 97.5），但 1600px/s 远超 550px/s。
+      await tester.fling(
+        find.byType(RandomReviewCardDeck),
+        const Offset(80, 0),
+        1600,
+      );
+      await tester.pumpAndSettle();
+
+      expect(state.controller.index, 0);
+      expect(find.text('第一条正文', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('RRD-B04 拖拽不足阈值时回弹，不切卡', (tester) async {
@@ -402,6 +463,29 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('← 松手切下一张'), findsNothing);
+
+      // 翻到第二张后，慢速右拖 60px 同样只归位：不撤销、不浮出撤销提示。
+      await _dragDeck(tester, -220);
+      expect(state.controller.index, 1);
+      await _dragDeck(
+        tester,
+        60,
+        steps: 20,
+        step: const Duration(milliseconds: 40),
+      );
+
+      expect(state.controller.index, 1);
+      expect(find.text('第二条正文', findRichText: true), findsOneWidget);
+      expect(find.text('松手回到上一张 →'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-B06 点击正文仍然打开笔记详情', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      await tester.tap(find.text('第一条正文', findRichText: true));
+      await tester.pumpAndSettle();
+
+      expect(state.opened, <String>['a']);
       expect(tester.takeException(), isNull);
     });
   });
@@ -453,6 +537,25 @@ void main() {
   });
 
   group('RRD-D 完成态', () {
+    testWidgets('RRD-D02 末张左滑完成本批，完成页右滑回到末张', (tester) async {
+      final state = await _pumpDeck(tester, <Note>[
+        _note('a', '第一条正文'),
+        _note('b', '第二条正文'),
+      ]);
+
+      await _dragDeck(tester, -220);
+      expect(state.controller.index, 1);
+      await _dragDeck(tester, -220);
+      expect(state.controller.isFinished, isTrue);
+      expect(find.text('这 2 张卡片都翻完啦'), findsOneWidget);
+      expect(find.text('右滑回到最后一张，或者换一批继续翻。'), findsOneWidget);
+
+      await _dragDeck(tester, 220);
+      expect(state.controller.index, 1);
+      expect(find.text('第二条正文', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('RRD-D01 翻完后展示完成态，「重看本批」与「换一批」各自生效', (tester) async {
       final state = await _pumpDeck(tester, <Note>[
         _note('a', '第一条正文'),
@@ -603,6 +706,70 @@ void main() {
         isTrue,
         reason: '有当前卡片时编辑按钮应当可用',
       );
+      expect(
+        find.text('左滑下一张 · 右滑上一张 · 点击卡片查看详情'),
+        findsOneWidget,
+        reason: '页底说明按左滑下一张 / 右滑上一张的实际动作标注',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-G03 完成态的页底说明提示右滑回末张', (tester) async {
+      await _pumpReviewScreen(tester, batchOf(2));
+      final deck = tester.widget<RandomReviewCardDeck>(
+        find.byType(RandomReviewCardDeck),
+      );
+      for (var i = 0; i < 2; i++) {
+        final future = deck.controller.swipeNext();
+        await tester.pumpAndSettle();
+        await future;
+      }
+      expect(deck.controller.isFinished, isTrue);
+      expect(find.text('右滑回到最后一张'), findsOneWidget);
+      expect(find.text('左滑下一张 · 右滑上一张 · 点击卡片查看详情'), findsNothing);
+
+      // 完成页右滑回到最后一张。
+      await tester.fling(
+        find.byType(RandomReviewCardDeck),
+        const Offset(160, 0),
+        1600,
+      );
+      await tester.pumpAndSettle();
+      expect(deck.controller.index, deck.notes.length - 1);
+      expect(
+        find.text(deck.notes.last.content, findRichText: true),
+        findsOneWidget,
+        reason: '右滑回来应当显示本批实际末张的正文',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-G04 「下一张」按钮让卡片沿左侧飞出', (tester) async {
+      await _pumpReviewScreen(tester, batchOf(2));
+
+      final deck = tester.widget<RandomReviewCardDeck>(
+        find.byType(RandomReviewCardDeck),
+      );
+      final topCard = find.byKey(
+        ValueKey<String>(
+          'random_review_card_${deck.notes[deck.controller.index].id}',
+        ),
+      );
+      expect(topCard, findsOneWidget, reason: '当前顶层卡片应当已挂到树上');
+      final before = tester.getCenter(topCard);
+
+      await tester.tap(find.text('下一张 →'));
+      await tester.pump();
+      await tester.pump(AppTheme.motionNormal ~/ 2);
+
+      expect(
+        tester.getCenter(topCard).dx,
+        lessThan(before.dx),
+        reason: '「下一张」应当把卡片往左侧送走',
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.text('2/2'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
