@@ -7,6 +7,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -370,16 +371,17 @@ class _CategoryBadge extends StatelessWidget {
         border: Border.fromBorderSide(BorderSide(color: toneStyle.border)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        padding: const EdgeInsets.fromLTRB(4, 3, 9, 3),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.sell_outlined,
-              size: 12,
+            GlassIconBadge(
+              icon: Icons.sell_outlined,
               color: toneStyle.foreground,
+              size: 18,
+              iconSize: 10,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 5),
             Flexible(
               child: Text(
                 category == null ? label : '#$label',
@@ -469,12 +471,13 @@ class _BacklinkTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
             child: Row(
               children: [
-                Icon(
-                  Icons.article_outlined,
-                  size: 16,
+                GlassIconBadge(
+                  icon: Icons.article_outlined,
                   color: toneStyle.foreground,
+                  size: 22,
+                  iconSize: 12,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

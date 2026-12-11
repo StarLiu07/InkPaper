@@ -317,6 +317,7 @@ class _PrincipleEditorSheetState extends State<PrincipleEditorSheet> {
               child: FilledButton.icon(
                 key: const Key('principle-save-button'),
                 onPressed: _saving ? null : _save,
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 icon: _saving
                     ? const SizedBox(
                         width: 16,

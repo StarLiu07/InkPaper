@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// 「原则与决策」系列界面使用的语义色调。
 enum PrincipleDecisionSemanticTone {
@@ -160,7 +161,26 @@ abstract final class PrincipleDecisionPalette {
   }
 }
 
-/// 统一的输入框装饰，保证圆角、填充与描边一致。
+/// 半透暖纸底：亮色 88% 纸面、暗色 84% 墨卡。
+///
+/// 卡片与输入框都留出这一点透明度，让 [GlassPaperBackdrop] 的水墨晕染与
+/// 等高线微微透出来——只透一层，不再叠整屏背景读回，长列表照样跑满帧。
+Color pdPaperSurfaceColor(ThemeData theme) {
+  return theme.brightness == Brightness.dark
+      ? AppTheme.darkCardColor.withValues(alpha: 0.84)
+      : AppTheme.surfaceColor.withValues(alpha: 0.88);
+}
+
+/// 半透次级纸底：输入框、内嵌块用的 `surfaceSubtle` / `darkSurfaceRaised`。
+Color pdInputFillColor(ThemeData theme) {
+  final isDark = theme.brightness == Brightness.dark;
+  return (isDark
+          ? AppTheme.darkSurfaceRaisedColor
+          : AppTheme.surfaceSubtleColor)
+      .withValues(alpha: 0.85);
+}
+
+/// 统一的输入框装饰：半透次级纸底 + `r14` + 发丝描边。
 InputDecoration pdInputDecoration(
   BuildContext context, {
   String? labelText,
@@ -171,14 +191,12 @@ InputDecoration pdInputDecoration(
   Widget? suffixIcon,
 }) {
   final theme = Theme.of(context);
-  final idleBorderColor = PrincipleDecisionPalette.borderColor(theme);
-  final radius = BorderRadius.circular(12);
+  final isDark = theme.brightness == Brightness.dark;
+  final hairline = AppTheme.hairlineBorder(isDark);
+  final radius = BorderRadius.circular(14);
 
-  OutlineInputBorder buildBorder(Color color, [double width = 1]) {
-    return OutlineInputBorder(
-      borderRadius: radius,
-      borderSide: BorderSide(color: color, width: width),
-    );
+  OutlineInputBorder buildBorder(BorderSide side) {
+    return OutlineInputBorder(borderRadius: radius, borderSide: side);
   }
 
   return InputDecoration(
@@ -189,13 +207,19 @@ InputDecoration pdInputDecoration(
     prefixIcon: prefixIcon,
     suffixIcon: suffixIcon,
     filled: true,
-    fillColor: PrincipleDecisionPalette.surfaceColor(theme),
-    border: buildBorder(idleBorderColor),
-    enabledBorder: buildBorder(idleBorderColor),
-    disabledBorder: buildBorder(idleBorderColor),
-    focusedBorder: buildBorder(theme.colorScheme.primary, 1.5),
-    errorBorder: buildBorder(theme.colorScheme.error),
-    focusedErrorBorder: buildBorder(theme.colorScheme.error, 1.5),
+    fillColor: pdInputFillColor(theme),
+    border: buildBorder(hairline),
+    enabledBorder: buildBorder(hairline),
+    disabledBorder: buildBorder(hairline),
+    focusedBorder: buildBorder(
+      BorderSide(color: theme.colorScheme.primary, width: 1.5),
+    ),
+    errorBorder: buildBorder(
+      BorderSide(color: theme.colorScheme.error, width: 0.75),
+    ),
+    focusedErrorBorder: buildBorder(
+      BorderSide(color: theme.colorScheme.error, width: 1.5),
+    ),
   );
 }
 
@@ -310,7 +334,7 @@ class PdSurfaceCard extends StatelessWidget {
     final tapHandler = onTap;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: PrincipleDecisionPalette.surfaceColor(theme),
+        color: pdPaperSurfaceColor(theme),
         borderRadius: radius,
         border: Border.fromBorderSide(
           BorderSide(
@@ -367,46 +391,50 @@ class PdSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(16);
     final trailingWidget = trailing;
-    return Material(
-      color: PrincipleDecisionPalette.surfaceColor(theme),
-      borderRadius: radius,
-      child: Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.fromBorderSide(
-            BorderSide(color: PrincipleDecisionPalette.borderColor(theme)),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 18, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: pdPaperSurfaceColor(theme),
+        borderRadius: radius,
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+        boxShadow: AppTheme.paperCardShadow(isDark: isDark),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  GlassIconBadge(icon: icon, size: 26, iconSize: 15),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                if (trailingWidget != null) ...[
-                  const SizedBox(width: 8),
-                  trailingWidget,
+                  if (trailingWidget != null) ...[
+                    const SizedBox(width: 8),
+                    trailingWidget,
+                  ],
                 ],
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...children,
-          ],
+              ),
+              const SizedBox(height: 10),
+              ...children,
+            ],
+          ),
         ),
       ),
     );
@@ -479,11 +507,9 @@ class PdSheetFrame extends StatelessWidget {
       body = Expanded(child: padded);
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: PrincipleDecisionPalette.surfaceColor(theme),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+    return GlassSheetSurface(
+      // 拖手由外壳自己画，这样才能和固定底栏一起贴在纸面边缘。
+      showHandle: false,
       child: SafeArea(
         top: false,
         child: ConstrainedBox(
@@ -497,7 +523,10 @@ class PdSheetFrame extends StatelessWidget {
                 height: 4,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: PrincipleDecisionPalette.borderColor(theme),
+                    color: (theme.brightness == Brightness.dark
+                            ? AppTheme.darkTextTertiaryColor
+                            : AppTheme.textTertiaryColor)
+                        .withValues(alpha: 0.55),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -528,7 +557,7 @@ class PdSheetFrame extends StatelessWidget {
       child: Row(
         children: [
           if (headerIcon != null) ...[
-            Icon(headerIcon, size: 20, color: theme.colorScheme.primary),
+            GlassIconBadge(icon: headerIcon, size: 26, iconSize: 15),
             const SizedBox(width: 10),
           ],
           Expanded(
@@ -702,18 +731,25 @@ class PdNoticeBanner extends StatelessWidget {
         (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
       color: toneStyle.foreground,
     );
+    final isDark = theme.brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: toneStyle.background,
-        borderRadius: BorderRadius.circular(12),
+        // 半透暖纸底 + 语义色发丝描边：徽标里那抹语义色只管图标与文字，
+        // 整块底不再铺彩色，免得在长列表里堆出一片色斑。
+        color: pdPaperSurfaceColor(theme),
+        borderRadius: BorderRadius.circular(14),
         border: Border.fromBorderSide(BorderSide(color: toneStyle.border)),
+        boxShadow: AppTheme.paperCardShadow(isDark: isDark),
       ),
       child: Padding(
         padding: padding,
         child: Row(
           children: [
-            Icon(icon, size: 18, color: toneStyle.foreground),
-            const SizedBox(width: 8),
+            GlassIconBadge(
+              icon: icon,
+              color: toneStyle.foreground,
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -802,16 +838,16 @@ class PdSearchField extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final fillColor =
-        isDark ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceSubtleColor;
+    final fillColor = pdInputFillColor(theme);
     final hintColor =
         isDark ? AppTheme.darkTextTertiaryColor : AppTheme.textTertiaryColor;
     final iconColor = theme.colorScheme.onSurfaceVariant;
 
     OutlineInputBorder border({Color? color}) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:
-              color == null ? BorderSide.none : BorderSide(color: color),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: color == null
+              ? AppTheme.hairlineBorder(isDark)
+              : BorderSide(color: color),
         );
 
     return ValueListenableBuilder<TextEditingValue>(
@@ -913,7 +949,7 @@ class PdMarkdownContent extends StatelessWidget {
       ),
       blockquotePadding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       blockquoteDecoration: BoxDecoration(
-        color: PrincipleDecisionPalette.surfaceColor(theme),
+        color: pdInputFillColor(theme),
         borderRadius: BorderRadius.circular(8),
         border: Border.fromBorderSide(
           BorderSide(color: PrincipleDecisionPalette.borderColor(theme)),

@@ -243,6 +243,7 @@ class _DecisionReviewSheetState extends State<DecisionReviewSheet> {
           child: FilledButton.icon(
             key: const Key('decision-submit-button'),
             onPressed: _submitting ? null : _submitReview,
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
             icon: _submitting
                 ? const SizedBox(
                     width: 16,
@@ -751,7 +752,7 @@ class _AttributionCard extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? toneStyle.background : Colors.transparent,
+        color: selected ? toneStyle.background : pdInputFillColor(theme),
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(

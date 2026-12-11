@@ -4,7 +4,9 @@ import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/principle_decision_models.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/decision_audit_service.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -98,29 +100,19 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final theme = Theme.of(context);
-    final surfaceColor = PrincipleDecisionPalette.surfaceColor(theme);
-    final borderColor = PrincipleDecisionPalette.borderColor(theme);
     final result = _initialResult;
 
-    return Container(
+    return PaperSurfaceCard(
+      borderRadius: 18,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
-              Icon(
-                Icons.fact_check_outlined,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 8),
+              const GlassIconBadge(icon: Icons.fact_check_outlined),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   l10n.decisionAuditTitle,
@@ -192,6 +184,7 @@ class _DecisionAuditPanelState extends State<DecisionAuditPanel> {
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
+              height: 48,
               child: FilledButton.icon(
                 key: const Key('decision-audit-adopt-button'),
                 onPressed: _adopt,
@@ -569,14 +562,13 @@ class _FollowUpRoundView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: PrincipleDecisionPalette.borderColor(theme),
-        ),
+        color: pdInputFillColor(theme),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,10 +577,10 @@ class _FollowUpRoundView extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.help_outline,
-                size: 14,
-                color: theme.colorScheme.primary,
+              const GlassIconBadge(
+                icon: Icons.help_outline,
+                size: 22,
+                iconSize: 12,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -647,6 +639,7 @@ class _AuditBody extends StatelessWidget {
         if (sections.matchedPrinciples.trim().isNotEmpty) ...[
           _SectionCard(
             key: const Key('decision-audit-section-matched'),
+            icon: Icons.verified_outlined,
             title: l10n.decisionAuditSectionMatched,
             body: sections.matchedPrinciples,
             tone: PrincipleDecisionSemanticTone.success,
@@ -656,6 +649,7 @@ class _AuditBody extends StatelessWidget {
         if (sections.potentialViolations.trim().isNotEmpty) ...[
           _SectionCard(
             key: const Key('decision-audit-section-violations'),
+            icon: Icons.report_outlined,
             title: l10n.decisionAuditSectionViolations,
             body: sections.potentialViolations,
             tone: PrincipleDecisionSemanticTone.error,
@@ -665,6 +659,7 @@ class _AuditBody extends StatelessWidget {
         if (sections.blindSpotQuestions.trim().isNotEmpty)
           _SectionCard(
             key: const Key('decision-audit-section-blind-spots'),
+            icon: Icons.visibility_off_outlined,
             title: l10n.decisionAuditSectionBlindSpots,
             body: sections.blindSpotQuestions,
             tone: PrincipleDecisionSemanticTone.primary,
@@ -827,12 +822,14 @@ class _SectionCard extends StatelessWidget {
     required this.title,
     required this.body,
     required this.tone,
+    required this.icon,
     super.key,
   });
 
   final String title;
   final String body;
   final PrincipleDecisionSemanticTone tone;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -843,19 +840,32 @@ class _SectionCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
         color: toneStyle.background,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: toneStyle.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            title,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: toneStyle.foreground,
-            ),
+          Row(
+            children: [
+              GlassIconBadge(
+                icon: icon,
+                color: toneStyle.foreground,
+                size: 20,
+                iconSize: 12,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: toneStyle.foreground,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           PdMarkdownContent(
@@ -895,10 +905,10 @@ class _ThinkingPanelState extends State<_ThinkingPanel> {
       button: true,
       expanded: expanded,
       child: Material(
-        color: theme.colorScheme.onSurface.withValues(alpha: 0.035),
-        borderRadius: BorderRadius.circular(10),
+        color: pdInputFillColor(theme),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           onTap: () => setState(() => _expanded = !expanded),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -977,7 +987,7 @@ class _StreamingBlock extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.onSurface.withValues(alpha: 0.03),
+        color: pdInputFillColor(theme),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
