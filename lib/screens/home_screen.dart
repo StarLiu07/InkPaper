@@ -18,6 +18,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/notes_pagination_helper.dart' as paging;
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/note_card.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
@@ -1115,63 +1116,78 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 胶囊之间的横向间隔。
   static const double _shortcutPillsGap = 8;
 
-  /// 胶囊内左右内边距。
-  static const double _shortcutPillInnerPadding = 16;
+  /// 胶囊内左右内边距（对齐 [GlassPill] 的横向内边距）。
+  static const double _shortcutPillInnerPadding = 14;
 
-  /// 图标与文字之间的间隔。
+  /// 图标徽章与文字之间的间隔（[GlassPill] 内部固定为 8）。
   static const double _shortcutPillIconGap = 8;
 
-  /// 胶囊里图标的边长。
-  static const double _shortcutPillIconSize = 16;
+  /// 胶囊里图标徽章的边长（[GlassIconBadge] 默认 24）。
+  static const double _shortcutPillIconSize = 24;
 
-  /// 胶囊里文字的字号（行高与胶囊高度已按它配好）。
-  static const double _shortcutPillFontSize = 14;
+  /// 胶囊里文字的字号（[GlassPill] 的 label 字号）。
+  static const double _shortcutPillFontSize = 13.5;
 
   /// 胶囊里文字的行高倍数。
-  static const double _shortcutPillLineHeight = 1.15;
+  static const double _shortcutPillLineHeight = 1.2;
 
   /// 第一层下拉露出的快捷入口，跟随信息流收起。
   ///
   /// 顺序固定为 AI 洞察 → 随机漫步 → 随机回顾。宽度够就一行排开，窄屏或
   /// 大字体折成两行、每行两项，行数与高度由 [_updateShortcutPillRows] 算。
+  ///
+  /// 三颗胶囊共用一层 [GlassLayerScope]：同一平面上的玻璃只读回一次背景，
+  /// 悬停 / 按下时不会各自采样一次整屏。
   Widget _buildShortcutPills() {
     final entries = _shortcutPillEntries(context);
     final perRow = (entries.length / _shortcutPillRows).ceil();
 
-    return Padding(
-      // 左右 12 与卡片外边距对齐；底部 8 是卡片之间的常规间距
-      padding: const EdgeInsets.fromLTRB(
-        _shortcutPillsHorizontalPadding,
-        12,
-        _shortcutPillsHorizontalPadding,
-        8,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var row = 0; row < _shortcutPillRows; row++) ...[
-            if (row > 0) const SizedBox(height: _shortcutPillRowGap),
-            Row(
-              children: [
-                for (var i = row * perRow;
-                    i < entries.length && i < (row + 1) * perRow;
-                    i++) ...[
-                  if (i > row * perRow)
-                    const SizedBox(width: _shortcutPillsGap),
-                  // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible
-                  // 让极窄屏/超长文案时能收窄并省略，不至于把整行挤爆
-                  Flexible(
-                    child: _HomeShortcutPill(
-                      label: entries[i].label,
-                      icon: entries[i].icon,
-                      onTap: () => context.push(entries[i].route),
+    return GlassLayerScope(
+      child: Padding(
+        // 左右 12 与卡片外边距对齐；底部 8 是卡片之间的常规间距
+        padding: const EdgeInsets.fromLTRB(
+          _shortcutPillsHorizontalPadding,
+          12,
+          _shortcutPillsHorizontalPadding,
+          8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var row = 0; row < _shortcutPillRows; row++) ...[
+              if (row > 0) const SizedBox(height: _shortcutPillRowGap),
+              Row(
+                children: [
+                  for (var i = row * perRow;
+                      i < entries.length && i < (row + 1) * perRow;
+                      i++) ...[
+                    if (i > row * perRow)
+                      const SizedBox(width: _shortcutPillsGap),
+                    // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible
+                    // 让极窄屏/超长文案时能收窄并省略，不至于把整行挤爆
+                    Flexible(
+                      child: GlassPill(
+                        label: entries[i].label,
+                        icon: entries[i].icon,
+                        inExistingLayer: true,
+                        // 纵向内边距收到 2：40 高的胶囊（[GlassPill] 默认
+                        // minHeight，与 [_shortcutPillRowHeight] 同值）里
+                        // 徽章与文字靠居中排，大字体放大到 2 倍时也不会把
+                        // 胶囊顶高——行高是常量，一旦被文字撑开，下拉分段的
+                        // 落点就会和实际排版对不上。
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: _shortcutPillInnerPadding,
+                          vertical: 2,
+                        ),
+                        onTap: () => context.push(entries[i].route),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1202,8 +1218,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// 一个胶囊在「不被压缩」时的宽度：左右内边距 + 图标 + 间隔 + 文字宽。
   ///
-  /// 与 [_HomeShortcutPill] 里的尺寸逐项对应；改那边必须同步改这里，否则
-  /// 行数判断会和实际排版对不上（一行摆不下却判成一行 → 文字被省略）。
+  /// 与 [GlassPill] / [GlassIconBadge] 里的尺寸逐项对应；改那边必须同步改
+  /// 这里，否则行数判断会和实际排版对不上（一行摆不下却判成一行 → 文字被
+  /// 省略）。
   double _shortcutPillIntrinsicWidth(
     ({String label, IconData icon, String route}) entry, {
     required TextScaler textScaler,
@@ -1501,61 +1518,42 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildNotificationBannerBody(BuildContext context, int unreadCount) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
-    // 设置颜色 - 纸墨表面 + 发丝描边，不再额外叠阴影
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    // 纸墨表面 + 发丝描边：与首页其它纸卡同一档，不再自带底色与阴影
     final textColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final iconColor = textColor;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), // 减少下边距
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () async {
-            // 🎯 点击跳转到通知页面（不自动标记已读）
-            if (context.mounted) {
-              unawaited(context.pushNamed('notifications'));
-            }
-          },
-          borderRadius: BorderRadius.circular(12),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.fromBorderSide(
-                AppTheme.hairlineBorder(isDarkMode),
+      child: PaperSurfaceCard(
+        borderRadius: 12,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        onTap: () async {
+          // 🎯 点击跳转到通知页面（不自动标记已读）
+          if (context.mounted) {
+            unawaited(context.pushNamed('notifications'));
+          }
+        },
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center, // 居中对齐
+          children: [
+            Icon(
+              Icons.notifications_active,
+              color: iconColor,
+              size: 16, // 减小图标尺寸
+            ),
+            const SizedBox(width: 8),
+            Text(
+              AppLocalizationsSimple.of(context)
+                      ?.unreadNotificationsCount(unreadCount) ??
+                  '$unreadCount条未读信息',
+              style: TextStyle(
+                color: textColor,
+                fontWeight: FontWeight.w400, // 减轻字重
+                fontSize: 12, // 减小字体
               ),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
-              ), // 减少内边距，降低高度
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center, // 居中对齐
-                children: [
-                  Icon(
-                    Icons.notifications_active,
-                    color: iconColor,
-                    size: 16, // 减小图标尺寸
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    AppLocalizationsSimple.of(context)
-                            ?.unreadNotificationsCount(unreadCount) ??
-                        '$unreadCount条未读信息',
-                    style: TextStyle(
-                      color: textColor,
-                      fontWeight: FontWeight.w400, // 减轻字重
-                      fontSize: 12, // 减小字体
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          ],
         ),
       ),
     );
@@ -1812,10 +1810,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -1824,17 +1818,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final iconColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    final hintColor = isDarkMode ? Colors.grey[500] : Colors.grey[400];
+    final hintColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
 
     // 🎯 允许直接返回（最小化应用）
     // 桌面端侧边栏由DesktopLayout处理，这里只需要内容区域
     final content = _buildMobileLayout(
-      backgroundColor,
-      cardColor,
       textColor,
       secondaryTextColor,
       iconColor,
-      hintColor ?? Colors.grey,
+      hintColor,
       isDarkMode,
     );
 
@@ -1847,23 +1841,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   // 移动端布局
   Widget _buildMobileLayout(
-    Color backgroundColor,
-    Color cardColor,
     Color textColor,
     Color secondaryTextColor,
     Color iconColor,
     Color hintColor,
     bool isDarkMode,
   ) {
-    return Scaffold(
+    // 整页铺在素纸底纹上（无网格线），Scaffold 与 AppBar 全部透明，
+    // 状态栏、标题栏和列表共用同一张纸，不再有一条硬切的顶边。
+    final scaffold = Scaffold(
       key: _scaffoldKey,
-      backgroundColor: backgroundColor,
+      backgroundColor: Colors.transparent,
       // 🧊 列表延伸到底部，玻璃输入条才能模糊到下方的笔记内容
       extendBody: true,
       drawer: const Sidebar(),
       drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.25,
       appBar: AppBar(
-        backgroundColor: backgroundColor,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -1901,34 +1895,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     maxHeight: _drawerButtonExtent,
                     alignment: Alignment.centerLeft,
                     child: IconButton(
-                      icon: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: backgroundColor,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 16,
-                              height: 2,
-                              decoration: BoxDecoration(
-                                color: iconColor,
-                                borderRadius: BorderRadius.circular(1),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              width: 10,
-                              height: 2,
-                              decoration: BoxDecoration(
-                                color: iconColor,
-                                borderRadius: BorderRadius.circular(1),
-                              ),
-                            ),
-                          ],
-                        ),
+                      icon: Icon(
+                        Icons.menu_rounded,
+                        size: 22,
+                        color: isDarkMode
+                            ? AppTheme.primaryLightColor
+                            : AppTheme.primaryColor,
                       ),
                       tooltip: '菜单',
                       onPressed: _openDrawer,
@@ -1945,21 +1917,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: _isSearchActive
-                      ? Container(
+                      ? PaperSurfaceCard(
                           key: const ValueKey('home_search_field'),
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: cardColor,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.fromBorderSide(
-                              AppTheme.hairlineBorder(isDarkMode),
-                            ),
-                          ),
+                          borderRadius: 12,
+                          padding: EdgeInsets.zero,
                           child: TextField(
                             controller: _searchController,
                             focusNode: _searchFocusNode,
                             textInputAction: TextInputAction.search,
                             decoration: InputDecoration(
+                              // 纸卡自带半透暖纸底，输入框再铺一层实心底会糊成矩形
+                              filled: false,
                               hintText: AppLocalizationsSimple.of(context)
                                       ?.searchNotes ??
                                   '搜索笔记',
@@ -2074,30 +2042,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       provider.mediaFilter == NoteMediaFilter.images,
                   builder: (context, showGalleryEntry, _) => showGalleryEntry
                       ? IconButton(
-                          icon: Container(
-                            padding: EdgeInsets.all(
-                              ResponsiveUtils.fontScaledSpacing(
-                                context,
-                                8,
-                              ),
+                          icon: Icon(
+                            Icons.photo_library_outlined,
+                            size: ResponsiveUtils.fontScaledIconSize(
+                              context,
+                              20,
                             ),
-                            decoration: BoxDecoration(
-                              color: backgroundColor,
-                              borderRadius: BorderRadius.circular(
-                                ResponsiveUtils.fontScaledBorderRadius(
-                                  context,
-                                  8,
-                                ),
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.photo_library_outlined,
-                              size: ResponsiveUtils.fontScaledIconSize(
-                                context,
-                                20,
-                              ),
-                              color: iconColor,
-                            ),
+                            color: iconColor,
                           ),
                           tooltip: '画册',
                           onPressed: () => context.pushNamed('imageGallery'),
@@ -2106,27 +2057,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 ),
                 // 搜索按钮
                 IconButton(
-                  icon: Container(
-                    padding: EdgeInsets.all(
-                      ResponsiveUtils.fontScaledSpacing(context, 8),
+                  icon: Icon(
+                    Icons.search,
+                    size: ResponsiveUtils.fontScaledIconSize(
+                      context,
+                      20,
                     ),
-                    decoration: BoxDecoration(
-                      color: backgroundColor,
-                      borderRadius: BorderRadius.circular(
-                        ResponsiveUtils.fontScaledBorderRadius(
-                          context,
-                          8,
-                        ),
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.search,
-                      size: ResponsiveUtils.fontScaledIconSize(
-                        context,
-                        20,
-                      ),
-                      color: iconColor,
-                    ),
+                    color: iconColor,
                   ),
                   tooltip: AppLocalizationsSimple.of(context)?.search ?? '搜索',
                   onPressed: _enterSearch,
@@ -2446,6 +2383,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       // 🧊 底部通栏输入条（flomo 同款）
       bottomNavigationBar: _buildBottomComposerBar(context),
     );
+
+    return GlassPaperBackdrop(
+      child: SizedBox.expand(child: scaffold),
+    );
   }
 
   /// 🧊 底部通栏输入条（flomo 同款）
@@ -2461,11 +2402,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 玻璃才采样得到真实内容。
   Widget _buildBottomComposerBar(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final brightness = isDarkMode ? Brightness.dark : Brightness.light;
-    // floating_control_icon
-    final iconColor = isDarkMode ? Colors.white : const Color(0xFF2E2E2E);
+    // 玻璃条上的浮动控件：浅色用墨色、深色用白字（深底上唯一能读清的两档）
+    final iconColor = isDarkMode ? Colors.white : AppTheme.textPrimaryColor;
     // 占位文案：玻璃上要能读清，浅色用黑字、深色用白字
-    final hintColor = isDarkMode ? Colors.white : Colors.black;
+    final hintColor = isDarkMode ? Colors.white : AppTheme.textPrimaryColor;
     const barHeight = 58.0;
     const shapeRadius = 26.0;
     final radius = BorderRadius.circular(shapeRadius);
@@ -2482,18 +2422,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: SizedBox(
           height: barHeight,
           child: LiquidGlassLayer(
-            // iOS 27 regular 材质：倒角折射 + frost + glint + 暗边都由预设给出。
-            // 58dp 高的条用默认 20/60 的倒角太陡，边缘会把正文糊成明显的放大镜，
-            // 收窄到 14/40；tintAmount 0.35 兼顾通透与文字可读性。
-            settings: LiquidGlassSettings.ios27Regular(
-              brightness: brightness,
-              tintAmount: 0.35,
-            ).copyWith(
-              refractionHeight: 14,
-              refractionAmount: 40,
+            // 与全站玻璃同一套预设：58dp 高的条用 floating 档（tint 0.35）
+            // 兼顾通透与文字可读性，倒角折射收窄到 14/40 避免把正文糊成
+            // 放大镜。
+            settings: GlassMaterial.settings(
+              isDark: isDarkMode,
+              floating: true,
             ),
-            defaultAppearance:
-                LiquidGlassAppearance.ios27Regular(brightness: brightness),
+            defaultAppearance: GlassMaterial.appearance(isDark: isDarkMode),
             child: LiquidGlass(
               shape: const LiquidRoundedSuperellipse(
                 borderRadius: shapeRadius,
@@ -2912,118 +2848,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         (AppLocalizationsSimple.of(context)?.loadedAll ?? '已加载全部 {count} 条笔记')
             .replaceAll('{count}', '$loadedCount'),
         style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.6)),
-      ),
-    );
-  }
-}
-
-/// 首页快捷入口胶囊。
-///
-/// 默认落在比笔记卡片低一档的暖纸上，按下时抬回卡片层并换成品牌绿细边：
-/// 两档纸面 + 一条细边线表达状态，不引入阴影，也不新增第二种强调色。
-/// 宽度仍由内容决定（与 `_HomeScreenState._shortcutPillIntrinsicWidth` 同口径），
-/// 因此折行测量不受状态影响。
-class _HomeShortcutPill extends StatefulWidget {
-  const _HomeShortcutPill({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  State<_HomeShortcutPill> createState() => _HomeShortcutPillState();
-}
-
-class _HomeShortcutPillState extends State<_HomeShortcutPill> {
-  bool _pressed = false;
-
-  void _setPressed(bool pressed) {
-    if (_pressed == pressed) {
-      return;
-    }
-    setState(() => _pressed = pressed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final idleIconColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final fillColor = _pressed
-        ? (isDarkMode ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceColor)
-        : (isDarkMode
-            ? AppTheme.darkSurfaceColor
-            : AppTheme.surfaceSubtleColor);
-    final borderColor = _pressed ? accent : AppTheme.hairlineColor(isDarkMode);
-    final radius = BorderRadius.circular(12);
-
-    return SizedBox(
-      // 尺寸全部走 _HomeScreenState 那组常量：_shortcutPillIntrinsicWidth
-      // 量的是同一套数字，两边一旦不一致，行数判断就会和实际排版对不上。
-      height: _HomeScreenState._shortcutPillRowHeight,
-      child: AnimatedContainer(
-        duration: AppTheme.motionFast,
-        curve: AppTheme.motionCurve,
-        decoration: BoxDecoration(
-          color: fillColor,
-          borderRadius: radius,
-        ),
-        foregroundDecoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: borderColor, width: 0.75),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onTap,
-            onHighlightChanged: _setPressed,
-            highlightColor: Colors.transparent,
-            splashColor: accent.withValues(alpha: 0.1),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _HomeScreenState._shortcutPillInnerPadding,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    widget.icon,
-                    size: _HomeScreenState._shortcutPillIconSize,
-                    color: _pressed ? accent : idleIconColor,
-                  ),
-                  const SizedBox(
-                    width: _HomeScreenState._shortcutPillIconGap,
-                  ),
-                  Flexible(
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: _HomeScreenState._shortcutPillFontSize,
-                        height: _HomeScreenState._shortcutPillLineHeight,
-                        fontWeight: FontWeight.w500,
-                        color: textColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

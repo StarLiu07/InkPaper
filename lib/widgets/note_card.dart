@@ -406,7 +406,9 @@ class _NoteCardState extends State<NoteCard>
   Widget _buildThumbPlaceholder() {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     return ColoredBox(
-      color: isDarkMode ? AppTheme.darkCardColor : Colors.grey[200]!,
+      color: isDarkMode
+          ? AppTheme.darkSurfaceRaisedColor
+          : AppTheme.surfaceSubtleColor,
     );
   }
 
@@ -417,6 +419,13 @@ class _NoteCardState extends State<NoteCard>
     int index = 0,
     int? decodeWidth,
   }) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final placeholderColor = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
+    final brokenIconColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     try {
       final source = NoteThumbnail.localSource(imagePath);
       final thumb = NoteThumbnail.peek(source, _memDecodeWidth(decodeWidth));
@@ -433,7 +442,7 @@ class _NoteCardState extends State<NoteCard>
           height: 120, // 添加明确的高度
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            color: Colors.grey[200],
+            color: placeholderColor,
           ),
           child: Stack(
             fit: StackFit.expand,
@@ -470,10 +479,10 @@ class _NoteCardState extends State<NoteCard>
       }
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.grey[300],
+          color: placeholderColor,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Center(child: Icon(Icons.broken_image, color: Colors.grey[600])),
+        child: Center(child: Icon(Icons.broken_image, color: brokenIconColor)),
       );
     }
   }
@@ -600,6 +609,13 @@ class _NoteCardState extends State<NoteCard>
     // 网格缩略图统一收敛到 480/720 两个粗档，与详情页九宫格共用同一份缓存，
     // 进出详情时不必把同一批图重新解码一遍。
     final memWidth = _memDecodeWidth(decodeWidth);
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final placeholderColor = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
+    final brokenIconColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     try {
       if (localSource != null) {
         return NoteThumbnail(
@@ -608,7 +624,7 @@ class _NoteCardState extends State<NoteCard>
           cachedThumbnail: knownThumb,
           placeholder: _buildThumbPlaceholder(),
           errorBuilder: (context, error, stackTrace) => Center(
-            child: Icon(Icons.broken_image, color: Colors.grey[600]),
+            child: Icon(Icons.broken_image, color: brokenIconColor),
           ),
         );
       }
@@ -624,8 +640,8 @@ class _NoteCardState extends State<NoteCard>
             memCacheWidth: memWidth,
             fadeInDuration: const Duration(milliseconds: 150),
             fadeOutDuration: const Duration(milliseconds: 50),
-            placeholder: (context, url) => Container(
-              color: Colors.grey[300],
+            placeholder: (context, url) => ColoredBox(
+              color: placeholderColor,
               child: const SizedBox(),
             ),
             errorWidget: (context, url, error) {
@@ -642,11 +658,11 @@ class _NoteCardState extends State<NoteCard>
                       filterQuality: FilterQuality.low,
                     );
                   }
-                  return Container(
-                    color: Colors.grey[300],
+                  return ColoredBox(
+                    color: placeholderColor,
                     child: Icon(
                       Icons.broken_image,
-                      color: Colors.grey[600],
+                      color: brokenIconColor,
                       size: 20,
                     ),
                   );
@@ -659,12 +675,12 @@ class _NoteCardState extends State<NoteCard>
 
       // 默认情况
       // if (kDebugMode) debugPrint('NoteCard: 未知图片路径格式: $imagePath');
-      return Center(child: Icon(Icons.broken_image, color: Colors.grey[600]));
+      return Center(child: Icon(Icons.broken_image, color: brokenIconColor));
     } on Object catch (e) {
       if (kDebugMode) {
         debugPrint('Error in _buildImageWidget: $e for $imagePath');
       }
-      return Center(child: Icon(Icons.broken_image, color: Colors.grey[600]));
+      return Center(child: Icon(Icons.broken_image, color: brokenIconColor));
     }
   }
 
@@ -742,7 +758,9 @@ class _NoteCardState extends State<NoteCard>
             style: TextStyle(
               fontSize: 11,
               height: 1.1,
-              color: isDarkMode ? Colors.grey[400] : Colors.grey[700],
+              color: isDarkMode
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textSecondaryColor,
             ),
           ),
         ],
@@ -753,14 +771,11 @@ class _NoteCardState extends State<NoteCard>
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final cardColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final pinnedColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    // 圆角对齐 flomo：卡片=cornerRadiusLarge(12)，图片=cornerRadiusMedium(6)
-    final cardRadius = BorderRadius.circular(12);
-    // 纸面卡片只用一条发丝边分组、不叠投影：暖纸底色已经分出层次，
-    // 再压一层阴影会让列表看起来比正文更重。
+    // 纸卡圆角对齐 Glass-Paper 底座（r16），图片格子仍是 r8
+    final cardRadius = BorderRadius.circular(16);
+    // 置顶靠左侧青瓷强调条 + 淡青瓷描边，普通卡片只用发丝边分组
     final borderColor = widget.isPinned
         ? pinnedColor.withValues(alpha: isDarkMode ? 0.5 : 0.32)
         : AppTheme.hairlineColor(isDarkMode);
@@ -773,46 +788,53 @@ class _NoteCardState extends State<NoteCard>
         12,
         8,
       ),
-      child: ClipRRect(
-        borderRadius: cardRadius,
-        child: Slidable(
-          key: ValueKey(widget.id),
-          dragStartBehavior: DragStartBehavior.start,
-          // flomo 式滑出：小圆图标 + 文字，底色透明，不糊一大块颜色
-          endActionPane: ActionPane(
-            motion: const DrawerMotion(),
-            extentRatio: 0.23,
-            children: [
-              _buildSlideAction(
-                icon: Icons.hub_outlined,
-                label:
-                    AppLocalizationsSimple.of(context)?.relatedNotes ?? '相关笔记',
-                color: AppTheme.primaryColor,
-                onPressed: () => NoteActionsUi.showRelatedNotes(
-                  context: context,
-                  note: widget.note,
+      child: DecoratedBox(
+        // 投影必须画在裁剪层外面：下一层 ClipRRect 的裁剪区域与卡片同大小，
+        // 会把落在圆角外的阴影整个裁掉。
+        decoration: BoxDecoration(
+          borderRadius: cardRadius,
+          boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+        ),
+        child: ClipRRect(
+          borderRadius: cardRadius,
+          child: Slidable(
+            key: ValueKey(widget.id),
+            dragStartBehavior: DragStartBehavior.start,
+            // flomo 式滑出：小圆图标 + 文字，底色透明，不糊一大块颜色
+            endActionPane: ActionPane(
+              motion: const DrawerMotion(),
+              extentRatio: 0.23,
+              children: [
+                _buildSlideAction(
+                  icon: Icons.hub_outlined,
+                  label: AppLocalizationsSimple.of(context)?.relatedNotes ??
+                      '相关笔记',
+                  color: AppTheme.primaryColor,
+                  onPressed: () => NoteActionsUi.showRelatedNotes(
+                    context: context,
+                    note: widget.note,
+                  ),
                 ),
+              ],
+            ),
+            child: AnimatedBuilder(
+              animation: _controller,
+              // 静态子树交给 child。否则按下时的缩放动画会按帧重建整棵卡片
+              // 子树：正文预览、待办 span 切分、图片网格全部重跑一遍。
+              child: _buildCardBody(
+                cardRadius: cardRadius,
+                borderColor: borderColor,
+                pinnedColor: pinnedColor,
+                isDarkMode: isDarkMode,
               ),
-            ],
-          ),
-          child: AnimatedBuilder(
-            animation: _controller,
-            // 静态子树交给 child。否则按下时的缩放动画会按帧重建整棵卡片
-            // 子树：正文预览、待办 span 切分、图片网格全部重跑一遍。
-            child: _buildCardBody(
-              cardColor: cardColor,
-              cardRadius: cardRadius,
-              borderColor: borderColor,
-              pinnedColor: pinnedColor,
-              isDarkMode: isDarkMode,
+              builder: (context, child) => Transform.scale(
+                scale: 1.0 - (_scaleAnimation.value * 0.03),
+                child: child,
+              ),
             ),
-            builder: (context, child) => Transform.scale(
-              scale: 1.0 - (_scaleAnimation.value * 0.03),
-              child: child,
-            ),
-          ),
-        ), // 🔥 Slidable 结束
-      ), // 🔥 ClipRRect 结束
+          ), // 🔥 Slidable 结束
+        ), // 🔥 ClipRRect 结束
+      ), // 🔥 DecoratedBox 结束
     );
   }
 
@@ -830,7 +852,6 @@ class _NoteCardState extends State<NoteCard>
   /// 从 build 抽出是为了让 `AnimatedBuilder` 通过 `child` 复用：按下缩放的
   /// 每一帧只需要重建一个 `Transform`，不必重跑正文预览、span 切分和图片网格。
   Widget _buildCardBody({
-    required Color cardColor,
     required BorderRadius cardRadius,
     required Color borderColor,
     required Color pinnedColor,
@@ -845,7 +866,13 @@ class _NoteCardState extends State<NoteCard>
       behavior: HitTestBehavior.translucent,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: cardColor,
+          // 与 PaperSurfaceCard 同档：半透暖纸底 + 发丝描边。投影在更外层
+          // （ClipRRect 之外）绘制，否则会被圆角裁剪掉。
+          // 注意这里不能用 LiquidGlassLayer / BackdropFilter：长列表滚动
+          // 每一行都要读回整屏背景，帧率守不住 120fps。
+          color: isDarkMode
+              ? AppTheme.darkCardColor.withValues(alpha: 0.84)
+              : AppTheme.surfaceColor.withValues(alpha: 0.88),
           borderRadius: cardRadius,
           border: Border.all(
             color: borderColor,

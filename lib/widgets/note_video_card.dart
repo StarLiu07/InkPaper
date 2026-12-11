@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:inkpaper/screens/video_player_screen.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
 
@@ -63,13 +64,13 @@ class NoteVideoCard extends StatelessWidget {
                 gaplessPlayback: true,
               )
             else
-              const ColoredBox(color: Color(0xFF1C1C1E)),
+              const ColoredBox(color: AppTheme.darkCardColor),
             // 封面还没生成时给个提示，避免用户对着一块黑看
             if (cover == null)
               const Center(
                 child: Icon(
                   Icons.videocam_outlined,
-                  color: Colors.white24,
+                  color: AppTheme.darkTextTertiaryColor,
                   size: 36,
                 ),
               ),

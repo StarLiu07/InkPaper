@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/screens/image_viewer_screen.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
 import 'package:inkpaper/widgets/live_photo_badge.dart';
@@ -354,18 +355,24 @@ class _NoteImageGridState extends State<NoteImageGrid> {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     return Container(
       height: height > 0 ? height : null,
-      color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
+      color: isDarkMode
+          ? AppTheme.darkSurfaceRaisedColor
+          : AppTheme.surfaceSubtleColor,
     );
   }
 
   Widget _broken(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
+    return ColoredBox(
+      color: isDarkMode
+          ? AppTheme.darkSurfaceRaisedColor
+          : AppTheme.surfaceSubtleColor,
       child: Icon(
         Icons.broken_image_outlined,
         size: 22,
-        color: Colors.grey[500],
+        color: isDarkMode
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor,
       ),
     );
   }
