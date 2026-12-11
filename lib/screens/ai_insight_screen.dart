@@ -12,6 +12,7 @@ import 'package:inkpaper/services/insight_history_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/insight_text_spans.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_accordion.dart';
 import 'package:inkpaper/widgets/insight_live_output.dart';
 import 'package:inkpaper/widgets/insight_reasoning_panel.dart';
 import 'package:inkpaper/widgets/insight_source_sheet.dart';
@@ -69,6 +70,11 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
 
   List<InsightLens> _lenses = const [];
   bool _loadingLenses = true;
+
+  /// 手风琴的展开集合由页面持有（受控模式）：视角列表变更时才能顺手剔除
+  /// 已失效的 id，避免折叠控件对着不存在的项做动画。
+  Set<String> _expandedLensIds = <String>{};
+  bool _seededExpansion = false;
   _InsightRange _range = _InsightRange.all;
 
   bool _generating = false;
@@ -100,6 +106,14 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     setState(() {
       _lenses = lenses;
       _loadingLenses = false;
+      final validIds = <String>{for (final lens in lenses) lens.id};
+      final expanded = _expandedLensIds.where(validIds.contains).toSet();
+      // 首次拿到视角时默认摊开第一个，让页面一进来就有可读的内容。
+      if (!_seededExpansion && lenses.isNotEmpty) {
+        _seededExpansion = true;
+        expanded.add(lenses.first.id);
+      }
+      _expandedLensIds = expanded;
     });
   }
 
@@ -357,66 +371,215 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final muted = colorScheme.onSurfaceVariant;
-    return ListView(
-      padding: _pagePadding,
-      children: [
-        // 分析范围 + 历史入口并排：历史是「回顾已经发生过的事」，
-        // 和范围选择同属「这次看哪些」的上下文，放在一行里不打断列表。
-        Row(
-          children: [
-            Expanded(child: _buildScopeRow(l10n)),
-            const SizedBox(width: 8),
-            _buildHistoryEntry(),
+    // 纯色底上的胶囊玻璃只会发灰：先铺一层素纸底纹（中心渐隐细方格 +
+    // 极淡青瓷晕染），落在背面的折射才有内容可采。
+    return GlassPaperBackdrop(
+      child: ListView(
+        padding: _pagePadding,
+        children: [
+          // 分析范围 + 历史入口并排：历史是「回顾已经发生过的事」，
+          // 和范围选择同属「这次看哪些」的上下文，放在一行里不打断列表。
+          Row(
+            children: [
+              Expanded(child: _buildScopeRow(l10n)),
+              const SizedBox(width: 8),
+              _buildHistoryEntry(),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Text(
+            l10n?.aiInsightPickLens ?? '选择一个视角，开始洞察',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontSize: 21,
+              height: 1.25,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '同一个你，换个视角看，会得出不同的结论。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              height: 1.5,
+              color: muted.withValues(alpha: 0.85),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_loadingLenses)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            _buildLensAccordion(l10n),
+            const SizedBox(height: _rowGap),
+            _buildAddLensRow(l10n),
+            const SizedBox(height: 20),
+            Text(
+              '长按视角可以查看或修改它的提示词。',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11.5,
+                color: muted.withValues(alpha: 0.7),
+              ),
+            ),
           ],
-        ),
-        const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  /// 视角胶囊组：闭合时是一排胶囊，展开后胶囊长成卡片。
+  ///
+  /// `tempo`（standard：展开 0.45s / 收起 0.32s）与 `showControls` 都是控件
+  /// 的默认值，这里不再显式重复（会撞 `avoid_redundant_argument_values`），
+  /// 行为契约由 `ai_insight_glass_accordion_test.dart` 锁定。
+  Widget _buildLensAccordion(AppLocalizationsSimple? l10n) {
+    return GlassAccordion<String>(
+      variant: GlassAccordionVariant.pills,
+      values: _expandedLensIds,
+      onValuesChanged: (next) => setState(() => _expandedLensIds = next),
+      items: [
+        for (final lens in _lenses) _buildLensAccordionItem(lens, l10n),
+      ],
+    );
+  }
+
+  GlassAccordionItem<String> _buildLensAccordionItem(
+    InsightLens lens,
+    AppLocalizationsSimple? l10n,
+  ) {
+    return GlassAccordionItem<String>(
+      value: lens.id,
+      title: lens.name,
+      leading: _buildLensBadge(lens),
+      // 长按菜单（查看 / 编辑提示词、删除自定义视角）仍挂在标题上。
+      onLongPress: () => _showLensMenu(lens),
+      contentBuilder: (context) => _buildLensCardBody(lens, l10n),
+    );
+  }
+
+  /// 视角图标：青瓷淡底圆徽章，让图标在玻璃上有自己的落点。
+  Widget _buildLensBadge(InsightLens lens) {
+    final isDark = _isDark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+        shape: BoxShape.circle,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Icon(lens.icon.icon, size: 12, color: accent),
+      ),
+    );
+  }
+
+  /// 展开后的卡片内容：名称、描述、署名与范围，以及「开始洞察」。
+  Widget _buildLensCardBody(InsightLens lens, AppLocalizationsSimple? l10n) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
         Text(
-          l10n?.aiInsightPickLens ?? '选择一个视角，开始洞察',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontSize: 21,
+          lens.name,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontSize: 15.5,
             height: 1.25,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.2,
+            letterSpacing: -0.1,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
-          '同一个你，换个视角看，会得出不同的结论。',
+          lens.description,
           style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 12.5,
-            height: 1.5,
-            color: muted.withValues(alpha: 0.85),
+            fontSize: 13,
+            height: 1.55,
+            color: muted.withValues(alpha: 0.9),
           ),
         ),
-        const SizedBox(height: 16),
-        if (_loadingLenses)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 40),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else ...[
-          // flomo 的模板是纵向一条一条排的（一行一个视角），不是双列方块。
-          // 行式列表还能让描述写满整行宽度，不再被半宽卡切碎。
-          for (var i = 0; i < _lenses.length; i++) ...[
-            if (i > 0) const SizedBox(height: _rowGap),
-            _buildLensRow(
-              _lenses[i],
-              onLongPress: () => _showLensMenu(_lenses[i]),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildLensMeta(lens.authorLabel, muted),
+                  if (lens.edited) _buildEditedBadge(muted),
+                  _buildLensMeta(_range.label(l10n), muted),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
+            _buildStartInsightButton(lens),
           ],
-          const SizedBox(height: _rowGap),
-          _buildAddLensRow(l10n),
-          const SizedBox(height: 20),
-          Text(
-            '长按视角可以查看或修改它的提示词。',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 11.5,
-              color: muted.withValues(alpha: 0.7),
-            ),
-          ),
-        ],
+        ),
       ],
+    );
+  }
+
+  Widget _buildLensMeta(String text, Color muted) {
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.labelSmall?.copyWith(
+        fontSize: 11.5,
+        color: muted.withValues(alpha: 0.75),
+      ),
+    );
+  }
+
+  /// 「已修改」只做一个轻标识，不再抢署名的位置。
+  Widget _buildEditedBadge(Color muted) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: muted.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          '已修改',
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 10.5,
+            height: 1.2,
+            color: muted.withValues(alpha: 0.8),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 青瓷主色胶囊按钮；生成中禁用，避免重复触发同样的报告。
+  Widget _buildStartInsightButton(InsightLens lens) {
+    final isDark = _isDark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return FilledButton(
+      onPressed: _generating ? null : () => _generate(lens),
+      style: FilledButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: isDark ? AppTheme.darkBackgroundColor : Colors.white,
+        disabledBackgroundColor: accent.withValues(alpha: 0.35),
+        disabledForegroundColor: Colors.white.withValues(alpha: 0.7),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        minimumSize: const Size(0, 34),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.1,
+        ),
+      ),
+      child: const Text('开始洞察'),
     );
   }
 
@@ -553,89 +716,6 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     if (picked != null && mounted && picked != _range) {
       setState(() => _range = picked);
     }
-  }
-
-  /// 视角行：flomo 的模板是一行一个（图标 → 标题/描述 → 箭头），
-  /// 不是双列方块。行式排布也让描述能用满整行宽度。
-  Widget _buildLensRow(InsightLens lens, {required VoidCallback onLongPress}) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final muted = colorScheme.onSurfaceVariant;
-    return _rowCard(
-      onTap: () => _generate(lens),
-      onLongPress: onLongPress,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-        child: Row(
-          children: [
-            SizedBox(
-              width: _iconSlot,
-              child: Icon(
-                lens.icon.icon,
-                size: 22,
-                color: colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          lens.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontSize: 15.5,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                      ),
-                      // 「已改」只留一个圆点：行里再加色块就太吵了
-                      if (lens.edited) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: colorScheme.primary.withValues(alpha: 0.6),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    lens.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 12.5,
-                      height: 1.45,
-                      color: muted.withValues(alpha: 0.85),
-                    ),
-                  ),
-                  // 行里不回署名：内置视角全是「by InkPaper」，纯噪音；
-                  // 自定义视角本来就只有自己建的，也用不着标「by 我」。
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: muted.withValues(alpha: 0.45),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Widget _buildAddLensRow(AppLocalizationsSimple? l10n) {
