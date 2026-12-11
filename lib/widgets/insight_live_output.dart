@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/utils/typewriter_text.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 class InsightLiveOutputController extends ChangeNotifier {
   static const _interval = Duration(milliseconds: 44);
@@ -201,12 +202,11 @@ class _InsightLiveOutputState extends State<InsightLiveOutput> {
                 ],
               ),
               const SizedBox(height: 12),
+              // 长流式输出用纸卡：每帧都在重排文本，玻璃的背景读回会把
+              // 打字机动画拖成掉帧。
               Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.onSurface.withValues(alpha: 0.035),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
+                child: PaperSurfaceCard(
+                  padding: EdgeInsets.zero,
                   child: reasoningCount + bodyCount == 0
                       ? _placeholder(colors)
                       : NotificationListener<ScrollNotification>(

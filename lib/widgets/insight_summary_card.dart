@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:inkpaper/utils/insight_text_spans.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// 洞察报告顶部的「分析摘要」卡片。
 ///
 /// 摘要是模型对本次发现的几点可核对结论，不是内部思维链——后者另有
 /// 折叠的「推理过程」面板展示。摘要默认展开，因为它比正文短得多，
 /// 又不像推理那样绕，是读者判断「这份报告值不值得往下读」的入口。
+///
+/// 它是整页唯一一块真玻璃：总结卡是阅读的起点，落在 [GlassPaperBackdrop]
+/// 的素纸晕染上才有「透过一层玻璃看结论」的层次，其余长文仍留在纸面上。
 ///
 /// 和正文一样用 Text.rich 渲染 `[序号]` 角标（编辑控件的 recognizer 不参与
 /// 点击分发），所以调用方要把同一套 recognizers 与 onTapRef 传进来。
@@ -27,47 +31,34 @@ class InsightSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final muted = colorScheme.onSurfaceVariant;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
-      decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colorScheme.primary.withValues(alpha: 0.12),
-        ),
-      ),
+    return GlassPanel(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                Icons.summarize_outlined,
-                size: 14,
-                color: colorScheme.primary.withValues(alpha: 0.85),
-              ),
-              const SizedBox(width: 6),
+              const GlassIconBadge(icon: Icons.summarize_outlined),
+              const SizedBox(width: 8),
               Text(
                 '分析摘要',
                 style: theme.textTheme.labelMedium?.copyWith(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: colorScheme.primary.withValues(alpha: 0.9),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 10),
           Text.rich(
             TextSpan(
               children: buildInsightSpans(
                 summary,
                 style.copyWith(
                   fontSize: (style.fontSize ?? 15.5) - 1.5,
-                  height: 1.65,
-                  color: muted.withValues(alpha: 0.95),
+                  height: 1.7,
+                  color: colorScheme.onSurface.withValues(alpha: 0.9),
                 ),
                 colorScheme,
                 recognizers: recognizers,

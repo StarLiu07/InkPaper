@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/note_timestamp_format.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 
 /// 点洞察正文里的 `[12]` 时弹出的「这一条是哪条笔记」。
@@ -18,10 +20,8 @@ Future<void> showInsightSourceSheet(
   bool truncated = false,
   List<String> imagePaths = const <String>[],
 }) {
-  return showModalBottomSheet<void>(
+  return showGlassBottomSheet<void>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
     builder: (sheetContext) {
       final theme = Theme.of(sheetContext);
       final colorScheme = theme.colorScheme;
@@ -33,13 +33,19 @@ Future<void> showInsightSourceSheet(
             maxHeight: MediaQuery.of(sheetContext).size.height * 0.68,
           ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
                   children: [
+                    const GlassIconBadge(
+                      icon: Icons.format_quote_rounded,
+                      size: 20,
+                      iconSize: 12,
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       '第 $index 条',
                       style: theme.textTheme.labelLarge?.copyWith(
@@ -59,19 +65,12 @@ Future<void> showInsightSourceSheet(
                   ],
                 ),
                 if (tags.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
-                    spacing: 8,
+                    spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final tag in tags.take(6))
-                        Text(
-                          '#$tag',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 11.5,
-                            color: muted.withValues(alpha: 0.85),
-                          ),
-                        ),
+                      for (final tag in tags.take(6)) _SourceTagChip(tag: tag),
                     ],
                   ),
                 ],
@@ -119,4 +118,34 @@ Future<void> showInsightSourceSheet(
       );
     },
   );
+}
+
+/// 引用原文的标签胶囊：青瓷淡底 + 无描边，和素纸弹窗同属一套 token。
+class _SourceTagChip extends StatelessWidget {
+  const _SourceTagChip({required this.tag});
+
+  final String tag;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        child: Text(
+          '#$tag',
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 11.5,
+            color: accent.withValues(alpha: 0.95),
+          ),
+        ),
+      ),
+    );
+  }
 }
