@@ -22,6 +22,7 @@ import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/utils/todo_parser.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_more_options_menu.dart';
@@ -176,48 +177,17 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
         );
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.error, color: Colors.white),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${AppLocalizationsSimple.of(context)?.unableToOpenLink ?? '无法打开链接'}: $href',
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.orange,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
+          SnackBarUtils.showWarning(
+            context,
+            '${AppLocalizationsSimple.of(context)?.unableToOpenLink ?? '无法打开链接'}: $href',
           );
         }
       }
     } on Object catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.error, color: Colors.white),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    '${AppLocalizationsSimple.of(context)?.linkError ?? '链接错误'}: $e',
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
+        SnackBarUtils.showError(
+          context,
+          '${AppLocalizationsSimple.of(context)?.linkError ?? '链接错误'}: $e',
         );
       }
     }
@@ -435,9 +405,10 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   Widget build(BuildContext context) {
     if (_note == null) {
       final l10n = AppLocalizationsSimple.of(context);
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(l10n?.noteDetail ?? '笔记详情'),
+      return GlassScaffold(
+        appBar: GlassScaffold.buildGlassAppBar(
+          context,
+          title: l10n?.noteDetail ?? '笔记详情',
         ),
         body: Center(
           child: _loadingNote
@@ -465,10 +436,8 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     }
 
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    // 配色对齐全屏编辑器（note_editor.dart _buildEditor）：整页一张实色底，
-    // 不再有「灰底 + 白色圆角卡」的容器层级
-    final surfaceColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    // 整页铺在同一张素纸上：底色由 GlassScaffold 的纸纹底纹负责，正文直接
+    // 落在纸面上，不再有「灰底 + 白色圆角卡」的容器层级。
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -481,6 +450,8 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
         isDarkMode ? AppTheme.darkDividerColor : AppTheme.dividerColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final aiSummaryLabel =
+        AppLocalizationsSimple.of(context)?.aiSummary ?? 'AI Summary';
     final hasMedia =
         _renderImagePaths.isNotEmpty || _renderVideoPaths.isNotEmpty;
     final isPrinciple = PrincipleDecisionHelper.isPrincipleNote(_note!);
@@ -488,8 +459,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     final isDecision =
         !isPrinciple && PrincipleDecisionHelper.isDecisionNote(_note!);
 
-    return Scaffold(
-      backgroundColor: surfaceColor,
+    return GlassScaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -499,7 +469,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
           _buildDetailHeader(
             textColor: textColor,
             secondaryTextColor: secondaryTextColor,
-            dividerColor: dividerColor,
+            accentColor: iconColor,
           ),
 
           // 中间：笔记内容（单击进编辑态，长按复制全文）
@@ -558,105 +528,91 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // AI 摘要卡片
+                                // AI 摘要卡片：暖纸底 + 发丝描边的轻量纸卡，
+                                // 与正文同一张纸，不再另起一块灰底方框。
                                 if (_showSummary)
-                                  AnimatedContainer(
-                                    duration: AppTheme.motionNormal,
-                                    curve: AppTheme.motionCurve,
-                                    margin: const EdgeInsets.only(bottom: 16),
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
-                                      color: isDarkMode
-                                          ? AppTheme.darkCardColor
-                                          : AppTheme.surfaceSubtleColor,
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.fromBorderSide(
-                                        AppTheme.hairlineBorder(isDarkMode),
-                                      ),
-                                      boxShadow: AppTheme.paperCardShadow(
-                                        isDark: isDarkMode,
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              Icons.summarize_outlined,
-                                              size: 18,
-                                              color: iconColor,
-                                            ),
-                                            const SizedBox(width: 8),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 16),
+                                    child: PaperSurfaceCard(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                Icons.summarize_outlined,
+                                                size: 18,
+                                                color: iconColor,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                aiSummaryLabel,
+                                                style: TextStyle(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w600,
+                                                  letterSpacing: 0,
+                                                  color: textColor,
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.close,
+                                                  size: 18,
+                                                  color: secondaryTextColor,
+                                                ),
+                                                onPressed: () => setState(
+                                                  () => _showSummary = false,
+                                                ),
+                                                padding: EdgeInsets.zero,
+                                                constraints:
+                                                    const BoxConstraints(),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          if (_isGeneratingSummary)
+                                            Center(
+                                              child: Column(
+                                                children: [
+                                                  SizedBox(
+                                                    width: 24,
+                                                    height: 24,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      valueColor:
+                                                          AlwaysStoppedAnimation<
+                                                              Color>(
+                                                        iconColor,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 8),
+                                                  Text(
+                                                    '正在生成摘要...',
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      color: secondaryTextColor,
+                                                      letterSpacing: 0,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          else if (_aiSummary != null)
                                             Text(
-                                              AppLocalizationsSimple.of(context)
-                                                      ?.aiSummary ??
-                                                  'AI Summary',
+                                              _aiSummary!,
                                               style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14,
+                                                height: 1.6,
                                                 letterSpacing: 0,
                                                 color: textColor,
                                               ),
                                             ),
-                                            const Spacer(),
-                                            IconButton(
-                                              icon: Icon(
-                                                Icons.close,
-                                                size: 18,
-                                                color: secondaryTextColor,
-                                              ),
-                                              onPressed: () => setState(
-                                                () => _showSummary = false,
-                                              ),
-                                              padding: EdgeInsets.zero,
-                                              constraints:
-                                                  const BoxConstraints(),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        if (_isGeneratingSummary)
-                                          Center(
-                                            child: Column(
-                                              children: [
-                                                SizedBox(
-                                                  width: 24,
-                                                  height: 24,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                    strokeWidth: 2,
-                                                    valueColor:
-                                                        AlwaysStoppedAnimation<
-                                                            Color>(
-                                                      iconColor,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 8),
-                                                Text(
-                                                  '正在生成摘要...',
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    color: secondaryTextColor,
-                                                    letterSpacing: 0,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          )
-                                        else if (_aiSummary != null)
-                                          Text(
-                                            _aiSummary!,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              height: 1.6,
-                                              letterSpacing: 0,
-                                              color: textColor,
-                                            ),
-                                          ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
 
@@ -759,29 +715,26 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   }
 
   /// 顶栏：与全屏编辑器的「取消 / 编辑笔记 / 完成」同构——左「返回」、
-  /// 中标题、右「更多」。高度、分隔线、按钮内边距逐项对齐
-  /// note_editor.dart 的 _buildFullScreenHeader。
+  /// 中标题、右「更多」。高度、按钮内边距逐项对齐 note_editor.dart 的
+  /// _buildFullScreenHeader；两者都不画分隔线，直接融进素纸底纹。
   Widget _buildDetailHeader({
     required Color textColor,
     required Color secondaryTextColor,
-    required Color dividerColor,
+    required Color accentColor,
   }) {
     final l10n = AppLocalizationsSimple.of(context);
-    return Container(
+    return SizedBox(
       height: 50,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: dividerColor, width: 0.5)),
-      ),
       child: Row(
         children: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              foregroundColor: secondaryTextColor,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+          IconButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            tooltip: l10n?.back ?? '返回',
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 18,
+              color: accentColor,
             ),
-            child: Text(l10n?.back ?? '返回'),
           ),
           Expanded(
             child: Text(
@@ -808,9 +761,9 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     );
   }
 
-  /// 底部信息条：高度与分隔线对齐编辑页底部工具栏（50px + 0.5 线），
-  /// 切换编辑态时底部不跳。时间（创建，按当前显示口径）在左、
-  /// 「|」分隔、字数在右同一套字体字号；设了提醒就排在行尾。
+  /// 底部信息条：时间（创建，按当前显示口径）在左、「|」分隔、字数在右
+  /// 同一套字体字号；设了提醒就排在行尾。整条落在轻量纸卡上，与正文
+  /// 共用同一层暖纸底 + 发丝描边，不再用一条实线分割屏幕。
   Widget _buildBottomInfo({
     required Color timestampColor,
     required Color iconColor,
@@ -824,68 +777,70 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          height: 50,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: dividerColor, width: 0.5)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                // 详情页展示创建时间：最后编辑时间会随待办等操作不断变化，
-                // 不便于定位这条笔记是什么时候记下的。显示口径与首页卡片一致。
-                child: Text.rich(
-                  TextSpan(
-                    children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: PaperSurfaceCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: SizedBox(
+              height: 46,
+              child: Row(
+                children: [
+                  Expanded(
+                    // 详情页展示创建时间：最后编辑时间会随待办等操作不断变化，
+                    // 不便于定位这条笔记是什么时候记下的。显示口径与首页卡片一致。
+                    child: Text.rich(
                       TextSpan(
-                        text: formatNoteTimestamp(note.createdAt),
-                        style: infoStyle,
+                        children: [
+                          TextSpan(
+                            text: formatNoteTimestamp(note.createdAt),
+                            style: infoStyle,
+                          ),
+                          TextSpan(
+                            text: ' | ',
+                            style: infoStyle.copyWith(
+                              color: dividerColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextSpan(
+                            text: '$_wordCount 字',
+                            style: infoStyle,
+                          ),
+                          if (_renderImagePaths.isNotEmpty)
+                            TextSpan(
+                              text: ' · ${_renderImagePaths.length} 张图',
+                              style: infoStyle,
+                            ),
+                          if (_renderVideoPaths.isNotEmpty)
+                            TextSpan(
+                              text: ' · 1 段视频',
+                              style: infoStyle,
+                            ),
+                        ],
                       ),
-                      TextSpan(
-                        text: ' | ',
-                        style: infoStyle.copyWith(
-                          color: dividerColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      TextSpan(
-                        text: '$_wordCount 字',
-                        style: infoStyle,
-                      ),
-                      if (_renderImagePaths.isNotEmpty)
-                        TextSpan(
-                          text: ' · ${_renderImagePaths.length} 张图',
-                          style: infoStyle,
-                        ),
-                      if (_renderVideoPaths.isNotEmpty)
-                        TextSpan(
-                          text: ' · 1 段视频',
-                          style: infoStyle,
-                        ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (note.reminderTime != null) ...[
-                const SizedBox(width: 12),
-                Icon(Icons.alarm, size: 14, color: iconColor),
-                const SizedBox(width: 4),
-                Text(
-                  DateFormat('MM-dd HH:mm').format(note.reminderTime!),
-                  style: AppTextStyles.tabular(
-                    TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: iconColor,
-                      fontWeight: FontWeight.w500,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-              ],
-            ],
+                  if (note.reminderTime != null) ...[
+                    const SizedBox(width: 12),
+                    Icon(Icons.alarm, size: 14, color: iconColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      DateFormat('MM-dd HH:mm').format(note.reminderTime!),
+                      style: AppTextStyles.tabular(
+                        TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: iconColor,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
         // 手势条高度自己让开：外层是自绘 Column，没有 Scaffold/SafeArea 帮垫

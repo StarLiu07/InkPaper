@@ -26,6 +26,7 @@ import 'package:inkpaper/utils/tag_input_helper.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
 import 'package:inkpaper/widgets/capsule_text_selection_toolbar.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/memo_editing_controller.dart';
 import 'package:inkpaper/widgets/note_reference_dialog.dart';
 import 'package:inkpaper/widgets/note_thumbnail.dart';
@@ -381,8 +382,9 @@ class _NoteEditorState extends State<NoteEditor>
                           style: TextStyle(
                             fontSize: 13,
                             color: isDarkMode
-                                ? Colors.white.withValues(alpha: 0.9)
-                                : Colors.black87,
+                                ? AppTheme.darkTextPrimaryColor
+                                    .withValues(alpha: 0.9)
+                                : AppTheme.textPrimaryColor,
                             fontWeight: FontWeight.w400,
                           ),
                         ),
@@ -1153,20 +1155,17 @@ class _NoteEditorState extends State<NoteEditor>
   /// 「完成」先收键盘再保存：键盘收起有 180ms 的位移动画，保存失败时要弹
   /// 提示，不收键盘两个动画会打架；保存成功后编辑器 pop，正好退回上面那层
   /// 详情页，详情页监听到返回就刷新成编辑后的内容。
+  ///
+  /// 整条栏不画分隔线、不铺底色：底纹从状态栏一路透到工具栏，「完成」是唯一
+  /// 的实心控件（青瓷印泥胶囊），视线自然落在这里。
   Widget _buildFullScreenHeader(
     BuildContext context, {
     required Color textColor,
     required Color secondaryTextColor,
-    required Color accentColor,
-    required Color dividerColor,
   }) {
     final l10n = AppLocalizationsSimple.of(context);
-    return Container(
+    return SizedBox(
       height: _fullScreenHeaderHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: dividerColor, width: 0.5)),
-      ),
       child: Row(
         children: [
           TextButton(
@@ -1190,20 +1189,16 @@ class _NoteEditorState extends State<NoteEditor>
               ),
             ),
           ),
-          TextButton(
-            onPressed: _isSaving
-                ? null
-                : () {
-                    _textFocusNode.unfocus();
-                    unawaited(_saveNote());
-                  },
-            style: TextButton.styleFrom(
-              foregroundColor: accentColor,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-            ),
-            child: Text(
-              l10n?.done ?? '完成',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GlassPrimaryButton(
+              label: l10n?.done ?? '完成',
+              onPressed: _isSaving
+                  ? null
+                  : () {
+                      _textFocusNode.unfocus();
+                      unawaited(_saveNote());
+                    },
             ),
           ),
         ],
@@ -1307,29 +1302,33 @@ class _NoteEditorState extends State<NoteEditor>
         : AppTheme.textTertiaryColor;
 
     // 全屏与底部卡片只差一层「容器」：圆角、投影、玻璃在全屏下都没有意义，
-    // 底色也必须是实色——下面没有首页可折射，半透明会透出 Material 的黑
+    // 全屏直接铺在外层 GlassPaperBackdrop 的素纸上，不再自己盖一层实色
     final cardRadius = widget.fullScreen
         ? BorderRadius.zero
         : const BorderRadius.only(
-            topLeft: Radius.circular(20),
-            topRight: Radius.circular(20),
+            topLeft: Radius.circular(24),
+            topRight: Radius.circular(24),
           );
-    final surfaceColor = widget.fullScreen
-        ? backgroundColor
-        : (isDarkMode
-            ? AppTheme.darkSurfaceColor.withValues(alpha: 0.9)
-            : AppTheme.surfaceColor.withValues(alpha: 0.9));
+    // 底部卡片与 GlassSheetSurface 对齐：半透暖纸底 + 发丝描边。
+    final surfaceColor =
+        (isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor)
+            .withValues(alpha: 0.92);
 
     Widget withGlass(Widget child) {
-      final tinted = ColoredBox(color: surfaceColor, child: child);
       if (widget.fullScreen) {
-        return tinted;
+        // 全屏：底纹由外层 GlassPaperBackdrop 负责，这里再盖实色会把纸纹和
+        // 水墨晕染全部挡掉。
+        return child;
       }
       return BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: tinted,
+        child: ColoredBox(color: surfaceColor, child: child),
       );
     }
+
+    // 全屏的面板全部透明，纸纹一路透到工具栏；卡片是浮在首页上的弹层，
+    // 需要自己的实色面板托住内容。
+    final panelColor = widget.fullScreen ? Colors.transparent : backgroundColor;
 
     // 确保即使只有图片也能保存
     // 注意：发送按钮的可用状态不能在这里算。本方法只在行数变化（或 setState）
@@ -1337,8 +1336,9 @@ class _NoteEditorState extends State<NoteEditor>
     // 才「刷」过来）。所以把这部分交给按钮自己的 ValueListenableBuilder 监听
     // 输入内容，见下方「发送按钮」。
 
-    return Scaffold(
-      backgroundColor: widget.fullScreen ? backgroundColor : Colors.transparent,
+    final editor = Scaffold(
+      // 全屏的素纸底纹由外层 GlassPaperBackdrop 绘制；卡片模式本身是透明弹层
+      backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: false,
       // 卡片模式下点上方空白＝关掉；全屏模式只收键盘。全屏下碰一下空白就
       // 退出编辑态，读的时候手滑一下都会莫名其妙被踢出来
@@ -1407,8 +1407,6 @@ class _NoteEditorState extends State<NoteEditor>
                                 context,
                                 textColor: textColor,
                                 secondaryTextColor: secondaryTextColor,
-                                accentColor: iconColor,
-                                dividerColor: dividerColor,
                               )
                             else
                               Padding(
@@ -1429,12 +1427,11 @@ class _NoteEditorState extends State<NoteEditor>
                                     ),
                                     const Spacer(),
                                     Container(
-                                      width: 40,
+                                      width: 36,
                                       height: 4,
                                       decoration: BoxDecoration(
-                                        color: isDarkMode
-                                            ? Colors.grey[700]
-                                            : Colors.grey[300],
+                                        color: AppTheme.warmStoneColor
+                                            .withValues(alpha: 0.7),
                                         borderRadius: BorderRadius.circular(2),
                                       ),
                                     ),
@@ -1720,7 +1717,7 @@ class _NoteEditorState extends State<NoteEditor>
                               Container(
                                 margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                                 decoration: BoxDecoration(
-                                  color: backgroundColor,
+                                  color: panelColor,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.fromBorderSide(
                                     AppTheme.hairlineBorder(isDarkMode),
@@ -1827,7 +1824,7 @@ class _NoteEditorState extends State<NoteEditor>
                               Container(
                                 margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                                 decoration: BoxDecoration(
-                                  color: backgroundColor,
+                                  color: panelColor,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.fromBorderSide(
                                     AppTheme.hairlineBorder(isDarkMode),
@@ -1876,7 +1873,7 @@ class _NoteEditorState extends State<NoteEditor>
                             Container(
                               height: toolbarHeight,
                               decoration: BoxDecoration(
-                                color: backgroundColor,
+                                color: panelColor,
                                 border: Border(
                                   top: BorderSide(
                                     color: dividerColor,
@@ -2039,8 +2036,10 @@ class _NoteEditorState extends State<NoteEditor>
                                                           .primaryLightColor
                                                       : AppTheme.primaryColor)
                                                   : (isDarkMode
-                                                      ? Colors.grey[700]
-                                                      : Colors.grey[300]),
+                                                      ? AppTheme
+                                                          .darkSurfaceRaisedColor
+                                                      : AppTheme
+                                                          .surfaceSubtleColor),
                                               borderRadius:
                                                   BorderRadius.circular(16),
                                             ),
@@ -2091,6 +2090,13 @@ class _NoteEditorState extends State<NoteEditor>
         ),
       ),
     );
+
+    // 全屏编辑：整页铺在同一张素纸上（无网格线），顶栏、正文、工具栏都直接
+    // 落在纸纹上；卡片模式自己就是弹层，不再多包一层底纹。
+    if (widget.fullScreen) {
+      return GlassPaperBackdrop(child: editor);
+    }
+    return editor;
   }
 
   // 九宫格布局参数（拖动排序的坐标反算依赖这几个值，别只改 GridView）
@@ -2424,7 +2430,9 @@ class _NoteEditorState extends State<NoteEditor>
   /// 视频区：一张封面卡片，不参与九宫格与拖动排序。
   Widget _buildVideoSection(Color dividerColor) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[700];
+    final secondaryTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
     final item = _imageList.first;
     final label = _formatBytes(item.sizeBytes);
 
@@ -2474,7 +2482,9 @@ class _NoteEditorState extends State<NoteEditor>
 
   Widget _buildImageGrid({bool scrollable = true, bool expandable = false}) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[700];
+    final secondaryTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
     final sortHint = '${_imageList.length} 张图片 · 长按拖动排序';
     final hint = expandable
         ? (scrollable ? '$sortHint · 下滑收起' : '$sortHint · 上滑展开')
@@ -2495,10 +2505,7 @@ class _NoteEditorState extends State<NoteEditor>
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: (isDarkMode
-                            ? Colors.grey.shade600
-                            : Colors.grey.shade400)
-                        .withValues(alpha: 0.6),
+                    color: AppTheme.warmStoneColor.withValues(alpha: 0.75),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -2747,7 +2754,9 @@ class _NoteEditorState extends State<NoteEditor>
           border: Border.all(
             color: highlighted
                 ? AppTheme.primaryColor
-                : Colors.grey.withValues(alpha: 0.3),
+                : (Theme.of(context).brightness == Brightness.dark
+                    ? AppTheme.darkDividerColor
+                    : AppTheme.dividerColor),
             width: highlighted ? 2 : 1,
           ),
         ),
@@ -2903,7 +2912,7 @@ class _NoteEditorState extends State<NoteEditor>
     final labelController = TextEditingController(text: selectedText);
     final urlController = TextEditingController();
 
-    final result = await showDialog<Map<String, String>>(
+    final result = await showGlassDialog<Map<String, String>>(
       context: context,
       builder: (context) {
         final isDarkMode = Theme.of(context).brightness == Brightness.dark;
@@ -3004,20 +3013,14 @@ class _NoteEditorState extends State<NoteEditor>
       return NoteThumbnail(
         source: localSource,
         width: _imageDecodeWidth,
-        placeholder: ColoredBox(color: Colors.grey[200]!),
-        errorBuilder: (context, error, stackTrace) => Container(
-          color: Colors.grey[200],
-          child: const Icon(Icons.broken_image, color: Colors.grey),
-        ),
+        placeholder: _buildImagePlaceholder(),
+        errorBuilder: (context, error, stackTrace) => _buildImagePlaceholder(),
       );
     }
 
     if (isLegacyRemoteMediaPath(uriString)) {
       // 旧版服务器资源路径：账号已退役，没有再联网解析的入口。
-      return Container(
-        color: Colors.grey[200],
-        child: const Icon(Icons.broken_image, color: Colors.grey),
-      );
+      return _buildImagePlaceholder();
     }
 
     // 其他情况使用常规Image
@@ -3030,11 +3033,24 @@ class _NoteEditorState extends State<NoteEditor>
       fit: BoxFit.cover,
       errorBuilder: (context, error, stackTrace) {
         debugPrint('Image error for $uriString: $error');
-        return Container(
-          color: Colors.grey[200],
-          child: const Icon(Icons.broken_image, color: Colors.grey),
-        );
+        return _buildImagePlaceholder();
       },
+    );
+  }
+
+  /// 图片格的空/坏图占位：素纸次级面 + 次级墨色图标，不再用中性灰。
+  Widget _buildImagePlaceholder() {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    return ColoredBox(
+      color: isDarkMode
+          ? AppTheme.darkSurfaceRaisedColor
+          : AppTheme.surfaceSubtleColor,
+      child: Icon(
+        Icons.broken_image,
+        color: isDarkMode
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor,
+      ),
     );
   }
 
@@ -3092,7 +3108,7 @@ class _NoteEditorState extends State<NoteEditor>
         .where((note) => note.id != widget.currentNoteId)
         .toList();
 
-    final noteId = await showDialog<String>(
+    final noteId = await showGlassDialog<String>(
       context: context,
       builder: (context) => NoteReferenceDialog(
         isDarkMode: isDarkMode,
@@ -3125,7 +3141,7 @@ class _NoteEditorState extends State<NoteEditor>
 
   Future<String?> _showReferenceTitle(String initialTitle) {
     var title = initialTitle;
-    return showDialog<String>(
+    return showGlassDialog<String>(
       context: context,
       builder: (context) {
         final l10n = AppLocalizationsSimple.of(context);

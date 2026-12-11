@@ -255,6 +255,9 @@ class _HeatmapState extends State<Heatmap> {
         : AppTheme.textSecondaryColor;
     final primaryColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    // 翻页控件的底色与禁用色都从墨色 token 派生，不再直接叠白/黑。
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
     // 生成一个更可靠的key，同时考虑笔记数量和最近的更新时间以及月份偏移
     // 注意：无笔记时必须用固定值，用 now() 会让 key 每次 build 都变，
@@ -318,9 +321,7 @@ class _HeatmapState extends State<Heatmap> {
                 child: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : Colors.black.withValues(alpha: 0.03),
+                    color: ink.withValues(alpha: 0.05),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
@@ -351,23 +352,14 @@ class _HeatmapState extends State<Heatmap> {
                 child: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: _canGoNext
-                        ? (isDarkMode
-                            ? Colors.white.withValues(alpha: 0.05)
-                            : Colors.black.withValues(alpha: 0.03))
-                        : (isDarkMode
-                            ? Colors.white.withValues(alpha: 0.02)
-                            : Colors.black.withValues(alpha: 0.01)),
+                    color: ink.withValues(alpha: _canGoNext ? 0.05 : 0.02),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     Icons.chevron_right,
                     size: 16,
-                    color: _canGoNext
-                        ? primaryColor
-                        : (isDarkMode
-                            ? Colors.white.withValues(alpha: 0.2)
-                            : Colors.black.withValues(alpha: 0.2)),
+                    color:
+                        _canGoNext ? primaryColor : ink.withValues(alpha: 0.2),
                   ),
                 ),
               ),
