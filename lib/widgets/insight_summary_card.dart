@@ -8,8 +8,9 @@ import 'package:inkpaper/widgets/glass_surface.dart';
 /// 折叠的「推理过程」面板展示。摘要默认展开，因为它比正文短得多，
 /// 又不像推理那样绕，是读者判断「这份报告值不值得往下读」的入口。
 ///
-/// 它是整页唯一一块真玻璃：总结卡是阅读的起点，落在 [GlassPaperBackdrop]
-/// 的素纸晕染上才有「透过一层玻璃看结论」的层次，其余长文仍留在纸面上。
+/// 它是长文卡片，用 [PaperSurfaceCard] 而不是真玻璃：摘要常常有十几行，
+/// 落在滚动容器里的玻璃层对下半段做背景采样并不可靠，会把长文盖成一块
+/// 深色矩形。纸卡没有背景读回，滚动时也不掉帧。
 ///
 /// 和正文一样用 Text.rich 渲染 `[序号]` 角标（编辑控件的 recognizer 不参与
 /// 点击分发），所以调用方要把同一套 recognizers 与 onTapRef 传进来。
@@ -31,7 +32,8 @@ class InsightSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    return GlassPanel(
+    return PaperSurfaceCard(
+      borderRadius: 20,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
