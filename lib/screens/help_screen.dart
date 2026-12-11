@@ -6,6 +6,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/widgets/glass_accordion.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
@@ -52,14 +53,7 @@ class _HelpScreenState extends State<HelpScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final iconColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
+    final l10n = AppLocalizationsSimple.of(context);
     final categories = _getCategories(context);
 
     String? currentPath;
@@ -70,39 +64,40 @@ class _HelpScreenState extends State<HelpScreen> {
     }
     final isSubPage = ResponsiveUtils.isDesktop(context) &&
         currentPath.contains('/settings/');
+    final showBack = !isSubPage &&
+        widget.showBackButton &&
+        !ResponsiveUtils.isDesktop(context);
+    final showMenu = !isSubPage && !showBack;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      drawer: isSubPage ? null : const Sidebar(),
-      drawerEdgeDragWidth:
-          isSubPage ? null : MediaQuery.of(context).size.width * 0.2,
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: _buildLeading(context, isSubPage, iconColor),
-        title: Text(
-          AppLocalizationsSimple.of(context)?.helpCenter ?? '帮助中心',
-          style: TextStyle(fontWeight: FontWeight.w500, color: textColor),
-        ),
-        centerTitle: true,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        backgroundColor: backgroundColor,
-      ),
-      body: GlassPaperBackdrop(
-        child: Column(
-          children: [
-            _buildCategoryBar(
-              categories: categories,
-              isDarkMode: isDarkMode,
-              textColor: textColor,
-            ),
-            Expanded(child: _buildScrollableHelpContent(categories.length)),
-          ],
+    // 底纹铺在 Scaffold 外面：纸纹从状态栏一直延到导航栏，AppBar 与内容之间
+    // 不再出现硬切缝。
+    return GlassPaperBackdrop(
+      child: SizedBox.expand(
+        child: Scaffold(
+          key: _scaffoldKey,
+          drawer: isSubPage ? null : const Sidebar(),
+          drawerEdgeDragWidth:
+              isSubPage ? null : MediaQuery.of(context).size.width * 0.2,
+          backgroundColor: Colors.transparent,
+          appBar: GlassScaffold.buildGlassAppBar(
+            context,
+            title: l10n?.helpCenter ?? '帮助中心',
+            showMenuButton: showMenu,
+            implyBack: showBack,
+            onMenuPressed: _openDrawer,
+          ),
+          body: Column(
+            children: [
+              _buildCategoryBar(categories: categories),
+              Expanded(child: _buildScrollableHelpContent(categories.length)),
+            ],
+          ),
         ),
       ),
     );
   }
+
+  void _openDrawer() => _scaffoldKey.currentState?.openDrawer();
 
   @override
   void initState() {
@@ -180,57 +175,34 @@ class _HelpScreenState extends State<HelpScreen> {
     );
   }
 
-  Widget _buildCategoryBar({
-    required List<String> categories,
-    required bool isDarkMode,
-    required Color textColor,
-  }) {
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final selectedTextColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.surfaceColor;
-    final barFill = isDarkMode
-        ? AppTheme.darkCardColor.withValues(alpha: 0.72)
-        : AppTheme.surfaceColor.withValues(alpha: 0.78);
-
-    return Container(
-      height: 56,
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      decoration: BoxDecoration(
-        color: barFill,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-      ),
-      child: ListView.builder(
-        controller: _categoryScrollController,
-        scrollDirection: Axis.horizontal,
-        itemCount: categories.length,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        itemBuilder: (context, index) {
-          final isSelected = _selectedIndex == index;
-          return GestureDetector(
-            onTap: () => _selectCategory(index),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.center,
-              margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: isSelected ? accent : Colors.transparent,
-                borderRadius: BorderRadius.circular(20),
+  /// 轻盈的液态玻璃分类条：整条横向胶囊共用同一层玻璃，只读回一次纸纹，
+  /// 选中项由 [GlassPill.selected] 叠上青瓷印泥 tint。
+  Widget _buildCategoryBar({required List<String> categories}) {
+    return SizedBox(
+      height: 60,
+      child: GlassLayerScope(
+        child: ListView.separated(
+          controller: _categoryScrollController,
+          scrollDirection: Axis.horizontal,
+          itemCount: categories.length,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final isSelected = _selectedIndex == index;
+            return Center(
+              child: GlassPill(
+                key: ValueKey<String>('helpCategory_$index'),
+                inExistingLayer: true,
+                selected: isSelected,
+                label: categories[index],
+                minHeight: 36,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                onTap: () => _selectCategory(index),
               ),
-              child: Text(
-                categories[index],
-                style: TextStyle(
-                  color: isSelected ? selectedTextColor : textColor,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -250,58 +222,6 @@ class _HelpScreenState extends State<HelpScreen> {
           ),
         ),
       );
-
-  Widget? _buildLeading(BuildContext context, bool isSubPage, Color iconColor) {
-    if (isSubPage) {
-      return null;
-    }
-
-    if (widget.showBackButton && !ResponsiveUtils.isDesktop(context)) {
-      return IconButton(
-        icon: const Icon(Icons.arrow_back),
-        onPressed: () => context.pop(),
-      );
-    }
-
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final leadingFill = isDarkMode
-        ? AppTheme.darkCardColor.withValues(alpha: 0.6)
-        : AppTheme.surfaceColor.withValues(alpha: 0.75);
-
-    return IconButton(
-      icon: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: leadingFill,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 16,
-              height: 2,
-              decoration: BoxDecoration(
-                color: iconColor,
-                borderRadius: BorderRadius.circular(1),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Container(
-              width: 10,
-              height: 2,
-              decoration: BoxDecoration(
-                color: iconColor,
-                borderRadius: BorderRadius.circular(1),
-              ),
-            ),
-          ],
-        ),
-      ),
-      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-    );
-  }
 
   Widget _buildContent(int index) {
     switch (index) {
@@ -994,57 +914,42 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final headerFill = isDarkMode
-        ? AppTheme.darkCardColor.withValues(alpha: 0.55)
-        : AppTheme.surfaceColor.withValues(alpha: 0.72);
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(0, 8, 0, 14),
-      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: headerFill,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: isDarkMode ? 0.14 : 0.10),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: accent, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w600,
-                    color: textColor,
+    // 主题头用轻量纸卡：长列表里读回整屏背景不值得，质感交给徽章与排版。
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 14),
+      child: PaperSurfaceCard(
+        padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+        child: Row(
+          children: [
+            GlassIconBadge(icon: icon, size: 44, iconSize: 22),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    color: secondaryTextColor,
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: secondaryTextColor,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

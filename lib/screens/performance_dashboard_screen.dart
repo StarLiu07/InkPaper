@@ -7,6 +7,7 @@ import 'package:inkpaper/services/observability_service.dart';
 import 'package:inkpaper/services/performance_monitor_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 class PerformanceDashboardScreen extends StatefulWidget {
   const PerformanceDashboardScreen({super.key});
@@ -37,11 +38,11 @@ class _PerformanceDashboardScreenState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
-    final theme = Theme.of(context);
-    final isDarkMode = theme.brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n?.performanceMonitoring ?? '性能监控'),
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.performanceMonitoring ?? '性能监控',
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -51,59 +52,53 @@ class _PerformanceDashboardScreenState
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           _buildPerformanceSection(isDarkMode),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           _buildLogsSection(isDarkMode),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           _buildTracingSection(isDarkMode),
         ],
       ),
     );
   }
 
-  ShapeBorder _cardShape(bool isDarkMode) => RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppTheme.hairlineColor(isDarkMode)),
-      );
+  /// 纸卡分组标题：青瓷徽章 + 安静的小标题，真玻璃留给交互控件。
+  Widget _buildCardHeader(IconData icon, String title) {
+    return Row(
+      children: [
+        GlassIconBadge(icon: icon, size: 28, iconSize: 16),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GlassSectionHeader(title: title, padding: EdgeInsets.zero),
+        ),
+      ],
+    );
+  }
 
   Widget _buildPerformanceSection(bool isDarkMode) {
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return Card(
-      elevation: 0,
-      shape: _cardShape(isDarkMode),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.speed_outlined, color: accent),
-                const SizedBox(width: 8),
-                Text(
-                  AppLocalizationsSimple.of(context)?.performanceMetrics ??
-                      '性能指标',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ],
-            ),
-            const Divider(height: 24),
+    return PaperSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildCardHeader(
+            Icons.speed_outlined,
+            AppLocalizationsSimple.of(context)?.performanceMetrics ?? '性能指标',
+          ),
+          const SizedBox(height: 12),
 
-            // FPS
-            _buildMetricRow(
-              AppLocalizationsSimple.of(context)?.currentFps ?? '当前FPS',
-              (_performanceReport['current_fps'] as num?)?.toStringAsFixed(1) ??
-                  '--',
-              _getFpsColor(_performanceReport['current_fps'] as num?),
-            ),
+          // FPS
+          _buildMetricRow(
+            AppLocalizationsSimple.of(context)?.currentFps ?? '当前FPS',
+            (_performanceReport['current_fps'] as num?)?.toStringAsFixed(1) ??
+                '--',
+            _getFpsColor(_performanceReport['current_fps'] as num?),
+          ),
 
-            // 各类操作平均耗时
-            ..._buildMetricsList(),
-          ],
-        ),
+          // 各类操作平均耗时
+          ..._buildMetricsList(),
+        ],
       ),
     );
   }
@@ -165,65 +160,51 @@ class _PerformanceDashboardScreenState
       );
 
   Widget _buildLogsSection(bool isDarkMode) {
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final errorLogs = _logs.where((log) => log['level'] == 'ERROR').toList();
     final warningLogs =
         _logs.where((log) => log['level'] == 'WARNING').toList();
 
-    return Card(
-      elevation: 0,
-      shape: _cardShape(isDarkMode),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.article_outlined, color: accent),
-                const SizedBox(width: 8),
-                Text(
-                  AppLocalizationsSimple.of(context)?.logStats ?? '日志统计',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ],
-            ),
-            const Divider(height: 24),
+    return PaperSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildCardHeader(
+            Icons.article_outlined,
+            AppLocalizationsSimple.of(context)?.logStats ?? '日志统计',
+          ),
+          const SizedBox(height: 12),
 
-            _buildLogStatRow(
-              AppLocalizationsSimple.of(context)?.errorCount ?? '错误',
-              errorLogs.length,
-              AppTheme.errorColor,
-            ),
-            _buildLogStatRow(
-              AppLocalizationsSimple.of(context)?.warningCount ?? '警告',
-              warningLogs.length,
-              AppTheme.warningColor,
-            ),
-            _buildLogStatRow(
-              AppLocalizationsSimple.of(context)?.totalCount ?? '总计',
-              _logs.length,
-              isDarkMode
-                  ? AppTheme.darkTextSecondaryColor
-                  : AppTheme.textSecondaryColor,
-            ),
+          _buildLogStatRow(
+            AppLocalizationsSimple.of(context)?.errorCount ?? '错误',
+            errorLogs.length,
+            AppTheme.errorColor,
+          ),
+          _buildLogStatRow(
+            AppLocalizationsSimple.of(context)?.warningCount ?? '警告',
+            warningLogs.length,
+            AppTheme.warningColor,
+          ),
+          _buildLogStatRow(
+            AppLocalizationsSimple.of(context)?.totalCount ?? '总计',
+            _logs.length,
+            isDarkMode
+                ? AppTheme.darkTextSecondaryColor
+                : AppTheme.textSecondaryColor,
+          ),
 
+          // 最近的错误
+          if (errorLogs.isNotEmpty) ...[
             const SizedBox(height: 16),
-
-            // 最近的错误
-            if (errorLogs.isNotEmpty) ...[
-              Text(
-                AppLocalizationsSimple.of(context)?.recentErrors ?? '最近错误：',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              ...errorLogs.take(3).map(
-                    (log) => _buildLogItem(log, isDarkMode),
-                  ),
-            ],
+            Text(
+              AppLocalizationsSimple.of(context)?.recentErrors ?? '最近错误：',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            ...errorLogs.take(3).map(
+                  (log) => _buildLogItem(log, isDarkMode),
+                ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -282,40 +263,28 @@ class _PerformanceDashboardScreenState
       );
 
   Widget _buildTracingSection(bool isDarkMode) {
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final spans = TracingService().getCompletedSpans();
 
-    return Card(
-      elevation: 0,
-      shape: _cardShape(isDarkMode),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.timeline_outlined, color: accent),
-                const SizedBox(width: 8),
-                Text(
-                  AppLocalizationsSimple.of(context)?.tracing ?? '链路追踪',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            Text(
-              AppLocalizationsSimple.of(context)
-                      ?.recentOperationCount(spans.length) ??
-                  '最近操作：${spans.length} 个',
-            ),
-            const SizedBox(height: 16),
-            ...spans.take(10).map(
-                  (span) => _buildSpanItem(span, isDarkMode),
-                ),
-          ],
-        ),
+    return PaperSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildCardHeader(
+            Icons.timeline_outlined,
+            AppLocalizationsSimple.of(context)?.tracing ?? '链路追踪',
+          ),
+          const SizedBox(height: 12),
+          Text(
+            AppLocalizationsSimple.of(context)?.recentOperationCount(
+                  spans.length,
+                ) ??
+                '最近操作：${spans.length} 个',
+          ),
+          const SizedBox(height: 16),
+          ...spans.take(10).map(
+                (span) => _buildSpanItem(span, isDarkMode),
+              ),
+        ],
       ),
     );
   }

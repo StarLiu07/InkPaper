@@ -5,6 +5,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -115,16 +116,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor:
-          isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor,
-      body: SafeArea(
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: ResponsiveLayout(
-            mobile: _buildMobileLayout(isDarkMode),
-            tablet: _buildTabletLayout(isDarkMode),
-            desktop: _buildDesktopLayout(isDarkMode),
+    // 无网格线的素纸晕染：首次启动先看到一张安静的纸，再在上面读亮点卡。
+    return GlassPaperBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: FadeTransition(
+            opacity: _fadeAnimation,
+            child: ResponsiveLayout(
+              mobile: _buildMobileLayout(isDarkMode),
+              tablet: _buildTabletLayout(isDarkMode),
+              desktop: _buildDesktopLayout(isDarkMode),
+            ),
           ),
         ),
       ),
@@ -201,22 +204,23 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             // 左侧 Logo 或标题
             Row(
               children: [
-                Container(
-                  width: ResponsiveUtils.responsiveIconSize(context, 32),
-                  height: ResponsiveUtils.responsiveIconSize(context, 32),
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.darkCardColor
-                        : AppTheme.surfaceColor,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Image.asset(
-                    'assets/images/logo.png',
-                    // A-14：按显示尺寸解码
-                    cacheWidth:
-                        (64 * MediaQuery.devicePixelRatioOf(context)).round(),
-                    fit: BoxFit.contain,
+                PaperSurfaceCard(
+                  padding: EdgeInsets.zero,
+                  borderRadius: 10,
+                  child: SizedBox(
+                    width: ResponsiveUtils.responsiveIconSize(context, 32),
+                    height: ResponsiveUtils.responsiveIconSize(context, 32),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.asset(
+                        'assets/images/logo.png',
+                        // A-14：按显示尺寸解码
+                        cacheWidth:
+                            (64 * MediaQuery.devicePixelRatioOf(context))
+                                .round(),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
                   ),
                 ),
                 SizedBox(width: ResponsiveUtils.responsiveSpacing(context, 8)),
@@ -268,71 +272,65 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         ),
       );
 
-  // 现代化页面内容
-  Widget _buildModernPageContent(OnboardingPage page, bool isDarkMode) =>
-      SlideTransition(
-        position: _slideAnimation,
-        child: Container(
-          padding: ResponsiveUtils.responsivePadding(context, horizontal: 32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // 图标区域：安静的纸墨表面 + 线性图标
-              Container(
-                width: ResponsiveUtils.responsiveIconSize(context, 88),
-                height: ResponsiveUtils.responsiveIconSize(context, 88),
-                decoration: BoxDecoration(
-                  color: isDarkMode
-                      ? AppTheme.darkCardColor
-                      : AppTheme.surfaceColor,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.fromBorderSide(
-                    AppTheme.hairlineBorder(isDarkMode),
+  // 现代化页面内容：真液态玻璃亮点卡 + 大号青瓷徽章。
+  Widget _buildModernPageContent(OnboardingPage page, bool isDarkMode) {
+    final theme = Theme.of(context);
+    return SlideTransition(
+      position: _slideAnimation,
+      child: Center(
+        child: Padding(
+          padding: ResponsiveUtils.responsivePadding(context, horizontal: 24),
+          child: GlassPanel(
+            borderRadius: 22,
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
+            shadows:
+                isDarkMode ? const <BoxShadow>[] : AppTheme.paperCardShadow(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GlassIconBadge(
+                  icon: page.iconData,
+                  size: ResponsiveUtils.responsiveIconSize(context, 76),
+                  iconSize: ResponsiveUtils.responsiveIconSize(context, 34),
+                ),
+
+                SizedBox(
+                  height: ResponsiveUtils.responsiveSpacing(context, 24),
+                ),
+
+                // 标题
+                Text(
+                  page.title,
+                  style: TextStyle(
+                    fontSize: ResponsiveUtils.responsiveFontSize(context, 26),
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.onSurface,
+                    height: 1.2,
                   ),
+                  textAlign: TextAlign.center,
                 ),
-                child: Icon(
-                  page.iconData,
-                  size: ResponsiveUtils.responsiveIconSize(context, 40),
-                  color: isDarkMode
-                      ? AppTheme.primaryLightColor
-                      : AppTheme.primaryColor,
+
+                SizedBox(
+                  height: ResponsiveUtils.responsiveSpacing(context, 12),
                 ),
-              ),
 
-              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 32)),
-
-              // 标题
-              Text(
-                page.title,
-                style: TextStyle(
-                  fontSize: ResponsiveUtils.responsiveFontSize(context, 28),
-                  fontWeight: FontWeight.w600,
-                  color: isDarkMode
-                      ? AppTheme.darkTextPrimaryColor
-                      : AppTheme.textPrimaryColor,
-                  height: 1.2,
+                // 描述
+                Text(
+                  page.description,
+                  style: TextStyle(
+                    fontSize: ResponsiveUtils.responsiveFontSize(context, 15.5),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.66),
+                    height: 1.6,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
-              ),
-
-              SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 16)),
-
-              // 描述
-              Text(
-                page.description,
-                style: TextStyle(
-                  fontSize: ResponsiveUtils.responsiveFontSize(context, 16),
-                  color: isDarkMode
-                      ? AppTheme.darkTextSecondaryColor
-                      : AppTheme.textSecondaryColor,
-                  height: 1.6,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   // 现代化页面指示器
   Widget _buildModernPageIndicator(bool isDarkMode) => Row(
@@ -354,8 +352,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       ? AppTheme.primaryLightColor
                       : AppTheme.primaryColor)
                   : (isDarkMode
-                      ? AppTheme.darkDividerColor
-                      : AppTheme.dividerColor),
+                          ? AppTheme.darkTextTertiaryColor
+                          : AppTheme.textTertiaryColor)
+                      .withValues(alpha: 0.35),
               borderRadius: BorderRadius.circular(4),
             ),
           ),
@@ -369,80 +368,24 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     // 判断是否是最后一页
     final isLastPage = _currentPage == pages.length - 1;
 
-    return Column(
-      children: [
-        // 主要操作按钮
-        SizedBox(
-          width: double.infinity,
-          height: ResponsiveUtils.responsive<double>(
-            context,
-            mobile: 52,
-            tablet: 56,
-            desktop: 60,
-          ),
-          child: ElevatedButton(
-            onPressed: _isLoading
-                ? null
-                : () {
-                    if (isLastPage) {
-                      // 最后一页：本地运行
-                      _continueToLocalMode();
-                    } else {
-                      // 其他页：下一页
-                      _pageController.nextPage(
-                        duration: const Duration(milliseconds: 400),
-                        curve: Curves.easeInOut,
-                      );
-                    }
-                  },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isDarkMode
-                  ? AppTheme.primaryLightColor
-                  : AppTheme.primaryColor,
-              foregroundColor:
-                  isDarkMode ? AppTheme.darkBackgroundColor : Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              disabledBackgroundColor: AppTheme.textTertiaryColor,
-            ),
-            child: _isLoading
-                ? SizedBox(
-                    width: ResponsiveUtils.responsiveIconSize(context, 20),
-                    height: ResponsiveUtils.responsiveIconSize(context, 20),
-                    child: const CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        isLastPage
-                            ? (l10n?.localMode ?? '本地运行')
-                            : (l10n?.next ?? '下一步'),
-                        style: TextStyle(
-                          fontSize:
-                              ResponsiveUtils.responsiveFontSize(context, 16),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (!isLastPage) ...[
-                        SizedBox(
-                          width: ResponsiveUtils.responsiveSpacing(context, 8),
-                        ),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: ResponsiveUtils.responsiveIconSize(context, 20),
-                        ),
-                      ],
-                    ],
-                  ),
-          ),
-        ),
-      ],
+    return GlassPrimaryButton(
+      label: isLastPage ? (l10n?.localMode ?? '本地运行') : (l10n?.next ?? '下一步'),
+      icon: isLastPage ? null : Icons.arrow_forward_rounded,
+      minimumSize: const Size(double.infinity, 48),
+      onPressed: _isLoading
+          ? null
+          : () {
+              if (isLastPage) {
+                // 最后一页：本地运行
+                _continueToLocalMode();
+              } else {
+                // 其他页：下一页
+                _pageController.nextPage(
+                  duration: const Duration(milliseconds: 400),
+                  curve: Curves.easeInOut,
+                );
+              }
+            },
     );
   }
 
@@ -547,18 +490,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
             ),
 
-            // 右侧图文区域
+            // 右侧图文区域：直接落在素纸晕染上，玻璃卡才有可折射的纸纹。
             Expanded(
               flex: 2,
-              child: ColoredBox(
-                color: isDarkMode
-                    ? AppTheme.darkSurfaceColor
-                    : AppTheme.surfaceSubtleColor,
-                child: Center(
-                  child: _buildModernPageContent(
-                    _getPages(context)[_currentPage],
-                    isDarkMode,
-                  ),
+              child: Center(
+                child: _buildModernPageContent(
+                  _getPages(context)[_currentPage],
+                  isDarkMode,
                 ),
               ),
             ),
@@ -569,38 +507,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   Widget _buildDesktopActions(bool isDarkMode) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 主按钮
-          SizedBox(
-            width: 200,
-            height: ResponsiveUtils.responsiveSpacing(context, 56),
-            child: ElevatedButton(
-              onPressed: _isLoading ? null : _continueToLocalMode,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: _isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                      ),
-                    )
-                  : Text(
-                      AppLocalizationsSimple.of(context)?.localMode ?? '本地运行',
-                      style: TextStyle(
-                        fontSize:
-                            ResponsiveUtils.responsiveFontSize(context, 16),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-            ),
+          GlassPrimaryButton(
+            label: AppLocalizationsSimple.of(context)?.localMode ?? '本地运行',
+            minimumSize: const Size(200, 56),
+            onPressed: _isLoading ? null : _continueToLocalMode,
           ),
         ],
       );
