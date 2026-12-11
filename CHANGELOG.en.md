@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.163] - 2026-12-11
+
+### Improved
+
+- **AI Insight lenses**: Expand glass pills into detail cards with step-through controls and quick dismiss.
+- **Help Center**: Refreshed paper-and-ink look with expandable glass tiles for faster browsing.
+- **Home header**: Simplified top bar controls for a cleaner, more focused home screen.
+
 ## [1.1.162] - 2026-12-10
 
 ### Improved
