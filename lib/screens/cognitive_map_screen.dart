@@ -6,6 +6,7 @@ import 'package:inkpaper/models/cognitive_map_models.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/cognitive_map_canvas.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// 认知地图（MAP-03）。
 ///
@@ -227,24 +228,23 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
       return;
     }
     setState(() => _themeId = themeId);
-    await showModalBottomSheet<void>(
+    await showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) => _ThemeDetailSheet(
-        title: theme.title,
-        keywords: theme.keywords.where((word) => word != theme.title).toList(),
-        pointsOf: _themePoints(themeId),
-        representativeIdsOf: () => [
-          for (final theme in _data?.themes ?? const <CognitiveMapTheme>[])
-            if (theme.id == themeId) ...theme.representativeNoteIds,
-        ],
-        revision: _revision,
-        loadNotes: _loadNotes,
-        orderNoteIds: widget.orderNoteIds,
-        onOpenNote: widget.onOpenNote,
+      builder: (sheetContext) => _sheetMaterial(
+        _ThemeDetailSheet(
+          title: theme.title,
+          keywords:
+              theme.keywords.where((word) => word != theme.title).toList(),
+          pointsOf: _themePoints(themeId),
+          representativeIdsOf: () => [
+            for (final theme in _data?.themes ?? const <CognitiveMapTheme>[])
+              if (theme.id == themeId) ...theme.representativeNoteIds,
+          ],
+          revision: _revision,
+          loadNotes: _loadNotes,
+          orderNoteIds: widget.orderNoteIds,
+          onOpenNote: widget.onOpenNote,
+        ),
       ),
     );
   }
@@ -266,18 +266,16 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
     final themes = data.themesIn(monthKey: _month, tag: _tag);
     final counts = data.themeCounts(monthKey: _month, tag: _tag);
     final ungrouped = data.ungroupedIn(monthKey: _month, tag: _tag);
-    final picked = await showModalBottomSheet<String?>(
+    final picked = await showGlassBottomSheet<String?>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) => _ThemeListSheet(
-        themes: themes,
-        counts: counts,
-        ungroupedCount: ungrouped.length,
-        totalCount: data.countIn(monthKey: _month, tag: _tag),
-        scopeLabel: _scopeLabel(data),
+      builder: (sheetContext) => _sheetMaterial(
+        _ThemeListSheet(
+          themes: themes,
+          counts: counts,
+          ungroupedCount: ungrouped.length,
+          totalCount: data.countIn(monthKey: _month, tag: _tag),
+          scopeLabel: _scopeLabel(data),
+        ),
       ),
     );
     if (!mounted || picked == null) {
@@ -295,23 +293,21 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
     if (data == null) {
       return;
     }
-    await showModalBottomSheet<void>(
+    await showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) => _ThemeDetailSheet(
-        title: _l10n.cognitiveMapUngrouped,
-        subtitle: _l10n.cognitiveMapUngroupedHint,
-        pointsOf: () =>
-            _data?.ungroupedIn(monthKey: _month, tag: _tag).toList() ??
-            const <CognitiveMapPoint>[],
-        representativeIdsOf: () => const <String>[],
-        revision: _revision,
-        loadNotes: _loadNotes,
-        orderNoteIds: widget.orderNoteIds,
-        onOpenNote: widget.onOpenNote,
+      builder: (sheetContext) => _sheetMaterial(
+        _ThemeDetailSheet(
+          title: _l10n.cognitiveMapUngrouped,
+          subtitle: _l10n.cognitiveMapUngroupedHint,
+          pointsOf: () =>
+              _data?.ungroupedIn(monthKey: _month, tag: _tag).toList() ??
+              const <CognitiveMapPoint>[],
+          representativeIdsOf: () => const <String>[],
+          revision: _revision,
+          loadNotes: _loadNotes,
+          orderNoteIds: widget.orderNoteIds,
+          onOpenNote: widget.onOpenNote,
+        ),
       ),
     );
   }
@@ -365,26 +361,18 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final paper = CognitiveMapCanvas.paperColor(theme);
+    final paper = CognitiveMapCanvas.paperColor(Theme.of(context));
     final state = _state;
     final data = state?.data;
     return Scaffold(
       backgroundColor: paper,
-      appBar: AppBar(
-        backgroundColor: paper,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: _l10n.cognitiveMap,
         leading: IconButton(
           tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
           onPressed: _close,
           icon: const Icon(Icons.close_rounded),
-        ),
-        title: Text(
-          _l10n.cognitiveMap,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
         ),
         actions: [
           if (state?.isBuilding ?? false)
@@ -429,83 +417,101 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
     if (data.isEmpty) {
       return _emptyLibrary();
     }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        CognitiveMapCanvas(
-          data: data,
-          monthKey: _month,
-          tag: _tag,
-          selectedThemeId: _themeId,
-          hiddenNoteIds: _hidden,
-          controller: _canvas,
-          semanticsLabel: _l10n.cognitiveMapSemantics(
-            data.themesIn(monthKey: _month, tag: _tag).length,
-            data.countIn(monthKey: _month, tag: _tag),
-          ),
-          onSelectTheme: _openTheme,
-          onSelectNote: (id) => unawaited(_openNote(id)),
-        ),
-        Positioned(
-          left: 12,
-          right: 12,
-          top: 8,
-          child: _FilterBar(
-            monthLabel: _month == null ? null : _monthLabel(_month!),
+    // 画布与悬浮 HUD 同处一个 BackdropGroup：筛选条、提示条、缩放钮、月份条
+    // 共用一个玻璃层，只做一次背景采样，折射到的是下方地图节点与地形。
+    return BackdropGroup(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CognitiveMapCanvas(
+            data: data,
+            monthKey: _month,
             tag: _tag,
-            count: data.countIn(monthKey: _month, tag: _tag),
-            onClearMonth:
-                _month == null ? null : () => setState(() => _month = null),
-            onClearTag: _tag == null ? null : () => setState(() => _tag = null),
-            onPickTag: () => _pickTag(data),
-          ),
-        ),
-        if (state.status == CognitiveMapStatus.failed)
-          Positioned(
-            left: 12,
-            right: 12,
-            top: 64,
-            child: _Notice(
-              text: _l10n.cognitiveMapRefreshFailed,
-              action: _l10n.cognitiveMapRetry,
-              onPressed: _refresh,
-            ),
-          ),
-        Positioned(
-          right: 12,
-          bottom: 92,
-          child: _ZoomControls(
+            selectedThemeId: _themeId,
+            hiddenNoteIds: _hidden,
             controller: _canvas,
-            onOverview: _canvas.resetViewport,
-            zoomInLabel: _l10n.cognitiveMapZoomIn,
-            zoomOutLabel: _l10n.cognitiveMapZoomOut,
-            overviewLabel: _l10n.cognitiveMapOverview,
+            semanticsLabel: _l10n.cognitiveMapSemantics(
+              data.themesIn(monthKey: _month, tag: _tag).length,
+              data.countIn(monthKey: _month, tag: _tag),
+            ),
+            onSelectTheme: _openTheme,
+            onSelectNote: (id) => unawaited(_openNote(id)),
           ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: _MonthStrip(
-            months: data.months,
-            selected: _month,
-            allLabel: _l10n.cognitiveMapAllTime,
-            labelOf: _monthLabel,
-            onSelect: (month) => setState(() => _month = month),
-          ),
-        ),
-        if (_month != null && data.countIn(monthKey: _month, tag: _tag) == 0)
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 76,
-            child: _Notice(
-              text: _l10n.cognitiveMapEmptyMonth,
-              action: _l10n.cognitiveMapClearFilter,
-              onPressed: () => setState(() => _month = null),
+          Positioned.fill(
+            child: GlassLayerScope(
+              useBackdropGroup: true,
+              floating: true,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    top: 8,
+                    child: _FilterBar(
+                      monthLabel: _month == null ? null : _monthLabel(_month!),
+                      tag: _tag,
+                      count: data.countIn(monthKey: _month, tag: _tag),
+                      onClearMonth: _month == null
+                          ? null
+                          : () => setState(() => _month = null),
+                      onClearTag: _tag == null
+                          ? null
+                          : () => setState(() => _tag = null),
+                      onPickTag: () => _pickTag(data),
+                    ),
+                  ),
+                  if (state.status == CognitiveMapStatus.failed)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      top: 64,
+                      child: _Notice(
+                        text: _l10n.cognitiveMapRefreshFailed,
+                        action: _l10n.cognitiveMapRetry,
+                        onPressed: _refresh,
+                      ),
+                    ),
+                  Positioned(
+                    right: 12,
+                    bottom: 92,
+                    child: _ZoomControls(
+                      controller: _canvas,
+                      onOverview: _canvas.resetViewport,
+                      zoomInLabel: _l10n.cognitiveMapZoomIn,
+                      zoomOutLabel: _l10n.cognitiveMapZoomOut,
+                      overviewLabel: _l10n.cognitiveMapOverview,
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _MonthStrip(
+                      months: data.months,
+                      selected: _month,
+                      allLabel: _l10n.cognitiveMapAllTime,
+                      labelOf: _monthLabel,
+                      onSelect: (month) => setState(() => _month = month),
+                    ),
+                  ),
+                  if (_month != null &&
+                      data.countIn(monthKey: _month, tag: _tag) == 0)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 76,
+                      child: _Notice(
+                        text: _l10n.cognitiveMapEmptyMonth,
+                        action: _l10n.cognitiveMapClearFilter,
+                        onPressed: () => setState(() => _month = null),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -654,47 +660,46 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
     if (tags.isEmpty) {
       return;
     }
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showGlassBottomSheet<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) {
         final l10n = AppLocalizationsSimple.of(sheetContext) ??
             AppLocalizationsSimple(Localizations.localeOf(sheetContext));
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(
-                  l10n.cognitiveMapTagFilter,
-                  style: AppTextStyles.custom(
-                    sheetContext,
-                    15,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(sheetContext).colorScheme.onSurface,
+        return Material(
+          type: MaterialType.transparency,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    l10n.cognitiveMapTagFilter,
+                    style: AppTextStyles.custom(
+                      sheetContext,
+                      15,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(sheetContext).colorScheme.onSurface,
+                    ),
                   ),
                 ),
-              ),
-              _TagRow(
-                label: l10n.cognitiveMapAllTags,
-                selected: _tag == null,
-                onTap: () => Navigator.of(sheetContext).pop(''),
-              ),
-              for (final tag in tags)
                 _TagRow(
-                  label: '#$tag',
-                  selected: _tag == tag,
-                  onTap: () => Navigator.of(sheetContext).pop(tag),
+                  label: l10n.cognitiveMapAllTags,
+                  selected: _tag == null,
+                  onTap: () => Navigator.of(sheetContext).pop(''),
                 ),
-            ],
+                for (final tag in tags)
+                  _TagRow(
+                    label: '#$tag',
+                    selected: _tag == tag,
+                    onTap: () => Navigator.of(sheetContext).pop(tag),
+                  ),
+              ],
+            ),
           ),
         );
       },
@@ -708,6 +713,11 @@ class _CognitiveMapScreenState extends State<CognitiveMapScreen> {
   /// 供主题列表与主题详情复用的日期文案。
   String dayLabel(DateTime time) => _dayLabel(time);
 }
+
+/// 玻璃弹窗外壳自带带底色的 DecoratedBox：内部的 ListTile / InkWell 需要
+/// 一个更近的 Material 才能绘制水波纹，所以在内容根上铺一层透明 Material。
+Widget _sheetMaterial(Widget child) =>
+    Material(type: MaterialType.transparency, child: child);
 
 class _FilterBar extends StatelessWidget {
   const _FilterBar({
@@ -730,82 +740,38 @@ class _FilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
-    final colors = Theme.of(context).colorScheme;
-    return Row(
+    // 整条筛选栏共享外层 GlassLayerScope 的一次背景采样。胶囊按内容宽
+    // 换行，窄屏/长标签不会把这一行挤爆。
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _Pill(
-          label: monthLabel ?? l10n.cognitiveMapAllTime,
+        GlassPill(
+          inExistingLayer: true,
           icon: Icons.calendar_today_rounded,
+          label: monthLabel ?? l10n.cognitiveMapAllTime,
           selected: monthLabel != null,
           onTap: onClearMonth,
+          minHeight: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         ),
-        const SizedBox(width: 8),
-        _Pill(
-          label: tag == null ? l10n.cognitiveMapTagFilter : '#$tag',
+        GlassPill(
+          inExistingLayer: true,
           icon: Icons.sell_outlined,
+          label: tag == null ? l10n.cognitiveMapTagFilter : '#$tag',
           selected: tag != null,
           onTap: onPickTag,
+          minHeight: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         ),
-        const Spacer(),
-        Text(
-          l10n.cognitiveMapNoteCount(count),
-          style: AppTextStyles.caption(
-            context,
-            color: colors.onSurfaceVariant,
-          ),
+        GlassPill(
+          inExistingLayer: true,
+          label: l10n.cognitiveMapNoteCount(count),
+          minHeight: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         ),
       ],
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final foreground = selected ? colors.primary : colors.onSurfaceVariant;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: selected
-            ? colors.primary.withValues(alpha: 0.12)
-            : colors.surface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 14, color: foreground),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: AppTextStyles.caption(
-                    context,
-                    color: foreground,
-                  ).copyWith(fontWeight: FontWeight.w500),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -827,32 +793,38 @@ class _ZoomControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surface.withValues(alpha: 0.86),
-      borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: zoomInLabel,
-              onPressed: () => controller.zoomBy(1.35),
-              icon: const Icon(Icons.add_rounded, size: 20),
-            ),
-            IconButton(
-              tooltip: zoomOutLabel,
-              onPressed: () => controller.zoomBy(1 / 1.35),
-              icon: const Icon(Icons.remove_rounded, size: 20),
-            ),
-            IconButton(
-              tooltip: overviewLabel,
-              onPressed: onOverview,
-              icon: const Icon(Icons.center_focus_strong_rounded, size: 20),
-            ),
-          ],
-        ),
+    // 豆青玻璃竖排钮：放大 / 缩小 / 总览。小圆片用 GlassCircleButton 手绘
+    // 同一套光学语言，不再为三个 30dp 控件各读一次背景。
+    return GlassPanel(
+      inExistingLayer: true,
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GlassCircleButton(
+            icon: Icons.add_rounded,
+            label: zoomInLabel,
+            size: 34,
+            iconSize: 19,
+            onTap: () => controller.zoomBy(1.35),
+          ),
+          const SizedBox(height: 2),
+          GlassCircleButton(
+            icon: Icons.remove_rounded,
+            label: zoomOutLabel,
+            size: 34,
+            iconSize: 19,
+            onTap: () => controller.zoomBy(1 / 1.35),
+          ),
+          const SizedBox(height: 2),
+          GlassCircleButton(
+            icon: Icons.center_focus_strong_rounded,
+            label: overviewLabel,
+            size: 34,
+            iconSize: 19,
+            onTap: onOverview,
+          ),
+        ],
       ),
     );
   }
@@ -875,75 +847,34 @@ class _MonthStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final paper = CognitiveMapCanvas.paperColor(Theme.of(context));
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [paper.withValues(alpha: 0), paper],
-        ),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
-        child: Row(
-          children: [
-            _MonthChip(
-              label: allLabel,
-              selected: selected == null,
-              onTap: () => onSelect(null),
-            ),
-            for (final month in months) ...[
-              const SizedBox(width: 8),
-              _MonthChip(
-                label: labelOf(month),
-                selected: selected == month,
-                onTap: () => onSelect(month),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MonthChip extends StatelessWidget {
-  const _MonthChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color:
-            selected ? colors.primary : colors.surface.withValues(alpha: 0.86),
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Text(
-              label,
-              style: AppTextStyles.caption(
-                context,
-                color: selected ? colors.onPrimary : colors.onSurfaceVariant,
-              ).copyWith(fontWeight: FontWeight.w500),
-            ),
+    // 月份条也是悬浮玻璃：去掉渐变底，让下方的地图地形直接透上来。
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+      child: Row(
+        children: [
+          GlassPill(
+            inExistingLayer: true,
+            label: allLabel,
+            selected: selected == null,
+            onTap: () => onSelect(null),
+            borderRadius: 18,
+            minHeight: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           ),
-        ),
+          for (final month in months) ...[
+            const SizedBox(width: 8),
+            GlassPill(
+              inExistingLayer: true,
+              label: labelOf(month),
+              selected: selected == month,
+              onTap: () => onSelect(month),
+              borderRadius: 18,
+              minHeight: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -963,25 +894,31 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surface.withValues(alpha: 0.94),
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
-        child: Row(
-          children: [
-            Flexible(
-              child: Text(
-                text,
-                style: AppTextStyles.caption(
-                  context,
-                  color: colors.onSurfaceVariant,
-                ),
+    return GlassPanel(
+      inExistingLayer: true,
+      borderRadius: 16,
+      padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              text,
+              style: AppTextStyles.caption(
+                context,
+                color: colors.onSurfaceVariant,
               ),
             ),
-            TextButton(onPressed: onPressed, child: Text(action)),
-          ],
-        ),
+          ),
+          TextButton(
+            onPressed: onPressed,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.primary,
+              minimumSize: const Size(0, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(action),
+          ),
+        ],
       ),
     );
   }

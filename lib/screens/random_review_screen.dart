@@ -13,6 +13,7 @@ import 'package:inkpaper/utils/pull_refresh_physics.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_input_helper.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/note_card.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
@@ -22,6 +23,11 @@ import 'package:inkpaper/widgets/slide_out_row.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+/// 玻璃弹窗外壳自带带底色的 DecoratedBox：内部的 ListTile / InkWell 需要
+/// 一个更近的 Material 才能绘制水波纹，所以在内容根上铺一层透明 Material。
+Widget _sheetMaterial(Widget child) =>
+    Material(type: MaterialType.transparency, child: child);
+
 class RandomReviewScreen extends StatefulWidget {
   const RandomReviewScreen({super.key});
 
@@ -30,7 +36,6 @@ class RandomReviewScreen extends StatefulWidget {
 }
 
 class _RandomReviewScreenState extends State<RandomReviewScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final Random _random = Random();
 
   List<Note> _reviewNotes = [];
@@ -233,24 +238,43 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     });
   }
 
-  /// 批次提示条：这一批有几条、怎么换下一批（下拉或右上角换一批）
+  /// 批次操作条：时间范围、标签两个筛选胶囊 + 「换一批」主按钮。
+  ///
+  /// 三件共用同一层 [GlassLayerScope]：一次背景采样，悬停 / 按下时不会各自
+  /// 重读整屏。换一批与下拉刷新走同一条 `_shuffleBatch`。
   Widget _buildBatchHeader(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final subtleColor =
-        isDarkMode ? AppTheme.darkTimestampColor : AppTheme.timestampColor;
     final l10n = AppLocalizationsSimple.of(context);
-    final style = TextStyle(fontSize: 13, color: subtleColor);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-      child: Row(
-        children: [
-          Text('${_reviewNotes.length} ${l10n?.noteUnit ?? '条'}', style: style),
-          const Spacer(),
-          // 原来是「↓ 换一批」：箭头容易被读成「可以点」，但它本来就是
-          // 下拉手势的提示。直接写中文，不用猜。
-          Text('下拉换一批', style: style),
-        ],
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: GlassLayerScope(
+        floating: true,
+        child: Row(
+          children: [
+            GlassPill(
+              inExistingLayer: true,
+              icon: Icons.calendar_today_rounded,
+              label: _timeRangeLabel(),
+              onTap: _showSettingsDialog,
+            ),
+            const SizedBox(width: 8),
+            GlassPill(
+              inExistingLayer: true,
+              icon: Icons.sell_outlined,
+              label: _selectedTags.isEmpty
+                  ? (l10n?.all ?? '全部')
+                  : (l10n?.tagsCountFormatted(_selectedTags.length) ?? ''),
+              selected: _selectedTags.isNotEmpty,
+              onTap: _showSettingsDialog,
+            ),
+            const Spacer(),
+            GlassPrimaryButton(
+              label: '换一批',
+              icon: Icons.shuffle_rounded,
+              onPressed: () => unawaited(_shuffleBatch()),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -299,13 +323,9 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
           _syncNoteFromProvider(note.id);
         } on Object catch (e) {
           if (mounted && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${AppLocalizationsSimple.of(context)?.updatingFailed ?? '更新失败'}: $e',
-                ),
-                backgroundColor: Colors.red,
-              ),
+            SnackBarUtils.showError(
+              context,
+              '${AppLocalizationsSimple.of(context)?.updatingFailed ?? '更新失败'}: $e',
             );
           }
         }
@@ -318,258 +338,199 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   // 选择即保存：没有「完成」按钮，改哪一项立刻生效，关掉面板时统一重算
   // 一批。这样用户不必猜「我改了到底存没存」。
   Future<void> _showSettingsDialog() async {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkCardColor : const Color(0xFFF4F4F6);
-    final cardColor = isDarkMode ? const Color(0xFF2C2C2E) : Colors.white;
-    final textColor = isDarkMode ? Colors.white : Colors.black87;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
     final rankedTags = _getRankedTags();
     final searchController = TextEditingController();
     var searchText = '';
 
-    await showModalBottomSheet<void>(
+    await showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setModalState) {
-          final query = searchText.trim().toLowerCase();
-          final visibleTags = query.isEmpty
-              ? rankedTags
-              : rankedTags
-                  .where((tag) => tag.toLowerCase().contains(query))
-                  .toList();
+      builder: (sheetContext) => _sheetMaterial(
+        StatefulBuilder(
+          builder: (context, setModalState) {
+            final theme = Theme.of(context);
+            final query = searchText.trim().toLowerCase();
+            final visibleTags = query.isEmpty
+                ? rankedTags
+                : rankedTags
+                    .where((tag) => tag.toLowerCase().contains(query))
+                    .toList();
 
-          // 立刻写回页面状态 + 刷新面板上的当前值
-          void apply(VoidCallback change) {
-            setState(change);
-            setModalState(() {});
-            _persistReviewSettings();
-          }
+            // 立刻写回页面状态 + 刷新面板上的当前值
+            void apply(VoidCallback change) {
+              setState(change);
+              setModalState(() {});
+              _persistReviewSettings();
+            }
 
-          // 高度按内容走，最多占屏幕 82%：内容少的时候不要留一大片空白，
-          // 标签一多再自己长到上限内滚动。键盘弹起时按 viewInsets 再收一收。
-          return ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.82 -
-                  MediaQuery.of(context).viewInsets.bottom,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: backgroundColor,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(20),
-                ),
+            // 高度按内容走，最多占屏幕 82%：内容少的时候不要留一大片空白，
+            // 标签一多再自己长到上限内滚动。键盘弹起时按 viewInsets 再收一收。
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.82 -
+                    MediaQuery.viewInsetsOf(context).bottom,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                    child: Column(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Container(
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: secondaryTextColor,
-                            borderRadius: BorderRadius.circular(2),
+                        Text(
+                          AppLocalizationsSimple.of(context)?.reviewSettings ??
+                              '回顾设置',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.onSurface,
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Text(
-                              AppLocalizationsSimple.of(context)
-                                      ?.reviewSettings ??
-                                  '回顾设置',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                                color: textColor,
-                              ),
+                        const SizedBox(width: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(
+                            '选择即保存',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12,
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
-                            const SizedBox(width: 8),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                '选择即保存',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: secondaryTextColor,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                      children: [
-                        _settingsCard(
-                          cardColor,
-                          children: [
-                            _buildSettingItem(
-                              title: '时间范围',
-                              trailing: _buildOptionButton(
-                                _timeRangeLabel(),
-                                () => _showTimeRangePicker(
-                                  (days, customRange) {
-                                    apply(() {
-                                      _reviewDays = days;
-                                      _customRange = customRange;
-                                    });
-                                  },
-                                ),
-                                isDarkMode,
-                              ),
-                              isDarkMode: isDarkMode,
-                            ),
-                            _settingsDivider(isDarkMode),
-                            _buildSettingItem(
-                              title: '笔记数量',
-                              trailing: _buildOptionButton(
-                                '$_reviewCount ${AppLocalizationsSimple.of(context)?.noteUnit ?? '条'}',
-                                () => _showCountPicker(
-                                  context,
-                                  _reviewCount,
-                                  (value) => apply(() => _reviewCount = value),
-                                ),
-                                isDarkMode,
-                              ),
-                              isDarkMode: isDarkMode,
-                            ),
-                          ],
+                  PaperGroupContainer(
+                    children: [
+                      _buildSettingItem(
+                        title: '时间范围',
+                        trailing: _buildOptionPill(
+                          _timeRangeLabel(),
+                          () => _showTimeRangePicker(
+                            (days, customRange) {
+                              apply(() {
+                                _reviewDays = days;
+                                _customRange = customRange;
+                              });
+                            },
+                          ),
                         ),
-                        const SizedBox(height: 20),
-                        if (rankedTags.isNotEmpty) ...[
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.local_offer_outlined,
-                                size: 14,
-                                color: secondaryTextColor,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '标签筛选',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: secondaryTextColor,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _selectedTags.isEmpty
-                                    ? '全部'
-                                    : '已选 ${_selectedTags.length} 个',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: (secondaryTextColor ?? Colors.grey)
-                                      .withValues(alpha: 0.8),
-                                ),
-                              ),
-                              const Spacer(),
-                              // 搜索框放在标签区右上角：标签一多就得靠它，
-                              // 放在整页顶部会和「时间范围」抢注意力。
-                              SizedBox(
-                                width: 148,
-                                height: 34,
-                                child: TextField(
-                                  controller: searchController,
-                                  onChanged: (value) => setModalState(
-                                    () => searchText = value,
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: textColor,
-                                  ),
-                                  decoration: InputDecoration(
-                                    isDense: true,
-                                    hintText: '搜索标签',
-                                    hintStyle: TextStyle(
-                                      fontSize: 12.5,
-                                      color: secondaryTextColor,
-                                    ),
-                                    prefixIcon: Icon(
-                                      Icons.search_rounded,
-                                      size: 16,
-                                      color: secondaryTextColor,
-                                    ),
-                                    prefixIconConstraints: const BoxConstraints(
-                                      minWidth: 30,
-                                    ),
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      vertical: 8,
-                                      horizontal: 8,
-                                    ),
-                                    filled: true,
-                                    fillColor: isDarkMode
-                                        ? Colors.white.withValues(alpha: 0.06)
-                                        : const Color(0xFFF2F2F5),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(9),
-                                      borderSide: BorderSide.none,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+                      ),
+                      _buildSettingItem(
+                        title: '笔记数量',
+                        trailing: _buildOptionPill(
+                          '$_reviewCount '
+                          '${AppLocalizationsSimple.of(context)?.noteUnit ?? '条'}',
+                          () => _showCountPicker(
+                            context,
+                            _reviewCount,
+                            (value) => apply(() => _reviewCount = value),
                           ),
-                          const SizedBox(height: 10),
-                          _settingsCard(
-                            cardColor,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: visibleTags.isEmpty
-                                    ? Text(
-                                        '没有匹配的标签',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: secondaryTextColor,
-                                        ),
-                                      )
-                                    : Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: [
-                                          for (final tag in visibleTags)
-                                            _buildTagChip(
-                                              tag: tag,
-                                              selected:
-                                                  _selectedTags.contains(tag),
-                                              isDarkMode: isDarkMode,
-                                              textColor: textColor,
-                                              onTap: () => apply(() {
-                                                if (_selectedTags
-                                                    .contains(tag)) {
-                                                  _selectedTags.remove(tag);
-                                                } else {
-                                                  _selectedTags.add(tag);
-                                                }
-                                              }),
-                                            ),
-                                        ],
-                                      ),
-                              ),
-                            ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (rankedTags.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _selectedTags.isEmpty
+                                ? '标签筛选 · 全部'
+                                : '标签筛选 · 已选 ${_selectedTags.length} 个',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface
+                                  .withValues(alpha: 0.62),
+                            ),
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 8),
+                        // 搜索框放在标签区右上角：标签一多就得靠它，
+                        // 放在整页顶部会和「时间范围」抢注意力。
+                        SizedBox(
+                          width: 148,
+                          height: 34,
+                          child: TextField(
+                            controller: searchController,
+                            onChanged: (value) => setModalState(
+                              () => searchText = value,
+                            ),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: 13,
+                            ),
+                            cursorColor: theme.colorScheme.primary,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: '搜索标签',
+                              hintStyle: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                size: 16,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 30,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 8,
+                              ),
+                              filled: true,
+                              fillColor: _searchFieldColor(theme),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(9),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 10),
+                    PaperSurfaceCard(
+                      padding: const EdgeInsets.all(14),
+                      child: visibleTags.isEmpty
+                          ? Text(
+                              '没有匹配的标签',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 13,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            )
+                          : GlassLayerScope(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final tag in visibleTags)
+                                    _buildTagPill(
+                                      tag: tag,
+                                      selected: _selectedTags.contains(tag),
+                                      onTap: () => apply(() {
+                                        if (_selectedTags.contains(tag)) {
+                                          _selectedTags.remove(tag);
+                                        } else {
+                                          _selectedTags.add(tag);
+                                        }
+                                      }),
+                                    ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ],
                 ],
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
 
@@ -579,66 +540,29 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     }
   }
 
-  Widget _settingsCard(Color color, {required List<Widget> children}) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(children: children),
-    );
+  /// 搜索框的底色：纸面上的浅凹槽，不与纸卡抢层级。
+  Color _searchFieldColor(ThemeData theme) {
+    return theme.brightness == Brightness.dark
+        ? AppTheme.darkSurfaceRaisedColor.withValues(alpha: 0.55)
+        : AppTheme.surfaceSubtleColor;
   }
 
-  Widget _settingsDivider(bool isDarkMode) => Divider(
-        height: 0.5,
-        thickness: 0.5,
-        indent: 16,
-        endIndent: 16,
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.05),
-      );
-
-  Widget _buildTagChip({
+  /// 标签筛选胶囊：选中态走青瓷 tint + 对勾前置图标。
+  Widget _buildTagPill({
     required String tag,
     required bool selected,
-    required bool isDarkMode,
-    required Color textColor,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    final accent = Theme.of(context).colorScheme.primary;
+    return GlassPill(
+      inExistingLayer: true,
+      label: '#$tag',
+      selected: selected,
+      minHeight: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      leading:
+          selected ? Icon(Icons.check_rounded, size: 14, color: accent) : null,
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppTheme.primaryColor
-              : (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? AppTheme.primaryColor : Colors.transparent,
-            width: 1.5,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (selected)
-              const Padding(
-                padding: EdgeInsets.only(right: 4),
-                child: Icon(Icons.check, size: 14, color: Colors.white),
-              ),
-            Text(
-              '#$tag',
-              style: TextStyle(
-                fontSize: 13,
-                color: selected ? Colors.white : textColor,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -646,13 +570,10 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   Widget _buildSettingItem({
     required String title,
     required Widget trailing,
-    required bool isDarkMode,
     String? subtitle,
     VoidCallback? onTap,
   }) {
-    final textColor = isDarkMode ? Colors.white : Colors.black87;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-
+    final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -665,19 +586,19 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                 children: [
                   Text(
                     title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: textColor,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontSize: 15,
                       fontWeight: FontWeight.w500,
+                      color: theme.colorScheme.onSurface,
                     ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
-                      style: TextStyle(
+                      style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 13,
-                        color: secondaryTextColor,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -691,37 +612,17 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     );
   }
 
-  // 🔥 构建选项按钮
-  Widget _buildOptionButton(String text, VoidCallback onTap, bool isDarkMode) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: (isDarkMode ? Colors.grey[800] : Colors.grey[100]),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                text,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: AppTheme.primaryColor,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.arrow_forward_ios,
-                size: 12,
-                color: AppTheme.primaryColor,
-              ),
-            ],
-          ),
-        ),
-      );
+  // 🔥 构建选项胶囊
+  Widget _buildOptionPill(String text, VoidCallback onTap) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return GlassPill(
+      label: text,
+      minHeight: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      onTap: onTap,
+      trailing: Icon(Icons.chevron_right_rounded, size: 16, color: accent),
+    );
+  }
 
   /// 当前时间范围的展示文案：档位写「30 天」，自定义写「10.1 - 10.20」。
   String _timeRangeLabel() {
@@ -737,71 +638,86 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   Future<void> _showTimeRangePicker(
     void Function(int days, DateTimeRange? customRange) onSelect,
   ) async {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
     const presets = <int>[7, 30, 180, 365];
     final currentIsCustom = _customRange != null;
 
-    final choice = await showModalBottomSheet<String>(
+    final choice = await showGlassBottomSheet<String>(
       context: context,
-      backgroundColor: isDarkMode ? AppTheme.darkCardColor : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '时间范围',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  color: isDarkMode ? Colors.white : Colors.black87,
-                ),
-              ),
-            ),
-            for (final days in presets)
-              ListTile(
-                title: Text(
-                  '$days 天',
-                  style: TextStyle(
-                    color: !currentIsCustom && days == _reviewDays
-                        ? AppTheme.primaryColor
-                        : null,
-                    fontWeight: !currentIsCustom && days == _reviewDays
-                        ? FontWeight.w600
-                        : FontWeight.normal,
+      builder: (sheetContext) => _sheetMaterial(
+        SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Text(
+                    '时间范围',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
                 ),
-                trailing: !currentIsCustom && days == _reviewDays
-                    ? const Icon(Icons.check, color: AppTheme.primaryColor)
-                    : null,
-                onTap: () => Navigator.pop(sheetContext, '$days'),
               ),
-            ListTile(
-              title: Text(
-                '自定义',
-                style: TextStyle(
-                  color: currentIsCustom ? AppTheme.primaryColor : null,
-                  fontWeight:
-                      currentIsCustom ? FontWeight.w600 : FontWeight.normal,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: PaperGroupContainer(
+                  children: [
+                    for (final days in presets)
+                      ListTile(
+                        title: Text(
+                          '$days 天',
+                          style: TextStyle(
+                            color: !currentIsCustom && days == _reviewDays
+                                ? accent
+                                : null,
+                            fontWeight: !currentIsCustom && days == _reviewDays
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          ),
+                        ),
+                        trailing: !currentIsCustom && days == _reviewDays
+                            ? Icon(Icons.check_rounded, color: accent)
+                            : null,
+                        onTap: () => Navigator.pop(sheetContext, '$days'),
+                      ),
+                    ListTile(
+                      title: Text(
+                        '自定义',
+                        style: TextStyle(
+                          color: currentIsCustom ? accent : null,
+                          fontWeight: currentIsCustom
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      subtitle: currentIsCustom
+                          ? Text(
+                              _timeRangeLabel(),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            )
+                          : null,
+                      trailing: currentIsCustom
+                          ? Icon(Icons.check_rounded, color: accent)
+                          : Icon(
+                              Icons.chevron_right_rounded,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                      onTap: () => Navigator.pop(sheetContext, 'custom'),
+                    ),
+                  ],
                 ),
               ),
-              subtitle: currentIsCustom
-                  ? Text(
-                      _timeRangeLabel(),
-                      style: const TextStyle(fontSize: 12),
-                    )
-                  : null,
-              trailing: currentIsCustom
-                  ? const Icon(Icons.check, color: AppTheme.primaryColor)
-                  : const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.pop(sheetContext, 'custom'),
-            ),
-            const SizedBox(height: 8),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -841,63 +757,52 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     int currentValue,
     Function(int) onSelect,
   ) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
     final options = [1, 5, 10, 20, 30, 50, 100];
 
-    showModalBottomSheet(
+    showGlassBottomSheet<void>(
       context: context,
-      backgroundColor: isDarkMode ? AppTheme.darkCardColor : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
-        ),
-      ),
-      builder: (context) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.6,
-          child: Column(
+      builder: (sheetContext) => _sheetMaterial(
+        SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.6,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
             children: [
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
                 child: Text(
-                  AppLocalizationsSimple.of(context)?.reviewNotesCount ??
+                  AppLocalizationsSimple.of(sheetContext)?.reviewNotesCount ??
                       '选择笔记数量',
-                  style: TextStyle(
-                    fontSize: 18,
+                  style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: isDarkMode ? Colors.white : Colors.black87,
+                    color: theme.colorScheme.onSurface,
                   ),
                 ),
               ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: options.length,
-                  itemBuilder: (context, index) {
-                    final count = options[index];
-                    final isSelected = count == currentValue;
-                    return ListTile(
+              PaperGroupContainer(
+                children: [
+                  for (final count in options)
+                    ListTile(
                       title: Text(
-                        '$count ${AppLocalizationsSimple.of(context)?.noteUnit ?? '条'}',
+                        '$count '
+                        '${AppLocalizationsSimple.of(sheetContext)?.noteUnit ?? '条'}',
                         style: TextStyle(
-                          color: isSelected ? AppTheme.primaryColor : null,
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.normal,
+                          color: count == currentValue ? accent : null,
+                          fontWeight: count == currentValue
+                              ? FontWeight.w600
+                              : FontWeight.normal,
                         ),
                       ),
-                      trailing: isSelected
-                          ? const Icon(
-                              Icons.check,
-                              color: AppTheme.primaryColor,
-                            )
+                      trailing: count == currentValue
+                          ? Icon(Icons.check_rounded, color: accent)
                           : null,
                       onTap: () {
                         onSelect(count);
-                        Navigator.pop(context);
+                        Navigator.pop(sheetContext);
                       },
-                    );
-                  },
-                ),
+                    ),
+                ],
               ),
             ],
           ),
@@ -906,98 +811,24 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     );
   }
 
-  // 打开侧边栏
-  void _openDrawer() {
-    _scaffoldKey.currentState?.openDrawer();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final l10n = AppLocalizationsSimple.of(context);
+    final theme = Theme.of(context);
 
-    // 侧边栏由DesktopLayout处理
-
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: backgroundColor,
+    return GlassScaffold(
       drawer: const Sidebar(),
-      drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 16,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: iconColor,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  width: 10,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: iconColor,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          onPressed: _openDrawer,
-        ),
-        centerTitle: true,
-        title: Text(
-          AppLocalizationsSimple.of(context)?.randomReviewTitle ?? '随机回顾',
-          style: TextStyle(
-            color: textColor,
-            fontWeight: FontWeight.w600,
-            fontSize: 18,
-          ),
-        ),
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        showMenuButton: true,
+        title: l10n?.randomReviewTitle ?? '随机回顾',
         actions: [
-          // 换一批只走下拉手势（列表顶部的提示条已经写明「下拉换一批」），
-          // 右上角再放一个 shuffle 按钮是重复的第二入口，删掉。
           IconButton(
-            tooltip:
-                AppLocalizationsSimple.of(context)?.reviewSettings ?? '回顾设置',
-            icon: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: backgroundColor,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                Icons.settings,
-                size: 20,
-                // 设置是低频入口，用灰色而不是品牌色，别抢标题的注意力
-                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-              ),
-            ),
+            tooltip: l10n?.reviewSettings ?? '回顾设置',
             onPressed: _showSettingsDialog,
+            icon: const Icon(Icons.settings_outlined, size: 20),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
         ],
       ),
       body: Consumer<AppProvider>(
@@ -1015,7 +846,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
             // 空态也要能下拉重试，所以不能直接给一个 Center
             return RefreshIndicator(
               onRefresh: _loadReviewNotes,
-              color: AppTheme.primaryColor,
+              color: theme.colorScheme.primary,
               child: LayoutBuilder(
                 builder: (context, constraints) => SingleChildScrollView(
                   physics: const PullRefreshPhysics(
@@ -1032,18 +863,15 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                           Icon(
                             Icons.event_note,
                             size: 80,
-                            color: isDarkMode
-                                ? Colors.grey.shade700
-                                : Colors.grey.shade300,
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.35),
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            AppLocalizationsSimple.of(context)
-                                    ?.noNotesToReview ??
-                                '没有可回顾的笔记',
-                            style: TextStyle(
+                            l10n?.noNotesToReview ?? '没有可回顾的笔记',
+                            style: theme.textTheme.bodyMedium?.copyWith(
                               fontSize: 16,
-                              color: secondaryTextColor,
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -1059,7 +887,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
           // 一屏一批，下拉整批换。
           return RefreshIndicator(
             onRefresh: _shuffleBatch,
-            color: AppTheme.primaryColor,
+            color: theme.colorScheme.primary,
             child: ListView(
               physics: const PullRefreshPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
