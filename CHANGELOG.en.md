@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.164] - 2026-12-11
+
+### Improved
+
+- **Glass-Paper look**: Unified paper wash, liquid glass, and celadon accents across the app.
+- **Home and note cards**: Shortcuts are now glass pills and note cards read with clearer hierarchy.
+- **Note detail and editor**: Body, editor, and sidebar use paper cards and glass panels for calmer writing.
+- **Tags and filters**: Tag tree, tag lists, and filter pages share the new material with clearer levels.
+- **AI insight and chat**: Insight results, history, and chat now use glass panels and celadon bubbles.
+- **Principles and decisions**: Workbench cards and panels share the new material, with clearer review entries.
+- **Settings and sidebar**: Options are grouped menus with icon badges, easier to scan.
+- **Import and backup**: Import, sync, backup, and cleanup pages share paper-card layouts with clearer steps.
+- **Media and notifications**: Image, draft, split, and notification screens refreshed with focused actions.
+- **Maps and reviews**: Cognitive map, random walk, and random review use glass HUDs for clearer progress.
+- **Help and about**: Help, about, feedback, and onboarding refreshed for easier browsing.
+
 ## [1.1.163] - 2026-12-11
 
 ### Improved
