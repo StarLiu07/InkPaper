@@ -10,6 +10,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -241,14 +242,18 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     value: 1,
   )..addListener(_handleEnterTick);
 
-  /// 当前卡片相对原位的水平位移；拖拽与动画都写这一个值。
+  /// 当前卡片相对原位的水平位移（拖拽 + 上一张滑入）；拖拽与动画都写这一个值。
   double _dragDx = 0;
   double _animationFromDx = 0;
   double _animationToDx = 0;
   double _enterFromDx = 0;
   double _cardWidth = 320;
   bool _busy = false;
-  bool _dragging = false;
+
+  /// 逐帧变化的外壳开关：位移与「正在拖」都走 ValueNotifier，好在不重建
+  /// 牌面的前提下让外壳跟手。
+  final ValueNotifier<double> _offset = ValueNotifier<double>(0);
+  final ValueNotifier<bool> _dragging = ValueNotifier<bool>(false);
 
   double get _effectiveWidth => _cardWidth > 0 ? _cardWidth : 320;
 
@@ -291,6 +296,8 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
       .._detach(this);
     _swipeController.dispose();
     _enterController.dispose();
+    _offset.dispose();
+    _dragging.dispose();
     super.dispose();
   }
 
@@ -305,16 +312,19 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
       return;
     }
     final progress = AppTheme.motionCurve.transform(_swipeController.value);
-    setState(() {
-      _dragDx =
-          _animationFromDx + (_animationToDx - _animationFromDx) * progress;
-    });
+    _dragDx = _animationFromDx + (_animationToDx - _animationFromDx) * progress;
+    _publishOffset();
   }
 
   void _handleEnterTick() {
     if (mounted) {
-      setState(() {});
+      _publishOffset();
     }
+  }
+
+  /// 把位移写进外壳唯一的输入源；只有几何外壳重建，牌面实例原样复用。
+  void _publishOffset() {
+    _offset.value = _dragDx + _enterOffset;
   }
 
   Future<bool> _runAnimation(AnimationController controller) async {
@@ -354,10 +364,9 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     _animationFromDx = 0;
     _animationToDx = 0;
     _swipeController.value = 0;
-    setState(() {
-      _dragDx = 0;
-      _busy = false;
-    });
+    _dragDx = 0;
+    _busy = false;
+    _publishOffset();
   }
 
   /// 回到上一张：下标先退，再让新顶层从侧边滑回原位。
@@ -378,10 +387,9 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     if (!mounted || !completed) {
       return;
     }
-    setState(() {
-      _enterFromDx = 0;
-      _busy = false;
-    });
+    _enterFromDx = 0;
+    _busy = false;
+    _publishOffset();
   }
 
   /// 清空所有中间态（换批 / 重看本批）。
@@ -393,38 +401,34 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     _enterFromDx = 0;
     _dragDx = 0;
     _busy = false;
-    _dragging = false;
+    _dragging.value = false;
     _swipeController.value = 0;
     _enterController.value = 1;
-    if (mounted) {
-      setState(() {});
-    }
+    _publishOffset();
   }
 
   void _handleDragStart(DragStartDetails details) {
     if (_busy) {
       return;
     }
-    setState(() {
-      _dragging = true;
-      _dragDx = 0;
-    });
+    _dragDx = 0;
+    _dragging.value = true;
+    _publishOffset();
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
-    if (_busy || !_dragging) {
+    if (_busy || !_dragging.value) {
       return;
     }
-    setState(() {
-      _dragDx += details.delta.dx;
-    });
+    _dragDx += details.delta.dx;
+    _publishOffset();
   }
 
   void _handleDragEnd(DragEndDetails details) {
-    if (_busy || !_dragging) {
+    if (_busy || !_dragging.value) {
       return;
     }
-    _dragging = false;
+    _dragging.value = false;
     final velocity = details.velocity.pixelsPerSecond.dx;
     final passedDistance =
         _dragDx.abs() >= _effectiveWidth * _kDismissDistanceRatio;
@@ -438,10 +442,10 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
   }
 
   void _handleDragCancel() {
-    if (_busy || !_dragging) {
+    if (_busy || !_dragging.value) {
       return;
     }
-    _dragging = false;
+    _dragging.value = false;
     unawaited(_snapBack());
   }
 
@@ -457,10 +461,9 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     _animationFromDx = 0;
     _animationToDx = 0;
     _swipeController.value = 0;
-    setState(() {
-      _dragDx = 0;
-      _busy = false;
-    });
+    _dragDx = 0;
+    _busy = false;
+    _publishOffset();
   }
 
   @override
@@ -474,8 +477,6 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     return LayoutBuilder(
       builder: (context, constraints) {
         _cardWidth = constraints.maxWidth;
-        final topOffset = _dragDx + _enterOffset;
-        final progress = math.min(topOffset.abs() / _effectiveWidth, 1.0);
         final layers = <Widget>[];
         for (var depth = _kVisibleLayers - 1; depth >= 0; depth--) {
           final noteIndex = index + depth;
@@ -487,8 +488,6 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
               context: context,
               note: notes[noteIndex],
               depth: depth,
-              progress: progress,
-              topOffset: topOffset,
             ),
           );
         }
@@ -505,8 +504,6 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     required BuildContext context,
     required Note note,
     required int depth,
-    required double progress,
-    required double topOffset,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? _kPaperColorsDark : _kPaperColorsLight;
@@ -525,30 +522,19 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
 
     if (depth > 0) {
       // 顶层卡片被拖走时，下层随进度平滑抬升放大。
-      final layer =
-          depth < _kStackOffsets.length ? depth : _kStackOffsets.length - 1;
-      final remaining = 1 - progress;
-      final dy = _kStackOffsets[layer] * remaining;
-      final scale = 1 - (1 - _kStackScales[layer]) * remaining;
       return Positioned.fill(
         child: IgnorePointer(
           child: ExcludeSemantics(
-            child: Transform.translate(
-              offset: Offset(0, dy),
-              child: Transform.scale(
-                scale: scale,
-                alignment: Alignment.topCenter,
-                child: card,
-              ),
+            child: _StackedCardMotion(
+              offset: _offset,
+              cardWidth: _effectiveWidth,
+              depth: depth,
+              child: card,
             ),
           ),
         ),
       );
     }
-
-    final ratio = math.min(math.max(topOffset / _effectiveWidth, -1.0), 1.0);
-    final angle = ratio * _kMaxRotationDegrees * math.pi / 180;
-    final showHint = _dragging && progress > _kDismissDistanceRatio;
 
     return Positioned.fill(
       child: GestureDetector(
@@ -561,21 +547,23 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
           clipBehavior: Clip.none,
           children: [
             Positioned.fill(
-              child: Transform.translate(
-                offset: Offset(topOffset, 0),
-                child: Transform.rotate(
-                  angle: angle,
-                  alignment: const Alignment(0, 1.35),
-                  child: card,
-                ),
+              child: _TopCardMotion(
+                offset: _offset,
+                cardWidth: _effectiveWidth,
+                child: card,
               ),
             ),
-            if (showHint)
-              Positioned(
-                left: 18,
-                bottom: 56,
-                child: _buildSwipeHint(context, toRight: topOffset >= 0),
+            Positioned(
+              left: 18,
+              bottom: 56,
+              child: _SwipeHintMotion(
+                offset: _offset,
+                dragging: _dragging,
+                cardWidth: _effectiveWidth,
+                hintBuilder: (toRight) =>
+                    _buildSwipeHint(context, toRight: toRight),
               ),
+            ),
           ],
         ),
       ),
@@ -678,6 +666,111 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 顶层卡片的变化外壳：只根据传进来的位移算平移与旋转。
+///
+/// 牌面作为 `child` 直接透传，动画 tick 不会重建它；只有牌堆本身重建
+/// （换牌、笔记被编辑、主题变化）时牌面才会跟着更新。不加 RepaintBoundary：
+/// 旋转后的缓存位图会被重采样，反而会把正文拉模糊，这里要的是“不重建”
+/// 而不是“不重绘”。
+class _TopCardMotion extends StatelessWidget {
+  const _TopCardMotion({
+    required this.offset,
+    required this.cardWidth,
+    required this.child,
+  });
+
+  final ValueListenable<double> offset;
+  final double cardWidth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: offset,
+      child: child,
+      builder: (context, value, child) {
+        final ratio = (value / cardWidth).clamp(-1.0, 1.0);
+        final angle = ratio * _kMaxRotationDegrees * math.pi / 180;
+        return Transform.translate(
+          offset: Offset(value, 0),
+          child: Transform.rotate(
+            angle: angle,
+            alignment: const Alignment(0, 1.35),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 下层卡片的变化外壳：顶层被拖走时随进度抬升放大。
+class _StackedCardMotion extends StatelessWidget {
+  const _StackedCardMotion({
+    required this.offset,
+    required this.cardWidth,
+    required this.depth,
+    required this.child,
+  });
+
+  final ValueListenable<double> offset;
+  final double cardWidth;
+  final int depth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final layer =
+        depth < _kStackOffsets.length ? depth : _kStackOffsets.length - 1;
+    return ValueListenableBuilder<double>(
+      valueListenable: offset,
+      child: child,
+      builder: (context, value, child) {
+        final progress = math.min(value.abs() / cardWidth, 1.0);
+        final remaining = 1 - progress;
+        return Transform.translate(
+          offset: Offset(0, _kStackOffsets[layer] * remaining),
+          child: Transform.scale(
+            scale: 1 - (1 - _kStackScales[layer]) * remaining,
+            alignment: Alignment.topCenter,
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 手势提示胶囊：拖过阈值才浮出，方向跟着位移走。
+class _SwipeHintMotion extends StatelessWidget {
+  const _SwipeHintMotion({
+    required this.offset,
+    required this.dragging,
+    required this.cardWidth,
+    required this.hintBuilder,
+  });
+
+  final ValueListenable<double> offset;
+  final ValueListenable<bool> dragging;
+  final double cardWidth;
+  final Widget Function(bool toRight) hintBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[offset, dragging]),
+      builder: (context, _) {
+        final value = offset.value;
+        final progress = math.min(value.abs() / cardWidth, 1.0);
+        if (!dragging.value || progress <= _kDismissDistanceRatio) {
+          return const SizedBox.shrink();
+        }
+        return hintBuilder(value >= 0);
+      },
     );
   }
 }
