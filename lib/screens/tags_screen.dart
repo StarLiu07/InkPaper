@@ -42,6 +42,14 @@ class _TagsScreenState extends State<TagsScreen>
   bool _dirty = false;
   AppProvider? _listenedProvider;
 
+  // 同一份笔记数据 + 搜索词只归一化、建树一次；纯翻页/加载通知不重算。
+  List<Note>? _snapshotNotes;
+  String _snapshotQuery = '';
+  _TagTreeSnapshot? _treeSnapshot;
+
+  // 根行由 ListView 惰性挂载，展开状态必须留在页面上，滚出视口再回来才不会丢。
+  final Map<String, bool> _rootExpansion = <String, bool>{};
+
   @override
   void initState() {
     super.initState();
@@ -51,18 +59,14 @@ class _TagsScreenState extends State<TagsScreen>
     );
     // 🚀 初始化（静默）
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _refreshNotes();
-      _reloadAllNotes();
+      unawaited(_reloadAllNotes());
 
-      // 只在首次进入时触发一次标签刷新，避免每次切换到标签页都做全量扫描导致卡顿
+      // 只在首次进入时触发一次标签刷新，避免每次切换到标签页都做全量扫描导致卡顿。
+      // 刷新后的可见性由 provider 通知 -> 防抖重查兜底，这里不再额外 setState。
       if (!_didRequestTagRefresh) {
         _didRequestTagRefresh = true;
         final appProvider = Provider.of<AppProvider>(context, listen: false);
-        appProvider.refreshAllNoteTagsWithDatabase().then((_) {
-          if (mounted) {
-            setState(() {});
-          }
-        });
+        unawaited(appProvider.refreshAllNoteTagsWithDatabase());
       }
     });
   }
@@ -104,7 +108,7 @@ class _TagsScreenState extends State<TagsScreen>
     _reloading = true;
     try {
       final all = await context.read<AppProvider>().getAllVisibleNotes();
-      if (!mounted) {
+      if (!mounted || _sameTagData(_allNotes, all)) {
         return;
       }
       setState(() => _allNotes = all);
@@ -117,9 +121,24 @@ class _TagsScreenState extends State<TagsScreen>
     }
   }
 
-  void _refreshNotes() {
-    // 🚀 刷新（静默）
-    setState(() {});
+  /// 标签页只消费 id + tags；翻页/加载指示触发的重查若标签没变，不重建整树。
+  bool _sameTagData(List<Note>? current, List<Note> next) {
+    if (current == null || current.length != next.length) {
+      return false;
+    }
+    for (var i = 0; i < next.length; i++) {
+      final before = current[i];
+      final after = next[i];
+      if (before.id != after.id || before.tags.length != after.tags.length) {
+        return false;
+      }
+      for (var j = 0; j < after.tags.length; j++) {
+        if (before.tags[j] != after.tags[j]) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   // 导航到标签详情页（使用 pushNamed 避免URL特殊字符问题）
@@ -182,40 +201,43 @@ class _TagsScreenState extends State<TagsScreen>
   @override
   Widget build(BuildContext context) {
     // 🚀 构建UI（静默）
-    return Consumer<AppProvider>(
-      builder: (context, appProvider, _) {
-        final tags = _visibleNormalizedTags(
-          // 全量查完用库里的；首帧还没查完先用内存分页列表，避免闪空
-          _allNotes ?? appProvider.notes,
-        );
-        final maxContentWidth = ResponsiveUtils.getMaxContentWidth(context);
+    final appProvider = context.read<AppProvider>();
+    // 全量查完用库里的；首帧还没查完先用内存分页列表，避免闪空
+    final tree = _resolveTagTree(_allNotes ?? appProvider.notes);
 
-        return GlassPaperBackdrop(
-          child: SizedBox.expand(
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              drawer: const Sidebar(),
-              // 🎯 大厂标准：侧滑区域设为屏幕20%（参考微信/支付宝）
-              drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
-              appBar: _buildGlassAppBar(context),
-              body: ResponsiveLayout(
-                mobile: _buildBody(context, tags),
-                tablet: _buildBody(
+    return GlassPaperBackdrop(
+      child: SizedBox.expand(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          drawer: const Sidebar(),
+          // 🎯 大厂标准：侧滑区域设为屏幕20%（参考微信/支付宝）
+          drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
+          appBar: _buildGlassAppBar(context),
+          // 只构建当前宽度分支；三份 body 同时建会把整棵标签树建三遍。
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxContentWidth =
+                  ResponsiveUtils.getMaxContentWidth(context);
+              if (constraints.maxWidth < ResponsiveUtils.mobileBreakpoint) {
+                return _buildBody(context, tree);
+              }
+              if (constraints.maxWidth < ResponsiveUtils.tabletBreakpoint) {
+                return _buildBody(
                   context,
-                  tags,
+                  tree,
                   maxContentWidth: maxContentWidth,
-                ),
-                desktop: _buildBody(
-                  context,
-                  tags,
-                  maxContentWidth: maxContentWidth,
-                  closeSearchOnBlankTap: true,
-                ),
-              ),
-            ),
+                );
+              }
+              return _buildBody(
+                context,
+                tree,
+                maxContentWidth: maxContentWidth,
+                closeSearchOnBlankTap: true,
+              );
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -242,7 +264,16 @@ class _TagsScreenState extends State<TagsScreen>
             color: _expandAll ? accent : accent.withValues(alpha: 0.72),
           ),
           tooltip: l10n?.expandOptions ?? '展开选项',
-          onSelected: (value) => setState(() => _expandAll = value == 'expand'),
+          onSelected: (value) {
+            final expandAll = value == 'expand';
+            if (expandAll == _expandAll) {
+              return;
+            }
+            setState(() {
+              _expandAll = expandAll;
+              _rootExpansion.clear();
+            });
+          },
           itemBuilder: (context) => [
             PopupMenuItem<String>(
               value: 'expand',
@@ -319,11 +350,11 @@ class _TagsScreenState extends State<TagsScreen>
 
   Widget _buildBody(
     BuildContext context,
-    List<String> tags, {
+    _TagTreeSnapshot tree, {
     double? maxContentWidth,
     bool closeSearchOnBlankTap = false,
   }) {
-    final content = _buildTagsContent(context, tags);
+    final content = _buildTagsContent(context, tree);
     return Column(
       children: [
         // 🔍 搜索框：落在暖纸卡上，不再用整条实色页头
@@ -425,17 +456,8 @@ class _TagsScreenState extends State<TagsScreen>
     );
   }
 
-  Widget _buildTagsContent(BuildContext context, List<String> tags) {
-    final query = _searchQuery.trim().toLowerCase();
-    final filteredTags = query.isEmpty
-        ? tags
-        : tags
-            .where(
-              (tag) => tag.toLowerCase().contains(query),
-            )
-            .toList();
-
-    if (filteredTags.isEmpty) {
+  Widget _buildTagsContent(BuildContext context, _TagTreeSnapshot tree) {
+    if (tree.filteredTags.isEmpty) {
       return _buildEmptyState(context);
     }
 
@@ -444,13 +466,55 @@ class _TagsScreenState extends State<TagsScreen>
       child: PaperSurfaceCard(
         borderRadius: 18,
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          physics: const BouncingScrollPhysics(),
-          child: _buildTreeView(filteredTags),
-        ),
+        child: _buildTreeView(context, tree),
       ),
     );
+  }
+
+  /// 同一份笔记数据和搜索词只归一化、建树一次。
+  _TagTreeSnapshot _resolveTagTree(List<Note> notes) {
+    final query = _searchQuery.trim().toLowerCase();
+    final cached = _treeSnapshot;
+    if (cached != null &&
+        identical(notes, _snapshotNotes) &&
+        query == _snapshotQuery) {
+      return cached;
+    }
+
+    final visibleTags = _visibleNormalizedTags(notes);
+    final filteredTags = query.isEmpty
+        ? visibleTags
+        : visibleTags
+            .where((tag) => tag.toLowerCase().contains(query))
+            .toList(growable: false);
+
+    final List<TagNode> tagNodes;
+    if (filteredTags.isEmpty) {
+      tagNodes = const <TagNode>[];
+    } else if (query.isEmpty) {
+      tagNodes = TagNode.buildTreeFromNoteTags(
+        notes.map((note) => note.tags),
+      );
+    } else {
+      final filteredTagSet = filteredTags.toSet();
+      tagNodes = TagNode.buildTreeFromNoteTags(
+        notes.map(
+          (note) => note.tags.where((tag) {
+            final normalized = normalizeIncomingTagPath(tag);
+            return normalized != null && filteredTagSet.contains(normalized);
+          }),
+        ),
+      );
+    }
+
+    final snapshot = _TagTreeSnapshot(
+      filteredTags: filteredTags,
+      nodes: tagNodes,
+    );
+    _snapshotNotes = notes;
+    _snapshotQuery = query;
+    _treeSnapshot = snapshot;
+    return snapshot;
   }
 
   List<String> _visibleNormalizedTags(List<Note> notes) {
@@ -607,45 +671,13 @@ class _TagsScreenState extends State<TagsScreen>
     );
   }
 
-  Widget _buildTreeView(List<String> tags) {
+  Widget _buildTreeView(BuildContext context, _TagTreeSnapshot tree) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final accent = AppTheme.buttonBackgroundColor(isDark: isDarkMode);
     final tertiary = isDarkMode
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
-    // 🛡️ 过滤掉空标签
-    final validTags =
-        tags.where((tag) => tag.isNotEmpty && tag.trim().isNotEmpty).toList();
-
-    if (validTags.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            '暂无标签',
-            style: TextStyle(
-              color: tertiary,
-              fontSize: 14,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    // 全量查完用库里的；首帧还没查完先用内存分页列表
-    final notes = _allNotes ?? appProvider.notes;
-    final validTagSet = validTags.toSet();
-    final tagNodes = _searchQuery.trim().isEmpty
-        ? TagNode.buildTreeFromNoteTags(notes.map((note) => note.tags))
-        : TagNode.buildTreeFromNoteTags(
-            notes.map(
-              (note) => note.tags.where((tag) {
-                final normalized = normalizeIncomingTagPath(tag);
-                return normalized != null && validTagSet.contains(normalized);
-              }),
-            ),
-          );
+    final tagNodes = tree.nodes;
 
     if (tagNodes.isEmpty) {
       return Center(
@@ -662,58 +694,91 @@ class _TagsScreenState extends State<TagsScreen>
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // 💡 紧凑提示（仅在有层级标签时显示）
-        if (tags.any((tag) => tag.contains('/')))
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 4, 10, 8),
-            child: Row(
-              children: [
-                const GlassIconBadge(
-                  icon: Icons.info_outline_rounded,
-                  size: 20,
-                  iconSize: 11,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    AppLocalizationsSimple.of(context)?.hierarchicalTagsShort ??
-                        '使用 / 创建层级标签（如 #工作/项目A）',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.4,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        // 标签树
-        ...tagNodes.map(
-          (node) => TagTreeItem(
-            key: ValueKey('${node.fullPath}_$_expandAll'), // 🔑 强制重建以应用展开状态
-            node: node,
-            onTagSelect: (tag) {
-              // 用于其他场景（保留但不使用）
-              if (kDebugMode) {
-                debugPrint('🏷️ [标签页] onTagSelect: $tag');
-              }
-            },
-            onTagTap: (tag) {
-              // 🎯 大厂标准：单击标签名 → 跳转到标签笔记页
-              if (kDebugMode) {
-                debugPrint('🏷️ [标签页] 单击标签: $tag（跳转）');
-              }
-              _navigateToTagNotes(tag);
-            },
-            expandAll: _expandAll, // 🌳 传递展开状态
-          ),
-        ),
-      ],
+    // 💡 紧凑提示（仅在有层级标签时显示）占列表第一行，同样随视口惰性挂载。
+    final showHierarchyHint = tree.filteredTags.any((tag) => tag.contains('/'));
+
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      physics: const BouncingScrollPhysics(),
+      itemCount: tagNodes.length + (showHierarchyHint ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (showHierarchyHint && index == 0) {
+          return _buildHierarchyHint(context, accent);
+        }
+        final node = tagNodes[showHierarchyHint ? index - 1 : index];
+        return TagTreeItem(
+          key: ValueKey('${node.fullPath}_$_expandAll'), // 🔑 强制重建以应用展开状态
+          node: node,
+          onTagSelect: (tag) {
+            // 用于其他场景（保留但不使用）
+            if (kDebugMode) {
+              debugPrint('🏷️ [标签页] onTagSelect: $tag');
+            }
+          },
+          onTagTap: (tag) {
+            // 🎯 大厂标准：单击标签名 → 跳转到标签笔记页
+            if (kDebugMode) {
+              debugPrint('🏷️ [标签页] 单击标签: $tag（跳转）');
+            }
+            _navigateToTagNotes(tag);
+          },
+          expandAll: _expandAll, // 🌳 传递展开状态
+          // 根行滚出视口会被回收，展开状态提在页面上，回来时仍生效。
+          expanded: _rootExpansion[node.fullPath] ?? _expandAll,
+          onExpandedChanged: (expanded) =>
+              _onRootExpansionChanged(node.fullPath, expanded),
+        );
+      },
     );
   }
+
+  Widget _buildHierarchyHint(BuildContext context, Color accent) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 10, 8),
+      child: Row(
+        children: [
+          const GlassIconBadge(
+            icon: Icons.info_outline_rounded,
+            size: 20,
+            iconSize: 11,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              AppLocalizationsSimple.of(context)?.hierarchicalTagsShort ??
+                  '使用 / 创建层级标签（如 #工作/项目A）',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: accent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _onRootExpansionChanged(String path, bool expanded) {
+    if (expanded == (_rootExpansion[path] ?? _expandAll)) {
+      return;
+    }
+    setState(() {
+      if (expanded == _expandAll) {
+        _rootExpansion.remove(path);
+      } else {
+        _rootExpansion[path] = expanded;
+      }
+    });
+  }
+}
+
+class _TagTreeSnapshot {
+  const _TagTreeSnapshot({
+    required this.filteredTags,
+    required this.nodes,
+  });
+
+  final List<String> filteredTags;
+  final List<TagNode> nodes;
 }
