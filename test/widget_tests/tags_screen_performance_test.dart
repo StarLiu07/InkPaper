@@ -43,6 +43,33 @@ class _TagsScreenProvider extends AppProvider {
   Future<void> refreshAllNoteTagsWithDatabase() async {}
 }
 
+Note _noteWithDeepTag(int index) {
+  final date = DateTime(2026);
+  return Note(
+    id: 'deep_$index',
+    content: '深层标签 $index',
+    tags: ['目标根/子层/叶子级'],
+    createdAt: date,
+    updatedAt: date,
+  );
+}
+
+Finder _tagTreeItemFor(String fullPath) => find.byWidgetPredicate(
+      (widget) => widget is TagTreeItem && widget.node.fullPath == fullPath,
+    );
+
+Future<void> _tapExpandArrow(WidgetTester tester, String fullPath) async {
+  await tester.tap(
+    find
+        .descendant(
+          of: _tagTreeItemFor(fullPath),
+          matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<_TagsScreenProvider> _pumpTagsScreen(
   WidgetTester tester,
   List<Note> notes,
@@ -127,5 +154,50 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('根行滚出视口再滚回后，已展开的深层子级仍保持展开', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await _pumpTagsScreen(
+      tester,
+      [
+        // 目标根计数更高，稳定排在第一行，便于确定性回收。
+        for (var i = 0; i < 3; i++) _noteWithDeepTag(i),
+        ...List.generate(_rootTagCount, _noteWithRootTag),
+      ],
+    );
+
+    expect(find.text('目标根'), findsOneWidget);
+    expect(find.byType(TagTreeItem).evaluate().length, lessThan(40));
+
+    await _tapExpandArrow(tester, '目标根');
+    expect(find.text('子层'), findsOneWidget);
+    await _tapExpandArrow(tester, '目标根/子层');
+    expect(find.text('叶子级'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('标签239'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 200,
+    );
+
+    // 目标根行确实已被 ListView 回收，子树 widget 全部销毁。
+    expect(find.text('目标根'), findsNothing);
+    expect(find.text('叶子级'), findsNothing);
+    expect(find.byType(TagTreeItem).evaluate().length, lessThan(40));
+
+    await tester.scrollUntilVisible(
+      find.text('目标根'),
+      -400,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 200,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('子层'), findsOneWidget);
+    expect(find.text('叶子级'), findsOneWidget);
   });
 }

@@ -47,8 +47,9 @@ class _TagsScreenState extends State<TagsScreen>
   String _snapshotQuery = '';
   _TagTreeSnapshot? _treeSnapshot;
 
-  // 根行由 ListView 惰性挂载，展开状态必须留在页面上，滚出视口再回来才不会丢。
-  final Map<String, bool> _rootExpansion = <String, bool>{};
+  // 行由 ListView 惰性挂载，展开状态按完整路径提在页面上，
+  // 任意层级的行滚出视口再回来都不会丢。
+  final Map<String, bool> _expandedPaths = <String, bool>{};
 
   @override
   void initState() {
@@ -271,7 +272,7 @@ class _TagsScreenState extends State<TagsScreen>
             }
             setState(() {
               _expandAll = expandAll;
-              _rootExpansion.clear();
+              _expandedPaths.clear();
             });
           },
           itemBuilder: (context) => [
@@ -707,7 +708,7 @@ class _TagsScreenState extends State<TagsScreen>
         }
         final node = tagNodes[showHierarchyHint ? index - 1 : index];
         return TagTreeItem(
-          key: ValueKey('${node.fullPath}_$_expandAll'), // 🔑 强制重建以应用展开状态
+          key: ValueKey(node.fullPath),
           node: node,
           onTagSelect: (tag) {
             // 用于其他场景（保留但不使用）
@@ -723,10 +724,9 @@ class _TagsScreenState extends State<TagsScreen>
             _navigateToTagNotes(tag);
           },
           expandAll: _expandAll, // 🌳 传递展开状态
-          // 根行滚出视口会被回收，展开状态提在页面上，回来时仍生效。
-          expanded: _rootExpansion[node.fullPath] ?? _expandAll,
-          onExpandedChanged: (expanded) =>
-              _onRootExpansionChanged(node.fullPath, expanded),
+          // 展开状态按完整路径提在页面上，任意层级的行被回收后回来仍生效。
+          expandedPaths: _expandedPaths,
+          onExpansionChanged: _onExpansionChanged,
         );
       },
     );
@@ -759,15 +759,15 @@ class _TagsScreenState extends State<TagsScreen>
     );
   }
 
-  void _onRootExpansionChanged(String path, bool expanded) {
-    if (expanded == (_rootExpansion[path] ?? _expandAll)) {
+  void _onExpansionChanged(String path, bool expanded) {
+    if (expanded == (_expandedPaths[path] ?? _expandAll)) {
       return;
     }
     setState(() {
       if (expanded == _expandAll) {
-        _rootExpansion.remove(path);
+        _expandedPaths.remove(path);
       } else {
-        _rootExpansion[path] = expanded;
+        _expandedPaths[path] = expanded;
       }
     });
   }

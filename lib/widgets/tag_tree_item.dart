@@ -122,6 +122,8 @@ class TagTreeItem extends StatefulWidget {
     this.expandAll = false,
     this.expanded,
     this.onExpandedChanged,
+    this.expandedPaths,
+    this.onExpansionChanged,
   });
   final TagNode node;
   final String? selectedTag;
@@ -129,9 +131,14 @@ class TagTreeItem extends StatefulWidget {
   final Function(String) onTagTap;
   final bool expandAll;
 
-  /// 非空时由父级控制展开状态，根行滚出视口后仍能保留展开/收起。
+  /// 非空时由父级控制该节点的展开状态。
   final bool? expanded;
   final ValueChanged<bool>? onExpandedChanged;
+
+  /// 按完整路径记录的展开状态；提供时整棵子树都由它控制，
+  /// 行被惰性回收后展开状态仍保留在页面层。
+  final Map<String, bool>? expandedPaths;
+  final void Function(String fullPath, bool expanded)? onExpansionChanged;
 
   @override
   State<TagTreeItem> createState() => _TagTreeItemState();
@@ -140,7 +147,13 @@ class TagTreeItem extends StatefulWidget {
 class _TagTreeItemState extends State<TagTreeItem> {
   late bool _localExpanded;
 
-  bool get _isExpanded => widget.expanded ?? _localExpanded;
+  bool get _isExpanded {
+    final expandedPaths = widget.expandedPaths;
+    if (expandedPaths != null) {
+      return expandedPaths[widget.node.fullPath] ?? widget.expandAll;
+    }
+    return widget.expanded ?? _localExpanded;
+  }
 
   @override
   void initState() {
@@ -301,6 +314,8 @@ class _TagTreeItemState extends State<TagTreeItem> {
                       onTagSelect: widget.onTagSelect,
                       onTagTap: widget.onTagTap,
                       expandAll: widget.expandAll,
+                      expandedPaths: widget.expandedPaths,
+                      onExpansionChanged: widget.onExpansionChanged,
                     ),
                   )
                   .toList(),
@@ -312,6 +327,11 @@ class _TagTreeItemState extends State<TagTreeItem> {
 
   void _toggleExpanded() {
     final next = !_isExpanded;
+    final onExpansionChanged = widget.onExpansionChanged;
+    if (onExpansionChanged != null) {
+      onExpansionChanged(widget.node.fullPath, next);
+      return;
+    }
     final onExpandedChanged = widget.onExpandedChanged;
     if (onExpandedChanged != null) {
       onExpandedChanged(next);
