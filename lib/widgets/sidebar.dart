@@ -17,6 +17,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/heatmap.dart';
 import 'package:provider/provider.dart';
 
@@ -196,6 +197,37 @@ class _SidebarState extends State<Sidebar> {
         color: _selectedRowColor(isDarkMode),
         borderRadius: radius,
       );
+
+  /// 抽屉的素纸底：亮色 `surface → background`、暗色 `darkSurface → darkBackground`。
+  BoxDecoration _paperBackground(bool isDarkMode) => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDarkMode
+              ? <Color>[AppTheme.darkSurfaceColor, AppTheme.darkBackgroundColor]
+              : <Color>[AppTheme.surfaceColor, AppTheme.backgroundColor],
+        ),
+      );
+
+  /// 左上角极淡的青瓷晕染：与主页 [GlassPaperBackdrop] 同一束光，抽屉拉出
+  /// 来时两页的纸面气息是连着的。
+  ///
+  /// 这里**不能**换成 `LiquidGlassLayer`：抽屉拉开时它采到的是抽屉后面的
+  /// 暗幕，真机上整片侧栏会发灰（LESSONS §5.5）。
+  BoxDecoration _paperWash(bool isDarkMode) {
+    final celadon =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return BoxDecoration(
+      gradient: RadialGradient(
+        center: const Alignment(-0.85, -0.9),
+        radius: 1.2,
+        colors: <Color>[
+          celadon.withValues(alpha: isDarkMode ? 0.10 : 0.07),
+          celadon.withValues(alpha: 0),
+        ],
+      ),
+    );
+  }
 
   // 构建菜单项
   Widget _buildMenuItem({
@@ -1509,47 +1541,46 @@ class _SidebarState extends State<Sidebar> {
   }
 
   Future<void> _showTagActions(BuildContext context, String path) async {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final isPinned = _pinnedTagPaths.contains(path);
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showGlassBottomSheet<String>(
       context: context,
-      backgroundColor:
-          isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                isPinned ? Icons.push_pin_outlined : Icons.push_pin,
+      // GlassSheetSurface 的纸面是 DecoratedBox：ListTile 的水波必须在它之上
+      // 才能看见，所以这里自带一层透明 Material，别删。
+      builder: (sheetContext) => Material(
+        color: Colors.transparent,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(
+                  isPinned ? Icons.push_pin_outlined : Icons.push_pin,
+                ),
+                title: Text(
+                  isPinned
+                      ? _localizedText(
+                          sheetContext,
+                          zh: '取消置顶标签',
+                          en: 'Unpin tag',
+                        )
+                      : _localizedText(
+                          sheetContext,
+                          zh: '置顶标签',
+                          en: 'Pin tag',
+                        ),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('pin'),
               ),
-              title: Text(
-                isPinned
-                    ? _localizedText(
-                        sheetContext,
-                        zh: '取消置顶标签',
-                        en: 'Unpin tag',
-                      )
-                    : _localizedText(
-                        sheetContext,
-                        zh: '置顶标签',
-                        en: 'Pin tag',
-                      ),
+              ListTile(
+                leading: const Icon(Icons.copy_rounded),
+                title: Text(
+                  _localizedText(sheetContext, zh: '复制标签', en: 'Copy tag'),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('copy'),
               ),
-              onTap: () => Navigator.of(sheetContext).pop('pin'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: Text(
-                _localizedText(sheetContext, zh: '复制标签', en: 'Copy tag'),
-              ),
-              onTap: () => Navigator.of(sheetContext).pop('copy'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1713,106 +1744,112 @@ class _SidebarState extends State<Sidebar> {
       // - 手机：屏幕宽度的 80%
       // - 最大不超过 360dp（Material Design 3 规范）
       width: min(MediaQuery.of(context).size.width * 0.8, 360),
-      backgroundColor:
-          isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor,
+      // 底色交给下面两层渐变：Drawer 自己那层实色会把素纸水墨盖掉。
+      backgroundColor: Colors.transparent,
       elevation: 0,
       shape: const RoundedRectangleBorder(),
-      child: ClipRRect(
-        child: BackdropFilter(
-          // 模糊很吃性能：默认关闭，用 0 达到“无模糊但结构不改”
-          filter: _blurEnabled
-              ? ImageFilter.blur(sigmaX: 8, sigmaY: 8)
-              : ImageFilter.blur(),
-          child: SafeArea(
-            child: RepaintBoundary(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
-                    if (!_isLoading && sidebarConfig.showHeatmap)
-                      Padding(
-                        // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
-                        // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+      child: DecoratedBox(
+        decoration: _paperBackground(isDarkMode),
+        child: DecoratedBox(
+          decoration: _paperWash(isDarkMode),
+          child: ClipRRect(
+            child: BackdropFilter(
+              // 模糊很吃性能：默认关闭，用 0 达到“无模糊但结构不改”
+              filter: _blurEnabled
+                  ? ImageFilter.blur(sigmaX: 8, sigmaY: 8)
+                  : ImageFilter.blur(),
+              child: SafeArea(
+                child: RepaintBoundary(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
+                        if (!_isLoading && sidebarConfig.showHeatmap)
+                          Padding(
+                            // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
+                            // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  Icons.insights_rounded,
-                                  size: 16,
-                                  color: isDarkMode
-                                      ? AppTheme.darkTextSecondaryColor
-                                      : AppTheme.textSecondaryColor,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    AppLocalizationsSimple.of(context)
-                                            ?.activityLog ??
-                                        '活动记录',
-                                    style: AppTextStyles.custom(
-                                      context,
-                                      13,
-                                      fontWeight: FontWeight.w600,
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.insights_rounded,
+                                      size: 16,
                                       color: isDarkMode
-                                          ? AppTheme.darkTextPrimaryColor
-                                          : AppTheme.textPrimaryColor,
+                                          ? AppTheme.darkTextSecondaryColor
+                                          : AppTheme.textSecondaryColor,
                                     ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        AppLocalizationsSimple.of(context)
+                                                ?.activityLog ??
+                                            '活动记录',
+                                        style: AppTextStyles.custom(
+                                          context,
+                                          13,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDarkMode
+                                              ? AppTheme.darkTextPrimaryColor
+                                              : AppTheme.textPrimaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                // 热力图
+                                const SizedBox(height: 8),
+                                RepaintBoundary(
+                                  child: Heatmap(
+                                    notes: notes,
+                                    totalNotes: totalNotes,
+                                    activeColor: isDarkMode
+                                        ? AppTheme.primaryLightColor
+                                            .withValues(alpha: 0.9)
+                                        : AppTheme.primaryColor
+                                            .withValues(alpha: 0.9),
                                   ),
                                 ),
                               ],
                             ),
-                            // 热力图
-                            const SizedBox(height: 8),
-                            RepaintBoundary(
-                              child: Heatmap(
-                                notes: notes,
-                                totalNotes: totalNotes,
-                                activeColor: isDarkMode
-                                    ? AppTheme.primaryLightColor
-                                        .withValues(alpha: 0.9)
-                                    : AppTheme.primaryColor
-                                        .withValues(alpha: 0.9),
-                              ),
+                          ),
+
+                        // 分类标题
+                        Padding(
+                          // 与菜单块内容左对齐（margin 12 + 内边距 12）
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 8,
+                          ),
+                          child: Text(
+                            AppLocalizationsSimple.of(context)?.functionMenu ??
+                                '功能菜单',
+                            style: AppTextStyles.bodyMedium(
+                              context,
+                              fontWeight: FontWeight.w600,
+                              color: isDarkMode
+                                  ? AppTheme.darkTextPrimaryColor
+                                      .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
+                                  : AppTheme.textSecondaryColor,
+                              letterSpacing: 0,
                             ),
-                          ],
+                          ),
                         ),
-                      ),
 
-                    // 分类标题
-                    Padding(
-                      // 与菜单块内容左对齐（margin 12 + 内边距 12）
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 8,
-                      ),
-                      child: Text(
-                        AppLocalizationsSimple.of(context)?.functionMenu ??
-                            '功能菜单',
-                        style: AppTextStyles.bodyMedium(
+                        // 🎯 动态菜单区（根据用户配置生成）
+                        // 参考Apple/Notion：允许用户自定义侧边栏显示
+                        ..._buildDynamicMenuItems(
                           context,
-                          fontWeight: FontWeight.w600,
-                          color: isDarkMode
-                              ? AppTheme.darkTextPrimaryColor
-                                  .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
-                              : AppTheme.textSecondaryColor,
-                          letterSpacing: 0,
+                          currentPath,
+                          sidebarConfig,
+                          notes,
                         ),
-                      ),
+                      ],
                     ),
-
-                    // 🎯 动态菜单区（根据用户配置生成）
-                    // 参考Apple/Notion：允许用户自定义侧边栏显示
-                    ..._buildDynamicMenuItems(
-                      context,
-                      currentPath,
-                      sidebarConfig,
-                      notes,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
