@@ -45,8 +45,9 @@ enum _InsightRange {
 ///
 /// 视觉走 Glass-Paper：整页铺在 [GlassPaperBackdrop] 的素纸晕染上，顶栏透明
 /// 无 elevation，纸纹从状态栏一路延到结果页；视角胶囊用 [GlassAccordion]，
-/// 范围 / 历史 / 新建视角这类长列表行用轻量纸卡（[PaperSurfaceCard]），只有
-/// 报告顶部的总结卡付得起真玻璃（[GlassPanel]）。
+/// 范围 / 历史 / 新建视角这类长列表行用轻量纸卡（[PaperSurfaceCard]），
+/// 报告顶部的总结卡同样用纸卡：它是长文，放在滚动容器里用真玻璃时，
+/// 背景采样会把摘要下半段盖成一块深色矩形。
 class AiInsightScreen extends StatefulWidget {
   const AiInsightScreen({super.key});
 
