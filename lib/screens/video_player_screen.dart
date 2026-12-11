@@ -3,8 +3,36 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:video_player/video_player.dart';
+
+/// 压在视频画面上的深色液态玻璃层。
+///
+/// 视频页没有主题色可依：无论应用当前是亮还是暗，画面后面永远是黑，所以
+/// 这里固定走暗色口径（`ios27Regular` dark、倒角 14/40），与看图页的悬浮
+/// 件同一套光学。关闭键与控制条各自一块，共用外层 `BackdropGroup` 的取景。
+Widget _hudGlassLayer({required Widget child}) {
+  return GlassLayerScope(
+    useBackdropGroup: true,
+    floating: true,
+    settings: LiquidGlassSettings.ios27Regular(
+      brightness: Brightness.dark,
+      tintAmount: 0.35,
+    ).copyWith(refractionHeight: 14, refractionAmount: 40),
+    appearance: LiquidGlassAppearance.ios27Regular(
+      brightness: Brightness.dark,
+    ),
+    child: child,
+  );
+}
+
+/// 玻璃悬浮件的深色投影：在纯黑背景上用它把边界分离出来。
+const List<BoxShadow> _hudShadows = <BoxShadow>[
+  BoxShadow(color: Color(0x80000000), blurRadius: 20, offset: Offset(0, 6)),
+];
 
 /// 全屏视频播放页。
 ///
@@ -287,64 +315,91 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: controller == null || !_ready
-                  ? _buildStatus()
-                  : GestureDetector(
-                      // 单击只切控制栏、双击左右各快进快退 10 秒，
-                      // 所以这里不能把「点一下」绑成暂停。
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _toggleControls,
-                      onDoubleTapDown: (details) =>
-                          _doubleTapPosition = details.localPosition,
-                      onDoubleTap: _handleDoubleTap,
-                      child: Center(
-                        child: AspectRatio(
-                          aspectRatio: controller.value.aspectRatio <= 0
-                              ? 16 / 9
-                              : controller.value.aspectRatio,
-                          child: VideoPlayer(controller),
+        // 视频层与两组悬浮玻璃在同一张画面上：放进一个 BackdropGroup，关闭键
+        // 和控制条共用一次全屏取景，播放时不会每块玻璃各读一次屏。
+        body: BackdropGroup(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: controller == null || !_ready
+                    ? _buildStatus()
+                    : GestureDetector(
+                        // 单击只切控制栏、双击左右各快进快退 10 秒，
+                        // 所以这里不能把「点一下」绑成暂停。
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _toggleControls,
+                        onDoubleTapDown: (details) =>
+                            _doubleTapPosition = details.localPosition,
+                        onDoubleTap: _handleDoubleTap,
+                        child: Center(
+                          child: AspectRatio(
+                            aspectRatio: controller.value.aspectRatio <= 0
+                                ? 16 / 9
+                                : controller.value.aspectRatio,
+                            child: VideoPlayer(controller),
+                          ),
                         ),
                       ),
-                    ),
-            ),
-            if (controller != null && _ready)
-              Positioned.fill(
-                child: _buildCenterOverlay(controller),
               ),
-            if (_seekHint != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Center(child: _buildSeekHint(_seekHint!)),
+              if (controller != null && _ready)
+                Positioned.fill(
+                  child: _buildCenterOverlay(controller),
                 ),
-              ),
-            // 关闭键常驻：控制栏自己退场时也不能把退出口藏起来。
-            Positioned(
-              top: padding.top + 6,
-              left: 8,
-              child: _buildCircleButton(
-                icon: Icons.close_rounded,
-                onTap: () => Navigator.of(context).maybePop(),
-              ),
-            ),
-            if (controller != null && _ready)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: AnimatedOpacity(
-                    opacity: _controlsVisible ? 1 : 0,
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOut,
-                    child: _buildControls(controller),
+              if (_seekHint != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(child: _buildSeekHint(_seekHint!)),
                   ),
                 ),
+              // 关闭键常驻：控制栏自己退场时也不能把退出口藏起来。
+              Positioned(
+                top: padding.top + 6,
+                left: 12,
+                child: _buildCloseButton(),
               ),
-          ],
+              if (controller != null && _ready)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible,
+                    child: AnimatedOpacity(
+                      opacity: _controlsVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      child: _buildControls(controller),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 常驻关闭键：深色玻璃圆钮，永远读得清。
+  Widget _buildCloseButton() {
+    return _hudGlassLayer(
+      child: LiquidGlass(
+        shape: const LiquidRoundedSuperellipse(borderRadius: 24),
+        shadows: _hudShadows,
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => Navigator.of(context).maybePop(),
+            child: const SizedBox(
+              width: 44,
+              height: 44,
+              child: Icon(
+                Icons.close_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -461,71 +516,78 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         final currentMs = position.inMilliseconds
             .clamp(0, duration.inMilliseconds)
             .toDouble();
-        return DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Color(0xCC000000)],
-            ),
-          ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(4, 16, 8, bottomInset + 6),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: _togglePlay,
-                  tooltip: value.isPlaying ? '暂停' : '播放',
-                  icon: Icon(
-                    value.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 26,
-                  ),
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      // 2px 的轨道太细，手指按住基本看不出位置，加到 4px
-                      trackHeight: 4,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 7,
+        return Padding(
+          padding: EdgeInsets.fromLTRB(12, 12, 12, bottomInset + 12),
+          // 进度条整体抬到一块暗色玻璃上：直接压在画面上时，浅色画面里的
+          // 白字与白轨道会糊成一片。
+          child: _hudGlassLayer(
+            child: LiquidGlass(
+              shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+              shadows: _hudShadows,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 2, 10, 2),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: _togglePlay,
+                      tooltip: value.isPlaying ? '暂停' : '播放',
+                      icon: Icon(
+                        value.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 26,
                       ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 14,
+                    ),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          // 2px 的轨道太细，手指按住基本看不出位置，加到 4px
+                          trackHeight: 4,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 7,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14,
+                          ),
+                          // 激活轨道用青瓷印泥色，在深色玻璃上仍是一眼可辨的进度
+                          activeTrackColor: AppTheme.primaryLightColor,
+                          inactiveTrackColor: Colors.white24,
+                          thumbColor: Colors.white,
+                          overlayColor: AppTheme.primaryLightColor.withValues(
+                            alpha: 0.16,
+                          ),
+                        ),
+                        child: Slider(
+                          value: maxMs <= 0 ? 0 : currentMs,
+                          max: maxMs <= 0 ? 1 : maxMs,
+                          // 拖动时先别让控制栏自己消失
+                          onChangeStart: (_) => _hideControlsTimer?.cancel(),
+                          onChanged: maxMs <= 0
+                              ? null
+                              : (next) => controller.seekTo(
+                                    Duration(milliseconds: next.round()),
+                                  ),
+                          onChangeEnd: (_) => _scheduleHideControls(),
+                        ),
                       ),
-                      activeTrackColor: Colors.white,
-                      inactiveTrackColor: Colors.white24,
-                      thumbColor: Colors.white,
                     ),
-                    child: Slider(
-                      value: maxMs <= 0 ? 0 : currentMs,
-                      max: maxMs <= 0 ? 1 : maxMs,
-                      // 拖动时先别让控制栏自己消失
-                      onChangeStart: (_) => _hideControlsTimer?.cancel(),
-                      onChanged: maxMs <= 0
-                          ? null
-                          : (next) => controller.seekTo(
-                                Duration(milliseconds: next.round()),
-                              ),
-                      onChangeEnd: (_) => _scheduleHideControls(),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${_format(position)} / ${_format(duration)}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 4),
+                    // 倍速：点一下换下一档，标签上直接写当前档位
+                    _buildSpeedButton(),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  '${_format(position)} / ${_format(duration)}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                // 倍速：点一下换下一档，标签上直接写当前档位
-                _buildSpeedButton(),
-              ],
+              ),
             ),
           ),
         );

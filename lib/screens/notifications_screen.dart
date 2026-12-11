@@ -10,6 +10,7 @@ import 'package:inkpaper/services/reminder_notification_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -129,71 +130,36 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
+    final maxWidth = ResponsiveUtils.getMaxContentWidth(context);
     return ResponsiveLayout(
-      mobile: _buildMobileLayout(context, isDarkMode),
-      tablet: _buildTabletLayout(context, isDarkMode),
-      desktop: _buildDesktopLayout(context, isDarkMode),
+      mobile: _buildLayout(context),
+      tablet: _buildLayout(context, maxWidth: maxWidth),
+      desktop: _buildLayout(context, maxWidth: maxWidth),
     );
   }
 
-  Widget _buildMobileLayout(BuildContext context, bool isDarkMode) => Scaffold(
-        backgroundColor: isDarkMode
-            ? AppTheme.darkBackgroundColor
-            : AppTheme.backgroundColor,
-        appBar: _buildResponsiveAppBar(context),
-        body: _buildNotificationsList(context, isDarkMode),
-      );
-
-  Widget _buildTabletLayout(BuildContext context, bool isDarkMode) => Scaffold(
-        backgroundColor: isDarkMode
-            ? AppTheme.darkBackgroundColor
-            : AppTheme.backgroundColor,
-        appBar: _buildResponsiveAppBar(context),
-        body: Center(
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: ResponsiveUtils.getMaxContentWidth(context),
+  /// 同一张素纸上的通知页：底纹由 [GlassScaffold] 负责，窄屏满宽、宽屏居中。
+  Widget _buildLayout(BuildContext context, {double? maxWidth}) {
+    final list = _buildNotificationsList(context);
+    return GlassScaffold(
+      appBar: _buildResponsiveAppBar(context),
+      body: maxWidth == null
+          ? list
+          : Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: list,
+              ),
             ),
-            child: _buildNotificationsList(context, isDarkMode),
-          ),
-        ),
-      );
-
-  Widget _buildDesktopLayout(BuildContext context, bool isDarkMode) => Scaffold(
-        backgroundColor: isDarkMode
-            ? AppTheme.darkBackgroundColor
-            : AppTheme.backgroundColor,
-        appBar: _buildResponsiveAppBar(context),
-        body: Center(
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: ResponsiveUtils.getMaxContentWidth(context),
-            ),
-            child: _buildNotificationsList(context, isDarkMode),
-          ),
-        ),
-      );
+    );
+  }
 
   PreferredSizeWidget _buildResponsiveAppBar(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final l10n = AppLocalizationsSimple.of(context);
 
-    return AppBar(
-      title: Text(
-        AppLocalizationsSimple.of(context)?.notificationCenter ?? '通知中心',
-        style: TextStyle(
-          fontSize: ResponsiveUtils.isMobile(context) ? 28 : 34,
-          fontWeight: FontWeight.w700,
-          color: isDarkMode
-              ? AppTheme.darkTextPrimaryColor
-              : AppTheme.textPrimaryColor,
-        ),
-      ),
-      centerTitle: false,
-      elevation: 0,
-      backgroundColor:
-          isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor,
+    return GlassScaffold.buildGlassAppBar(
+      context,
+      title: l10n?.notificationCenter ?? '通知中心',
       actions: [
         // 🎨 应用风格按钮
         if (!_isLoading) ...[
@@ -201,13 +167,12 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           TextButton(
             onPressed: () => _clearReadNotifications(context),
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.primaryColor,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
             ),
             child: Text(
-              AppLocalizationsSimple.of(context)?.clear ?? '清除',
+              l10n?.clear ?? '清除',
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -216,92 +181,69 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           TextButton(
             onPressed: () => _markAllAsRead(context),
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.primaryColor,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
             ),
             child: Text(
-              AppLocalizationsSimple.of(context)?.markAllRead ?? '全部已读',
+              l10n?.markAllRead ?? '全部已读',
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
         ],
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
       ],
     );
   }
 
-  Widget _buildNotificationsList(BuildContext context, bool isDarkMode) {
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
+  Widget _buildNotificationsList(BuildContext context) {
+    final l10n = AppLocalizationsSimple.of(context);
 
     if (_isLoading) {
-      return ColoredBox(
-        color: backgroundColor,
-        child: const Center(
-          child: SizedBox(
-            width: 32,
-            height: 32,
-            child: CircularProgressIndicator(
-              color: AppTheme.primaryColor,
-              strokeWidth: 3,
-            ),
+      return const Center(
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: CircularProgressIndicator(
+            color: AppTheme.primaryColor,
+            strokeWidth: 3,
           ),
         ),
       );
     }
 
     if (_unifiedNotifications.isEmpty) {
-      return ColoredBox(
-        color: backgroundColor,
-        child: Center(
-          child: FadeTransition(
-            opacity: _fadeAnimation,
+      final theme = Theme.of(context);
+      return Center(
+        child: FadeTransition(
+          opacity: _fadeAnimation,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                // 空状态图标
-                Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.darkCardColor
-                        : AppTheme.surfaceColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.fromBorderSide(
-                      AppTheme.hairlineBorder(isDarkMode),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.notifications_none_rounded,
-                    size: 40,
-                    color: isDarkMode
-                        ? AppTheme.darkTextTertiaryColor
-                        : AppTheme.textTertiaryColor,
-                  ),
+                const GlassIconBadge(
+                  icon: Icons.notifications_none_rounded,
+                  size: 80,
+                  iconSize: 38,
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 Text(
-                  AppLocalizationsSimple.of(context)?.noNotifications ?? '暂无通知',
-                  style: TextStyle(
-                    fontSize: 22,
+                  l10n?.noNotifications ?? '暂无通知',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: isDarkMode
-                        ? AppTheme.darkTextPrimaryColor
-                        : AppTheme.textPrimaryColor,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '您目前没有新的通知消息',
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: isDarkMode
-                        ? AppTheme.darkTextSecondaryColor
-                        : AppTheme.textSecondaryColor,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 13,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -321,64 +263,56 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       AppLocalizationsSimple.of(context)?.earlier ?? '更早',
     ];
 
-    return ColoredBox(
-      color: backgroundColor,
-      child: RefreshIndicator(
-        onRefresh: () => _refreshAllNotifications(context),
-        color: AppTheme.primaryColor,
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: ListView.builder(
-            padding: EdgeInsets.only(
-              top: ResponsiveUtils.responsiveSpacing(context, 12),
-              bottom: ResponsiveUtils.responsiveSpacing(context, 24),
-            ),
-            itemCount: groups.where(groupedNotifications.containsKey).length,
-            itemBuilder: (context, index) {
-              final group = groups
-                  .where(groupedNotifications.containsKey)
-                  .elementAt(index);
-              final notifications = groupedNotifications[group]!;
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 分组标题
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal:
-                          ResponsiveUtils.responsiveSpacing(context, 20),
-                      vertical: ResponsiveUtils.responsiveSpacing(context, 12),
-                    ),
-                    child: Text(
-                      group,
-                      style: TextStyle(
-                        fontSize:
-                            ResponsiveUtils.responsiveFontSize(context, 14),
-                        fontWeight: FontWeight.w600,
-                        color: isDarkMode
-                            ? AppTheme.darkTextSecondaryColor
-                            : AppTheme.textSecondaryColor,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                  // 该组的通知列表
-                  ...notifications.asMap().entries.map(
-                        (entry) => _buildUnifiedNotificationCard(
-                          context,
-                          entry.value,
-                          isDarkMode,
-                          index: entry.key,
-                        ),
-                      ),
-                  SizedBox(
-                    height: ResponsiveUtils.responsiveSpacing(context, 8),
-                  ),
-                ],
-              );
-            },
+    final theme = Theme.of(context);
+    return RefreshIndicator(
+      onRefresh: () => _refreshAllNotifications(context),
+      color: AppTheme.primaryColor,
+      child: FadeTransition(
+        opacity: _fadeAnimation,
+        child: ListView.builder(
+          padding: EdgeInsets.only(
+            top: ResponsiveUtils.responsiveSpacing(context, 12),
+            bottom: ResponsiveUtils.responsiveSpacing(context, 24),
           ),
+          itemCount: groups.where(groupedNotifications.containsKey).length,
+          itemBuilder: (context, index) {
+            final group =
+                groups.where(groupedNotifications.containsKey).elementAt(index);
+            final notifications = groupedNotifications[group]!;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 分组标题
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: ResponsiveUtils.responsiveSpacing(context, 20),
+                    vertical: ResponsiveUtils.responsiveSpacing(context, 12),
+                  ),
+                  child: Text(
+                    group,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontSize: ResponsiveUtils.responsiveFontSize(context, 13),
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurfaceVariant,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+                // 该组的通知列表
+                ...notifications.asMap().entries.map(
+                      (entry) => _buildUnifiedNotificationCard(
+                        context,
+                        entry.value,
+                        index: entry.key,
+                      ),
+                    ),
+                SizedBox(
+                  height: ResponsiveUtils.responsiveSpacing(context, 8),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -387,49 +321,35 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   /// 🎨 应用风格通知卡片（带滑动操作）
   Widget _buildUnifiedNotificationCard(
     BuildContext context,
-    UnifiedNotification notification,
-    bool isDarkMode, {
+    UnifiedNotification notification, {
     int index = 0,
   }) {
-    // 应用配色
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-
-    final surfaceColor = isDarkMode
-        ? AppTheme.darkSurfaceRaisedColor
-        : AppTheme.surfaceSubtleColor;
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
 
     // 🎨 根据通知类型选择颜色
     final Color accentColor;
-    final Color iconBgColor;
     if (notification.isReminder) {
       accentColor = AppTheme.accentColor;
-      iconBgColor = isDarkMode
-          ? AppTheme.accentColor.withValues(alpha: 0.2)
-          : AppTheme.accentColor.withValues(alpha: 0.15);
     } else {
-      accentColor = AppTheme.primaryColor;
-      iconBgColor = isDarkMode
-          ? AppTheme.primaryColor.withValues(alpha: 0.2)
-          : AppTheme.primaryColor.withValues(alpha: 0.15);
+      accentColor =
+          isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     }
 
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryTextColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
+    final textColor = theme.colorScheme.onSurface;
+    final secondaryTextColor = theme.colorScheme.onSurfaceVariant;
+    final margin = EdgeInsets.symmetric(
+      horizontal: ResponsiveUtils.responsiveSpacing(context, 16),
+      vertical: ResponsiveUtils.responsiveSpacing(context, 6),
+    );
 
     return Dismissible(
       key: Key(notification.id),
       direction: DismissDirection.endToStart,
       background: Container(
-        margin: EdgeInsets.symmetric(
-          horizontal: ResponsiveUtils.responsiveSpacing(context, 16),
-          vertical: ResponsiveUtils.responsiveSpacing(context, 6),
-        ),
+        margin: margin,
         decoration: BoxDecoration(
-          color: Colors.red.shade400,
+          color: AppTheme.errorColor,
           borderRadius: BorderRadius.circular(
             ResponsiveUtils.responsiveSpacing(context, 16),
           ),
@@ -440,7 +360,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         ),
         child: Icon(
           Icons.delete_outline_rounded,
-          color: Colors.white,
+          color: theme.colorScheme.onError,
           size: ResponsiveUtils.responsiveIconSize(context, 24),
         ),
       ),
@@ -478,153 +398,116 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             child: child,
           ),
         ),
-        child: Container(
-          margin: EdgeInsets.symmetric(
-            horizontal: ResponsiveUtils.responsiveSpacing(context, 16),
-            vertical: ResponsiveUtils.responsiveSpacing(context, 6),
-          ),
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            borderRadius: BorderRadius.circular(
+        child: Padding(
+          padding: margin,
+          child: PaperSurfaceCard(
+            borderRadius: ResponsiveUtils.responsiveSpacing(context, 16),
+            padding: EdgeInsets.all(
               ResponsiveUtils.responsiveSpacing(context, 16),
             ),
-            boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
-            border: Border.fromBorderSide(
-              AppTheme.hairlineBorder(isDarkMode),
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                _handleNotificationTap(context, notification);
-              },
-              borderRadius: BorderRadius.circular(
-                ResponsiveUtils.responsiveSpacing(context, 16),
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(
-                  ResponsiveUtils.responsiveSpacing(context, 16),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _handleNotificationTap(context, notification);
+            },
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 🎨 应用风格图标
+                GlassIconBadge(
+                  icon: _getNotificationIcon(notification),
+                  size: ResponsiveUtils.responsiveIconSize(context, 40),
+                  iconSize: ResponsiveUtils.responsiveIconSize(context, 20),
+                  color: notification.isRead ? secondaryTextColor : accentColor,
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 🎨 应用风格图标
-                    Container(
-                      width: ResponsiveUtils.responsiveIconSize(context, 48),
-                      height: ResponsiveUtils.responsiveIconSize(context, 48),
-                      decoration: BoxDecoration(
-                        color: notification.isRead ? surfaceColor : iconBgColor,
-                        borderRadius: BorderRadius.circular(
-                          ResponsiveUtils.responsiveSpacing(context, 12),
-                        ),
-                      ),
-                      child: Icon(
-                        _getNotificationIcon(notification),
-                        color: notification.isRead
-                            ? secondaryTextColor
-                            : accentColor,
-                        size: ResponsiveUtils.responsiveIconSize(context, 24),
-                      ),
-                    ),
 
-                    SizedBox(
-                      width: ResponsiveUtils.responsiveSpacing(context, 14),
-                    ),
+                SizedBox(
+                  width: ResponsiveUtils.responsiveSpacing(context, 12),
+                ),
 
-                    // 内容区域
-                    Expanded(
-                      child: Column(
+                // 内容区域
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 标题和时间
+                      Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // 标题和时间
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  notification.title,
-                                  style: TextStyle(
-                                    fontSize:
-                                        ResponsiveUtils.responsiveFontSize(
-                                      context,
-                                      16,
-                                    ),
-                                    fontWeight: notification.isRead
-                                        ? FontWeight.w500
-                                        : FontWeight.w600,
-                                    color: notification.isRead
-                                        ? secondaryTextColor
-                                        : textColor,
-                                    height: 1.3,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              SizedBox(
-                                width: ResponsiveUtils.responsiveSpacing(
+                          Expanded(
+                            child: Text(
+                              notification.title,
+                              style: TextStyle(
+                                fontSize: ResponsiveUtils.responsiveFontSize(
                                   context,
-                                  8,
+                                  16,
                                 ),
+                                fontWeight: notification.isRead
+                                    ? FontWeight.w500
+                                    : FontWeight.w600,
+                                color: notification.isRead
+                                    ? secondaryTextColor
+                                    : textColor,
+                                height: 1.3,
                               ),
-                              Text(
-                                _formatTimeAgo(notification.publishDate),
-                                style: TextStyle(
-                                  fontSize: ResponsiveUtils.responsiveFontSize(
-                                    context,
-                                    12,
-                                  ),
-                                  color: secondaryTextColor,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          SizedBox(
-                            height: ResponsiveUtils.responsiveSpacing(
-                              context,
-                              6,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-
-                          // 内容
+                          SizedBox(
+                            width:
+                                ResponsiveUtils.responsiveSpacing(context, 8),
+                          ),
                           Text(
-                            notification.content,
+                            _formatTimeAgo(notification.publishDate),
                             style: TextStyle(
                               fontSize: ResponsiveUtils.responsiveFontSize(
                                 context,
-                                14,
+                                12,
                               ),
                               color: secondaryTextColor,
-                              height: 1.4,
+                              fontWeight: FontWeight.w400,
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
-                    ),
 
-                    // 未读指示器
-                    if (!notification.isRead) ...[
                       SizedBox(
-                        width: ResponsiveUtils.responsiveSpacing(context, 8),
+                        height: ResponsiveUtils.responsiveSpacing(context, 6),
                       ),
-                      Container(
-                        width: ResponsiveUtils.responsiveIconSize(context, 10),
-                        height: ResponsiveUtils.responsiveIconSize(context, 10),
-                        decoration: BoxDecoration(
-                          color: accentColor,
-                          shape: BoxShape.circle,
+
+                      // 内容
+                      Text(
+                        notification.content,
+                        style: TextStyle(
+                          fontSize: ResponsiveUtils.responsiveFontSize(
+                            context,
+                            14,
+                          ),
+                          color: secondaryTextColor,
+                          height: 1.4,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+
+                // 未读指示器
+                if (!notification.isRead) ...[
+                  SizedBox(
+                    width: ResponsiveUtils.responsiveSpacing(context, 8),
+                  ),
+                  Container(
+                    width: ResponsiveUtils.responsiveIconSize(context, 10),
+                    height: ResponsiveUtils.responsiveIconSize(context, 10),
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -774,24 +657,18 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
-      builder: (context) {
-        final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
         return AlertDialog(
-          backgroundColor: isDarkMode ? AppTheme.darkCardColor : Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
           title: Text(
             AppLocalizationsSimple.of(context)?.clearReadNotifications ??
                 '清除已读通知',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w600,
-              color: isDarkMode
-                  ? AppTheme.darkTextPrimaryColor
-                  : AppTheme.textPrimaryColor,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           content: Text(
@@ -800,24 +677,20 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 '确定要清除 $readCount 条已读通知吗？此操作不可恢复。',
             style: TextStyle(
               fontSize: 14,
-              color: isDarkMode
-                  ? AppTheme.darkTextSecondaryColor
-                  : AppTheme.textSecondaryColor,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           actions: [
             TextButton(
               onPressed: () {
                 HapticFeedback.selectionClick();
-                Navigator.pop(context, false);
+                Navigator.pop(dialogContext, false);
               },
               child: Text(
                 '取消',
                 style: TextStyle(
                   fontSize: 16,
-                  color: isDarkMode
-                      ? AppTheme.primaryLightColor
-                      : AppTheme.primaryColor,
+                  color: theme.colorScheme.primary,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -825,13 +698,13 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             TextButton(
               onPressed: () {
                 HapticFeedback.mediumImpact();
-                Navigator.pop(context, true);
+                Navigator.pop(dialogContext, true);
               },
-              child: Text(
+              child: const Text(
                 '确定',
                 style: TextStyle(
                   fontSize: 16,
-                  color: Colors.red.shade400,
+                  color: AppTheme.errorColor,
                   fontWeight: FontWeight.w600,
                 ),
               ),

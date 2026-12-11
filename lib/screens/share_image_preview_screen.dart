@@ -13,6 +13,7 @@ import 'package:inkpaper/utils/image_utils.dart';
 import 'package:inkpaper/utils/share_image_widget.dart'; // 🔥 导入模板枚举
 import 'package:inkpaper/utils/share_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -195,6 +196,10 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
 
   // 🎨 构建预览内容
   Widget _buildPreviewContent(AppLocalizationsSimple? l10n) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final muted = theme.colorScheme.onSurfaceVariant;
     // 正在生成预览
     if (_isGeneratingPreview) {
       if (kDebugMode) {
@@ -204,22 +209,19 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+            CircularProgressIndicator(
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
             ),
             const SizedBox(height: 16),
             Text(
               l10n?.shareImageGeneratingPreview ?? '正在生成预览...',
-              style: const TextStyle(
-                color: AppTheme.textSecondaryColor,
-                fontSize: 14,
-              ),
+              style: TextStyle(color: muted, fontSize: 14),
             ),
             const SizedBox(height: 8),
             Text(
               l10n?.shareImageLoadingImages ?? '正在加载图片，请稍候...',
-              style: const TextStyle(
-                color: AppTheme.textTertiaryColor,
+              style: TextStyle(
+                color: muted.withValues(alpha: 0.7),
                 fontSize: 12,
               ),
             ),
@@ -258,18 +260,15 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(
+          Icon(
             Icons.error_outline,
             size: 48,
-            color: AppTheme.textTertiaryColor,
+            color: muted.withValues(alpha: 0.6),
           ),
           const SizedBox(height: 16),
           Text(
             l10n?.shareImageGenerationFailed ?? '图片生成失败',
-            style: const TextStyle(
-              color: AppTheme.textTertiaryColor,
-              fontSize: 16,
-            ),
+            style: TextStyle(color: muted, fontSize: 16),
           ),
         ],
       ),
@@ -278,117 +277,45 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
 
   // 🎨 显示模板选择器（参考备份样式 - 横向滚动）
   void _showTemplateSelector(AppLocalizationsSimple? l10n) {
-    showModalBottomSheet(
+    showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext dialogContext) {
-        final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-        final backgroundColor =
-            isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-
+      builder: (BuildContext sheetContext) {
         return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) =>
-              Container(
-            height: MediaQuery.of(context).size.height * 0.3, // 固定高度为30%
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
+          builder: (BuildContext context, StateSetter setModalState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GlassSectionHeader(
+                title: l10n?.shareImageChangeTemplate ?? '更换模板',
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
               ),
-            ),
-            child: Column(
-              children: [
-                // 顶部拖动条
-                Container(
-                  margin: const EdgeInsets.only(top: 12),
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.darkDividerColor
-                        : AppTheme.dividerColor,
-                    borderRadius: BorderRadius.circular(2),
+              // 模板网格（横向滚动）
+              SizedBox(
+                height: 148,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  children: [
+                    for (final template in ShareTemplateStyle.values) ...[
+                      _buildTemplateCard(template, setModalState, l10n),
+                      const SizedBox(width: 12),
+                    ],
+                  ],
+                ),
+              ),
+              // 确定按钮
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: GlassPrimaryButton(
+                    label: '确定',
+                    minimumSize: const Size(0, 42),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
                   ),
                 ),
-
-                // 模板网格（横向滚动）
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _buildTemplateCard(
-                            ShareTemplateStyle.simple,
-                            setModalState,
-                            l10n,
-                          ),
-                          const SizedBox(width: 12),
-                          _buildTemplateCard(
-                            ShareTemplateStyle.card,
-                            setModalState,
-                            l10n,
-                          ),
-                          const SizedBox(width: 12),
-                          _buildTemplateCard(
-                            ShareTemplateStyle.gradient,
-                            setModalState,
-                            l10n,
-                          ),
-                          const SizedBox(width: 12),
-                          _buildTemplateCard(
-                            ShareTemplateStyle.minimal,
-                            setModalState,
-                            l10n,
-                          ),
-                          const SizedBox(width: 12),
-                          _buildTemplateCard(
-                            ShareTemplateStyle.magazine,
-                            setModalState,
-                            l10n,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 确定按钮
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryColor,
-                        foregroundColor:
-                            Theme.of(context).colorScheme.onPrimary,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text(
-                        '确定',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -421,7 +348,63 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
         break;
     }
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final isSelected = _currentTemplate == template;
+
+    final card = PaperSurfaceCard(
+      padding: EdgeInsets.zero,
+      child: SizedBox(
+        width: 100,
+        height: 140,
+        child: Column(
+          children: [
+            // 模板预览
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _getTemplatePreviewColor(template),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.fromBorderSide(
+                      AppTheme.hairlineBorder(isDarkMode),
+                    ),
+                  ),
+                  child: Center(
+                    child: _getTemplatePreviewContent(template),
+                  ),
+                ),
+              ),
+            ),
+
+            // 模板名称和选中标记
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (isSelected)
+                    Icon(Icons.check_circle_rounded, color: accent, size: 13),
+                  if (isSelected) const SizedBox(width: 4),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.normal,
+                      color: isSelected
+                          ? accent
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
 
     return GestureDetector(
       onTap: () {
@@ -434,66 +417,23 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
         // 重新生成预览
         _generatePreview();
       },
+      // 选中模板用青瓷发丝描边 + 淡青瓷底带标出。外层容器类型、圆角与
+      // 1.5px 间隙在选中前后保持不变，只切换描边与底色，避免重建子树。
       child: Container(
-        width: 100,
-        height: 140,
+        padding: const EdgeInsets.all(1.5),
         decoration: BoxDecoration(
-          color: isDarkMode
-              ? AppTheme.darkSurfaceColor
-              : AppTheme.surfaceSubtleColor,
-          borderRadius: BorderRadius.circular(8),
+          color: isSelected
+              ? accent.withValues(alpha: isDarkMode ? 0.1 : 0.05)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: isSelected
-                ? AppTheme.primaryColor
-                : (isDarkMode
-                    ? AppTheme.darkDividerColor
-                    : AppTheme.dividerColor),
-            width: isSelected ? 2 : 1,
+                ? accent.withValues(alpha: 0.55)
+                : Colors.transparent,
+            width: 1.25,
           ),
         ),
-        child: Column(
-          children: [
-            // 模板预览
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _getTemplatePreviewColor(template),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Center(
-                  child: _getTemplatePreviewContent(template),
-                ),
-              ),
-            ),
-
-            // 模板名称和选中标记
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (isSelected)
-                    const Icon(
-                      Icons.check_circle,
-                      color: AppTheme.primaryColor,
-                      size: 14,
-                    ),
-                  if (isSelected) const SizedBox(width: 4),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight:
-                          isSelected ? FontWeight.w500 : FontWeight.normal,
-                      color: isSelected ? AppTheme.primaryColor : null,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        child: card,
       ),
     );
   }
@@ -661,35 +601,28 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
 
     // 显示加载对话框
     unawaited(
-      showDialog(
+      showGlassDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => Dialog(
-          backgroundColor: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? AppTheme.darkCardColor
-                  : AppTheme.surfaceColor,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 16),
-                Text(
+        builder: (dialogContext) => AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.4),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
                   savingText,
                   style: TextStyle(
-                    fontSize: 16,
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? AppTheme.darkTextPrimaryColor
-                        : AppTheme.textPrimaryColor,
+                    fontSize: 14,
+                    color: Theme.of(dialogContext).colorScheme.onSurface,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -747,59 +680,39 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
     final initialFontSize = _fontSize; // 记录初始值
     var currentFontSize = _fontSize; // 🔥 弹窗内部的字体大小状态
 
-    showModalBottomSheet(
+    void finishAndClose() {
+      _debounceTimer?.cancel();
+      if (_fontSize != initialFontSize) {
+        _generatePreview();
+      }
+    }
+
+    showGlassBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext dialogContext) {
-        final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-        final backgroundColor =
-            isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-
+      builder: (BuildContext sheetContext) {
         return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) =>
-              PopScope(
-            onPopInvokedWithResult: (didPop, result) {
-              // 关闭时触发最后一次生成
-              _debounceTimer?.cancel();
-              if (_fontSize != initialFontSize) {
-                _generatePreview();
-              }
-            },
-            child: Container(
-              height: 240, // 🔧 增加高度避免溢出
-              decoration: BoxDecoration(
-                color: backgroundColor,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
-              child: Column(
-                children: [
-                  // 顶部拖动条
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: isDarkMode
-                          ? AppTheme.darkDividerColor
-                          : AppTheme.dividerColor,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // 标题和说明
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
+          builder: (BuildContext context, StateSetter setModalState) {
+            final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+            final accent =
+                isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+            final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+            return PopScope(
+              onPopInvokedWithResult: (didPop, result) {
+                // 关闭时触发最后一次生成
+                finishAndClose();
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 标题和说明
+                    Row(
                       children: [
-                        const Icon(
-                          Icons.text_fields,
-                          color: AppTheme.primaryColor,
-                          size: 24,
+                        const GlassIconBadge(
+                          icon: Icons.text_fields_rounded,
+                          size: 30,
+                          iconSize: 17,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -809,11 +722,10 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
                               Text(
                                 l10n?.shareImageFontSizeTitle ?? '字体大小',
                                 style: TextStyle(
-                                  fontSize: 18,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.w600,
-                                  color: isDarkMode
-                                      ? AppTheme.darkTextPrimaryColor
-                                      : AppTheme.textPrimaryColor,
+                                  color:
+                                      Theme.of(context).colorScheme.onSurface,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -821,9 +733,7 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
                                 l10n?.shareImageFontSizeDesc ?? '调整分享图片中的文字大小',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: isDarkMode
-                                      ? AppTheme.darkTextSecondaryColor
-                                      : AppTheme.textSecondaryColor,
+                                  color: muted,
                                 ),
                               ),
                             ],
@@ -836,71 +746,62 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
                             vertical: 8,
                           ),
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                            color: accent.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
                             '${currentFontSize.toInt()}px',
-                            style: const TextStyle(
-                              fontSize: 16,
+                            style: TextStyle(
+                              fontSize: 15,
                               fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryColor,
+                              color: accent,
                             ),
                           ),
                         ),
                       ],
                     ),
-                  ),
 
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 16),
 
-                  // 字体大小滑块
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
+                    // 字体大小滑块
+                    Row(
                       children: [
-                        Icon(
-                          Icons.text_decrease,
-                          size: 20,
-                          color: isDarkMode
-                              ? AppTheme.darkTextSecondaryColor
-                              : AppTheme.textSecondaryColor,
-                        ),
+                        Icon(Icons.text_decrease, size: 20, color: muted),
                         Expanded(
-                          child: Slider(
-                            value: currentFontSize,
-                            min: 12,
-                            max: 24,
-                            divisions: 12,
-                            activeColor: AppTheme.primaryColor,
-                            label: '${currentFontSize.toInt()}px',
-                            onChanged: (value) {
-                              // 🔥 更新弹窗内部状态
-                              setModalState(() {
-                                currentFontSize = value;
-                              });
-                              // 🔥 同时更新外部状态（立即预览）
-                              _updateFontSizeWithDebounce(value);
-                            },
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              activeTrackColor: accent,
+                              thumbColor: accent,
+                              inactiveTrackColor: accent.withValues(
+                                alpha: 0.2,
+                              ),
+                              overlayColor: accent.withValues(alpha: 0.14),
+                            ),
+                            child: Slider(
+                              value: currentFontSize,
+                              min: 12,
+                              max: 24,
+                              divisions: 12,
+                              label: '${currentFontSize.toInt()}px',
+                              onChanged: (value) {
+                                // 🔥 更新弹窗内部状态
+                                setModalState(() {
+                                  currentFontSize = value;
+                                });
+                                // 🔥 同时更新外部状态（立即预览）
+                                _updateFontSizeWithDebounce(value);
+                              },
+                            ),
                           ),
                         ),
-                        Icon(
-                          Icons.text_increase,
-                          size: 24,
-                          color: isDarkMode
-                              ? AppTheme.darkTextSecondaryColor
-                              : AppTheme.textSecondaryColor,
-                        ),
+                        Icon(Icons.text_increase, size: 24, color: muted),
                       ],
                     ),
-                  ),
 
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 14),
 
-                  // 快捷按钮
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
+                    // 快捷按钮
+                    Row(
                       children: [
                         Expanded(
                           child: OutlinedButton(
@@ -911,101 +812,62 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
                               _updateFontSizeWithDebounce(20);
                             },
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: AppTheme.primaryColor,
+                              foregroundColor: accent,
                               side: BorderSide(
-                                color: AppTheme.primaryColor
-                                    .withValues(alpha: 0.3),
+                                color: accent.withValues(alpha: 0.3),
                               ),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
-                            child: Text(l10n?.shareImageFontSizeReset ?? '重置'),
+                            child: Text(
+                              l10n?.shareImageFontSizeReset ?? '重置',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: ElevatedButton(
-                            onPressed: () {
-                              _debounceTimer?.cancel();
-                              Navigator.pop(context);
-                              if (_fontSize != initialFontSize) {
-                                _generatePreview();
-                              }
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryColor,
-                              foregroundColor:
-                                  Theme.of(context).colorScheme.onPrimary,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: Text(l10n?.shareImageFontSizeDone ?? '完成'),
+                          child: GlassPrimaryButton(
+                            label: l10n?.shareImageFontSizeDone ?? '完成',
+                            minimumSize: const Size(0, 46),
+                            onPressed: () => Navigator.of(sheetContext).pop(),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     ).then((_) {
       // 弹窗关闭时，确保生成最终预览
-      _debounceTimer?.cancel();
-      if (_fontSize != initialFontSize) {
-        _generatePreview();
-      }
+      finishAndClose();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    // 🔍 调试：build 方法被调用
-
     // 🌍 获取国际化对象（使用回退机制）
     final l10n = AppLocalizationsSimple.of(context);
 
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.shareImageTitle ?? '分享图片',
         leading: IconButton(
-          icon: Icon(
-            Icons.close,
-            color: isDarkMode
-                ? AppTheme.darkTextPrimaryColor
-                : AppTheme.textPrimaryColor,
-          ),
+          icon: const Icon(Icons.close_rounded),
+          tooltip: l10n?.close ?? '关闭',
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          l10n?.shareImageTitle ?? '分享图片',
-          style: TextStyle(
-            color: isDarkMode
-                ? AppTheme.darkTextPrimaryColor
-                : AppTheme.textPrimaryColor,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        centerTitle: true,
         actions: [
           // 🎨 更多按钮 - 字体大小调整
           IconButton(
-            icon: Icon(
-              Icons.more_vert,
-              color: isDarkMode
-                  ? AppTheme.darkTextPrimaryColor
-                  : AppTheme.textPrimaryColor,
-            ),
+            icon: const Icon(Icons.more_vert_rounded),
             onPressed: () => _showFontSizeSettings(l10n),
             tooltip: l10n?.shareImageFontSettings ?? '字体设置',
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(
@@ -1015,89 +877,40 @@ class _ShareImagePreviewScreenState extends State<ShareImagePreviewScreen> {
             child: _buildPreviewContent(l10n),
           ),
 
-          // 移除初始界面的模板选择区域，只在弹出界面中显示
-
-          // 底部操作栏
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDarkMode
-                  ? AppTheme.darkSurfaceColor
-                  : AppTheme.surfaceColor,
-              border: Border(
-                top: BorderSide(
-                  color: isDarkMode
-                      ? AppTheme.darkDividerColor
-                      : AppTheme.dividerColor,
-                  width: 0.5,
+          // 底部操作栏：素纸底条，按钮在纸面上各占一个落点。
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: PaperSurfaceCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    GlassPill(
+                      icon: Icons.auto_awesome_mosaic_outlined,
+                      label: l10n?.shareImageChangeTemplate ?? '更换模板',
+                      onTap: () => _showTemplateSelector(l10n),
+                    ),
+                    GlassPill(
+                      icon: Icons.ios_share_rounded,
+                      label: l10n?.shareImageShare ?? '分享',
+                      onTap: _shareImage,
+                    ),
+                    GlassPrimaryButton(
+                      label: l10n?.shareImageSave ?? '保存',
+                      minimumSize: const Size(0, 40),
+                      onPressed: _saveImage,
+                    ),
+                  ],
                 ),
               ),
-            ),
-            child: Row(
-              children: [
-                // 🎨 更换模板按钮
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => _showTemplateSelector(l10n),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDarkMode
-                          ? AppTheme.darkCardColor
-                          : AppTheme.surfaceSubtleColor,
-                      foregroundColor: AppTheme.primaryColor,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        side: BorderSide(
-                          color: isDarkMode
-                              ? AppTheme.darkDividerColor
-                              : AppTheme.dividerColor,
-                        ),
-                      ),
-                    ),
-                    child: Text(l10n?.shareImageChangeTemplate ?? '更换模板'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // 保存图片按钮
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _saveImage,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: Text(l10n?.shareImageSave ?? '保存'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // 分享按钮
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _shareImage,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDarkMode
-                          ? AppTheme.darkCardColor
-                          : AppTheme.surfaceSubtleColor,
-                      foregroundColor: AppTheme.primaryColor,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        side: BorderSide(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.3),
-                        ),
-                      ),
-                    ),
-                    child: Text(l10n?.shareImageShare ?? '分享'),
-                  ),
-                ),
-              ],
             ),
           ),
         ],
