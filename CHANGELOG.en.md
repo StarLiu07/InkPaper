@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- **Random Review**: Notes stack into a swipeable deck; swipe for the next card, step back, or replay the batch.
+- **Random Review**: Swipe through a stack of notes, revisit the previous card, or replay the batch.
 - **Paper backdrop**: Contour lines are gone, leaving a cleaner paper ground.
 
 ### Fixed
