@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:intl/intl.dart';
 
@@ -69,7 +70,6 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
     }
 
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -78,20 +78,12 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
     // 卡片外观对齐列表里的笔记卡片：不用品牌绿描边，时间也是那套次级灰
     final timestampColor =
         isDarkMode ? const Color(0xFF8E8E93) : const Color(0xFF949494);
-    final borderColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.05);
     final multiple = widget.notes.length > 1;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: Material(
-        color: cardColor,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: borderColor, width: 0.5),
-        ),
+      child: PaperSurfaceCard(
+        padding: EdgeInsets.zero,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

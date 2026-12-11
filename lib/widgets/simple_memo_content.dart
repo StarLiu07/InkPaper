@@ -402,28 +402,32 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
             p: AppTextStyles.bodyLarge(
               context,
               height: 1.6,
-              color: isDarkMode ? const Color(0xFFE4E1DA) : Colors.black87,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
             ),
             code: AppTextStyles.bodyMedium(
               context,
-              color: isDarkMode ? Colors.white : Colors.black87,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
             ).copyWith(
               backgroundColor: isDarkMode
-                  ? const Color(0xFF2C2C2C)
-                  : const Color(0xFFF5F5F5),
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor,
               fontFamily: 'SF Mono',
             ),
             codeblockDecoration: BoxDecoration(
               color: isDarkMode
-                  ? const Color(0xFF2C2C2C)
-                  : const Color(0xFFF5F5F5),
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor,
               borderRadius: BorderRadius.circular(8),
             ),
             codeblockPadding: const EdgeInsets.all(12),
             blockquote: TextStyle(
               color: isDarkMode
-                  ? const Color(0xFFE4E1DA)
-                  : const Color(0xFF343A32),
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textSecondaryColor,
               height: 1.58,
             ),
             blockquoteDecoration: BoxDecoration(
@@ -452,42 +456,54 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
               context,
               widget.compactHeadings ? 17 : 19,
               fontWeight: FontWeight.bold,
-              color: isDarkMode ? Colors.white : Colors.black,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
               height: widget.compactHeadings ? 1.36 : 1.34,
             ),
             h2: AppTextStyles.custom(
               context,
               widget.compactHeadings ? 16 : 18,
               fontWeight: FontWeight.bold,
-              color: isDarkMode ? Colors.white : Colors.black,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
               height: widget.compactHeadings ? 1.38 : 1.36,
             ),
             h3: AppTextStyles.custom(
               context,
               widget.compactHeadings ? 15.5 : 17,
               fontWeight: FontWeight.w600,
-              color: isDarkMode ? Colors.white : Colors.black,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
               height: 1.4,
             ),
             h4: AppTextStyles.custom(
               context,
               widget.compactHeadings ? 15 : 16,
               fontWeight: FontWeight.w600,
-              color: isDarkMode ? Colors.white : Colors.black,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
               height: 1.42,
             ),
             h5: AppTextStyles.custom(
               context,
               widget.compactHeadings ? 15 : 15.5,
               fontWeight: FontWeight.w600,
-              color: isDarkMode ? Colors.white : Colors.black,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
               height: 1.44,
             ),
             h6: AppTextStyles.custom(
               context,
               15,
               fontWeight: FontWeight.w600,
-              color: isDarkMode ? Colors.white70 : Colors.black87,
+              color: isDarkMode
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textSecondaryColor,
               height: 1.45,
             ),
             a: TextStyle(
@@ -498,16 +514,22 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
               fontWeight: FontWeight.w500,
             ),
             listBullet: TextStyle(
-              color: isDarkMode ? Colors.grey[400] : Colors.grey[700],
+              color: isDarkMode
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textSecondaryColor,
             ),
             // 🎯 已完成任务的文字样式（删除线 + 颜色变浅，保持相同垂直对齐）
             del: AppTextStyles.bodyLarge(
               context,
               height: 1.6,
-              color: isDarkMode ? Colors.grey[500] : Colors.grey[400],
+              color: isDarkMode
+                  ? AppTheme.darkTextTertiaryColor
+                  : AppTheme.textTertiaryColor,
             ).copyWith(
               decoration: TextDecoration.lineThrough,
-              decorationColor: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+              decorationColor: isDarkMode
+                  ? AppTheme.darkTextTertiaryColor
+                  : AppTheme.textTertiaryColor,
               decorationThickness: 2,
               leadingDistribution: TextLeadingDistribution.even, // 确保垂直居中
             ),
@@ -515,13 +537,17 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
             checkbox: AppTextStyles.bodyLarge(
               context,
               height: 1.6,
-              color: isDarkMode ? const Color(0xFFE4E1DA) : Colors.black87,
+              color: isDarkMode
+                  ? AppTheme.darkTextPrimaryColor
+                  : AppTheme.textPrimaryColor,
             ).copyWith(
               leadingDistribution: TextLeadingDistribution.even, // 确保垂直居中
             ),
             tableBody: AppTextStyles.bodyLarge(
               context,
-              color: isDarkMode ? Colors.grey[300] : Colors.black87,
+              color: isDarkMode
+                  ? AppTheme.darkTextSecondaryColor
+                  : AppTheme.textPrimaryColor,
             ),
           ),
           imageBuilder: (uri, title, alt) =>
@@ -561,14 +587,14 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          if (Theme.of(context).brightness == Brightness.dark)
+                          if (isDarkMode)
                             AppTheme.darkCardColor.withValues(alpha: 0)
                           else
-                            Colors.white.withValues(alpha: 0),
-                          if (Theme.of(context).brightness == Brightness.dark)
+                            AppTheme.surfaceColor.withValues(alpha: 0),
+                          if (isDarkMode)
                             AppTheme.darkCardColor
                           else
-                            Colors.white,
+                            AppTheme.surfaceColor,
                         ],
                       ),
                     ),
@@ -640,18 +666,28 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
               errorBuilder: (context, error, stackTrace) => Container(
                 height: 200,
                 padding: const EdgeInsets.all(16),
-                color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
+                color: isDarkMode
+                    ? AppTheme.darkSurfaceRaisedColor
+                    : AppTheme.surfaceSubtleColor,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.broken_image, color: Colors.grey[600], size: 48),
+                    Icon(
+                      Icons.broken_image,
+                      color: isDarkMode
+                          ? AppTheme.darkTextTertiaryColor
+                          : AppTheme.textTertiaryColor,
+                      size: 48,
+                    ),
                     const SizedBox(height: 8),
                     Text(
                       AppLocalizationsSimple.of(context)?.imageLoadError ??
                           '图片加载失败',
                       style: AppTextStyles.bodySmall(
                         context,
-                        color: Colors.grey[600],
+                        color: isDarkMode
+                            ? AppTheme.darkTextTertiaryColor
+                            : AppTheme.textTertiaryColor,
                       ),
                     ),
                   ],
@@ -705,13 +741,17 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                     return Container(
                       height: 200,
                       padding: const EdgeInsets.all(16),
-                      color: (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
+                      color: (isDarkMode
+                          ? AppTheme.darkSurfaceRaisedColor
+                          : AppTheme.surfaceSubtleColor),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             Icons.broken_image,
-                            color: Colors.grey[600],
+                            color: isDarkMode
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             size: 48,
                           ),
                           const SizedBox(height: 8),
@@ -721,7 +761,9 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                                 '图片加载失败',
                             style: AppTextStyles.bodySmall(
                               context,
-                              color: Colors.grey[600],
+                              color: isDarkMode
+                                  ? AppTheme.darkTextTertiaryColor
+                                  : AppTheme.textTertiaryColor,
                             ),
                           ),
                         ],
@@ -763,13 +805,17 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                 return Container(
                   height: 200,
                   padding: const EdgeInsets.all(16),
-                  color: (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
+                  color: (isDarkMode
+                      ? AppTheme.darkSurfaceRaisedColor
+                      : AppTheme.surfaceSubtleColor),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
                         Icons.broken_image,
-                        color: Colors.grey[600],
+                        color: isDarkMode
+                            ? AppTheme.darkTextTertiaryColor
+                            : AppTheme.textTertiaryColor,
                         size: 48,
                       ),
                       const SizedBox(height: 8),
@@ -778,7 +824,9 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                             '图片路径已失效',
                         style: AppTextStyles.bodySmall(
                           context,
-                          color: Colors.grey[600],
+                          color: isDarkMode
+                              ? AppTheme.darkTextTertiaryColor
+                              : AppTheme.textTertiaryColor,
                         ),
                       ),
                     ],
@@ -800,7 +848,9 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
           if (!snapshot.hasData) {
             return Container(
               height: 200,
-              color: (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
+              color: (isDarkMode
+                  ? AppTheme.darkSurfaceRaisedColor
+                  : AppTheme.surfaceSubtleColor),
               child: const Center(
                 child: SizedBox(
                   width: 24,
@@ -836,13 +886,17 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                     return Container(
                       height: 200,
                       padding: const EdgeInsets.all(16),
-                      color: (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
+                      color: (isDarkMode
+                          ? AppTheme.darkSurfaceRaisedColor
+                          : AppTheme.surfaceSubtleColor),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             Icons.broken_image,
-                            color: Colors.grey[600],
+                            color: isDarkMode
+                                ? AppTheme.darkTextTertiaryColor
+                                : AppTheme.textTertiaryColor,
                             size: 48,
                           ),
                           const SizedBox(height: 8),
@@ -851,7 +905,9 @@ class _SimpleMemoContentState extends State<SimpleMemoContent> {
                                 '图片不存在',
                             style: AppTextStyles.bodySmall(
                               context,
-                              color: Colors.grey[600],
+                              color: isDarkMode
+                                  ? AppTheme.darkTextTertiaryColor
+                                  : AppTheme.textTertiaryColor,
                             ),
                           ),
                         ],
@@ -972,13 +1028,17 @@ class ReferenceLinkBuilder extends MarkdownElementBuilder {
     final baseStyle =
         preferredStyle ?? parentStyle ?? DefaultTextStyle.of(context).style;
     final textColor = isMissing
-        ? (isDarkMode ? const Color(0xFF969696) : const Color(0xFF80857C))
+        ? (isDarkMode
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor)
         : primary;
     final borderColor = isMissing
-        ? (isDarkMode ? Colors.white24 : Colors.black12)
+        ? AppTheme.hairlineColor(isDarkMode)
         : primary.withValues(alpha: isDarkMode ? 0.34 : 0.22);
     final backgroundColor = isMissing
-        ? (isDarkMode ? Colors.white10 : const Color(0xFFF3F4F1))
+        ? (isDarkMode
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor)
         : primary.withValues(alpha: isDarkMode ? 0.14 : 0.08);
 
     return Padding(
@@ -1075,7 +1135,9 @@ class _RemoteImagePreview extends StatelessWidget {
         }
         return Container(
           height: 200,
-          color: (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
+          color: (isDarkMode
+              ? AppTheme.darkSurfaceRaisedColor
+              : AppTheme.surfaceSubtleColor),
           child: const Center(
             child: SizedBox(
               width: 24,
