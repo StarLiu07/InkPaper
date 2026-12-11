@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/home_tag_filter.dart';
 import 'package:inkpaper/utils/tag_input_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 
 /// 首页标签屏蔽的选择页。
@@ -23,6 +23,10 @@ class HomeTagFilterScreen extends StatefulWidget {
 typedef _TagEntry = ({String tag, int count});
 
 class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
+  /// 一个纸面分组最多容纳的行数。列表仍按组懒加载，标签很多时也不会
+  /// 一次性建出几百行。
+  static const int _groupSize = 12;
+
   final TextEditingController _searchController = TextEditingController();
   bool _loading = true;
   List<_TagEntry> _tags = const <_TagEntry>[];
@@ -109,15 +113,20 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
     }
   }
 
+  /// 按固定行数切成纸面分组，保持原有排序。
+  List<List<_TagEntry>> _chunk(List<_TagEntry> entries) {
+    final groups = <List<_TagEntry>>[];
+    for (var start = 0; start < entries.length; start += _groupSize) {
+      final end = start + _groupSize < entries.length
+          ? start + _groupSize
+          : entries.length;
+      groups.add(entries.sublist(start, end));
+    }
+    return groups;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = Theme.of(context).colorScheme.surface;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryTextColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
     final provider = Provider.of<AppProvider>(context);
 
     // 已屏蔽但库里已经删干净的标签也要留在列表里，否则用户永远取消不掉。
@@ -136,63 +145,43 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
         : all
             .where((entry) => entry.tag.toLowerCase().contains(query))
             .toList();
+    final groups = _chunk(visible);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back,
-            size: 20,
-            color:
-                isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
-          ),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          '首页标签屏蔽',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-            color: textColor,
-          ),
-        ),
-        centerTitle: true,
-      ),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(context, title: '首页标签屏蔽'),
       body: SafeArea(
         child: Column(
           children: [
-            _buildIntro(secondaryTextColor),
-            _buildSearchField(isDarkMode),
-            _buildSummary(
-              hiddenCount: hidden.length,
-              textColor: textColor,
-              secondaryTextColor: secondaryTextColor,
-            ),
+            _buildIntro(context),
+            _buildSearchField(context),
+            _buildSummary(context, hiddenCount: hidden.length),
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : visible.isEmpty
-                      ? _buildEmptyState(secondaryTextColor)
+                      ? _buildEmptyState(context)
                       : ListView.builder(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                          itemCount: visible.length,
-                          itemBuilder: (context, index) {
-                            final entry = visible[index];
-                            return _buildTagRow(
-                              entry: entry,
-                              selected: hidden.contains(entry.tag),
-                              blockingParent:
-                                  _blockingParent(entry.tag, hidden),
-                              isDarkMode: isDarkMode,
-                              textColor: textColor,
-                              secondaryTextColor: secondaryTextColor,
-                            );
-                          },
+                          itemCount: groups.length,
+                          itemBuilder: (context, index) => Padding(
+                            padding: EdgeInsets.only(
+                              bottom: index == groups.length - 1 ? 0 : 10,
+                            ),
+                            child: PaperGroupContainer(
+                              children: [
+                                for (final entry in groups[index])
+                                  _buildTagRow(
+                                    context,
+                                    entry: entry,
+                                    selected: hidden.contains(entry.tag),
+                                    blockingParent: _blockingParent(
+                                      entry.tag,
+                                      hidden,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
             ),
           ],
@@ -201,85 +190,106 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
     );
   }
 
-  Widget _buildIntro(Color secondaryTextColor) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-      child: Text(
-        '被屏蔽标签的笔记不会出现在首页信息流。搜索、标签页、AI 洞察和随机回顾不受影响。',
-        style: TextStyle(
-          fontSize: 13,
-          height: 1.5,
-          color: secondaryTextColor,
-        ),
-      ),
-    );
-  }
+  Widget _buildIntro(BuildContext context) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
 
-  Widget _buildSearchField(bool isDarkMode) {
-    final fillColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.06)
-        : const Color(0xFFF2F2F5);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      child: TextField(
-        controller: _searchController,
-        style: TextStyle(
-          fontSize: 15,
-          color: isDarkMode ? Colors.white : Colors.black87,
-        ),
-        onChanged: (value) => setState(() => _query = value),
-        decoration: InputDecoration(
-          hintText: '搜索标签',
-          hintStyle: TextStyle(
-            fontSize: 15,
-            color: isDarkMode ? Colors.grey[500] : Colors.grey[500],
-          ),
-          prefixIcon: Icon(
-            Icons.search,
-            size: 20,
-            color: isDarkMode ? Colors.grey[400] : Colors.grey[500],
-          ),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  color: isDarkMode ? Colors.grey[400] : Colors.grey[500],
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _query = '');
-                  },
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: PaperSurfaceCard(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            const GlassIconBadge(
+              icon: Icons.visibility_off_outlined,
+              size: 26,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '被屏蔽标签的笔记不会出现在首页信息流。搜索、标签页、AI 洞察和随机回顾不受影响。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.55,
+                  color: secondary,
                 ),
-          filled: true,
-          fillColor: fillColor,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide.none,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchField(BuildContext context) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final textColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final tertiary = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: PaperSurfaceCard(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: TextField(
+          controller: _searchController,
+          style: TextStyle(fontSize: 15, color: textColor),
+          onChanged: (value) => setState(() => _query = value),
+          decoration: InputDecoration(
+            hintText: '搜索标签',
+            hintStyle: TextStyle(fontSize: 15, color: tertiary),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: tertiary,
+            ),
+            prefixIconConstraints: const BoxConstraints(minWidth: 28),
+            suffixIcon: _query.isEmpty
+                ? null
+                : GestureDetector(
+                    onTap: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
+                    child: Icon(Icons.cancel, size: 17, color: tertiary),
+                  ),
+            suffixIconConstraints: const BoxConstraints(minWidth: 28),
+            filled: false,
+            fillColor: Colors.transparent,
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 6),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildSummary({
-    required int hiddenCount,
-    required Color textColor,
-    required Color secondaryTextColor,
-  }) {
+  Widget _buildSummary(BuildContext context, {required int hiddenCount}) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final accent = AppTheme.buttonBackgroundColor(isDark: isDarkMode);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
       child: Row(
         children: [
           Text(
             hiddenCount == 0 ? '未屏蔽任何标签' : '已屏蔽 $hiddenCount 个标签',
-            style: TextStyle(fontSize: 13, color: secondaryTextColor),
+            style: TextStyle(fontSize: 13, color: secondary),
           ),
           const Spacer(),
           if (hiddenCount > 0)
             TextButton(
               onPressed: _clearAll,
               style: TextButton.styleFrom(
+                foregroundColor: accent,
                 minimumSize: Size.zero,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -291,94 +301,119 @@ class _HomeTagFilterScreenState extends State<HomeTagFilterScreen> {
     );
   }
 
-  Widget _buildTagRow({
+  Widget _buildTagRow(
+    BuildContext context, {
     required _TagEntry entry,
     required bool selected,
     required String? blockingParent,
-    required bool isDarkMode,
-    required Color textColor,
-    required Color secondaryTextColor,
   }) {
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppTheme.buttonBackgroundColor(isDark: isDarkMode);
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final muted = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
+    final blocked = blockingParent != null;
+    final l10n = AppLocalizationsSimple.of(context) ??
+        AppLocalizationsSimple(Localizations.localeOf(context));
+
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: blockingParent == null ? () => _toggleTag(entry.tag) : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            Icon(
-              blockingParent != null
-                  ? Icons.lock_outline_rounded
-                  : selected
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-              size: 22,
-              color: selected || blockingParent != null
-                  ? accent
-                  : secondaryTextColor.withValues(alpha: 0.5),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '#${entry.tag}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: textColor,
-                    ),
-                  ),
-                  if (blockingParent != null)
+      onTap: blocked ? null : () => _toggleTag(entry.tag),
+      child: ColoredBox(
+        color: selected
+            ? accent.withValues(alpha: isDarkMode ? 0.14 : 0.08)
+            : Colors.transparent,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              GlassIconBadge(
+                icon: blocked
+                    ? Icons.lock_outline_rounded
+                    : selected
+                        ? Icons.check_rounded
+                        : Icons.label_outline_rounded,
+                color: selected && !blocked ? accent : muted,
+                size: 26,
+                iconSize: 15,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      (AppLocalizationsSimple.of(context) ??
-                              AppLocalizationsSimple(
-                                Localizations.localeOf(context),
-                              ))
-                          .homeTagFilterInherited(blockingParent),
+                      '#${entry.tag}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        color: secondaryTextColor,
+                        fontSize: 15,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w400,
+                        color: selected ? accent : ink,
                       ),
                     ),
-                ],
+                    if (blockingParent != null)
+                      Text(
+                        l10n.homeTagFilterInherited(blockingParent),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: secondary,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            Text(
-              '${entry.count} 条',
-              style: TextStyle(fontSize: 13, color: secondaryTextColor),
-            ),
-          ],
+              Text(
+                '${entry.count} 条',
+                style: TextStyle(fontSize: 12.5, color: secondary),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildEmptyState(Color secondaryTextColor) {
+  Widget _buildEmptyState(BuildContext context) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final muted = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
     final searching = _query.trim().isNotEmpty;
+
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.label_off_outlined,
-            size: 52,
-            color: secondaryTextColor.withValues(alpha: 0.4),
+          GlassIconBadge(
+            icon: Icons.label_off_outlined,
+            color: muted,
+            size: 56,
+            iconSize: 26,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             searching ? '没有匹配的标签' : '还没有任何标签',
-            style: TextStyle(fontSize: 15, color: secondaryTextColor),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: ink,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             searching ? '换个关键词试试' : '笔记里带上 #标签 之后会出现在这里',
-            style: TextStyle(fontSize: 13, color: secondaryTextColor),
+            style: TextStyle(fontSize: 13, color: secondary),
           ),
         ],
       ),
