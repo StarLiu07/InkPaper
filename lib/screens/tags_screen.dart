@@ -267,7 +267,8 @@ class _TagsScreenState extends State<TagsScreen>
           tooltip: l10n?.expandOptions ?? '展开选项',
           onSelected: (value) {
             final expandAll = value == 'expand';
-            if (expandAll == _expandAll) {
+            // 全局模式已相同也可能存在手动覆盖，只有覆盖为空才可安全跳过。
+            if (expandAll == _expandAll && _expandedPaths.isEmpty) {
               return;
             }
             setState(() {

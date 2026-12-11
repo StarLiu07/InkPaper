@@ -70,6 +70,13 @@ Future<void> _tapExpandArrow(WidgetTester tester, String fullPath) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _selectExpandMenu(WidgetTester tester, String label) async {
+  await tester.tap(find.byType(PopupMenuButton<String>));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
 Future<_TagsScreenProvider> _pumpTagsScreen(
   WidgetTester tester,
   List<Note> notes,
@@ -199,5 +206,44 @@ void main() {
 
     expect(find.text('子层'), findsOneWidget);
     expect(find.text('叶子级'), findsOneWidget);
+  });
+
+  testWidgets('收起模式下手动展开后点「收起所有」，手动展开的子级消失', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await _pumpTagsScreen(tester, [_noteWithDeepTag(0)]);
+
+    await _tapExpandArrow(tester, '目标根');
+    expect(find.text('子层'), findsOneWidget);
+
+    await _selectExpandMenu(tester, '收起所有');
+
+    expect(find.text('子层'), findsNothing);
+  });
+
+  testWidgets('展开模式下手动收起后点「展开所有」，子级重新出现', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await _pumpTagsScreen(tester, [_noteWithDeepTag(0)]);
+
+    await _selectExpandMenu(tester, '展开所有');
+    expect(find.text('子层'), findsOneWidget);
+
+    await tester.tap(
+      find
+          .descendant(
+            of: _tagTreeItemFor('目标根'),
+            matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('子层'), findsNothing);
+
+    await _selectExpandMenu(tester, '展开所有');
+
+    expect(find.text('子层'), findsOneWidget);
   });
 }
