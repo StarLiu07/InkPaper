@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 const menuListDensity = VisualDensity(vertical: -2);
 
@@ -31,7 +32,7 @@ class CompactMenuSwitch extends StatelessWidget {
         // slot is present. An empty icon keeps the thumb plain.
         thumbIcon: const WidgetStatePropertyAll(Icon(null)),
         activeTrackColor:
-            isDark ? const Color(0xFF408873) : AppTheme.primaryColor,
+            isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor,
         inactiveTrackColor:
             isDark ? AppTheme.darkTextTertiaryColor : AppTheme.dividerColor,
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -62,8 +63,9 @@ class MenuSwitch extends StatelessWidget {
     return MergeSemantics(
       child: ListTile(
         visualDensity: menuListDensity,
+        tileColor: Colors.transparent,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: Icon(icon, color: foreground.withValues(alpha: 0.84)),
+        leading: GlassIconBadge(icon: icon),
         title: Text(title),
         subtitle: Text(
           subtitle,
@@ -84,23 +86,13 @@ class MenuSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: Text(
-              title,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.68),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ...children,
+          GlassSectionHeader(title: title),
+          PaperGroupContainer(children: children),
         ],
       ),
     );
@@ -135,9 +127,9 @@ class MenuRow extends StatelessWidget {
     final value = this.value;
     return ListTile(
       visualDensity: menuListDensity,
+      tileColor: Colors.transparent,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading:
-          Icon(icon, color: iconColor ?? foreground.withValues(alpha: 0.84)),
+      leading: GlassIconBadge(icon: icon, color: iconColor),
       title: Text(title),
       subtitle: subtitle == null
           ? null

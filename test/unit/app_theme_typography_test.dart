@@ -113,9 +113,8 @@ void main() {
       expect(light.single.spreadRadius, 0);
     });
 
-    test('neuCardShadow 仍是 paperCardShadow 的代理', () {
-      expect(AppTheme.neuCardShadow(isDark: true), isEmpty);
-      expect(AppTheme.neuCardShadow(), AppTheme.paperCardShadow());
+    test('暖石 token 与玻璃底纹同源', () {
+      expect(AppTheme.warmStoneColor, const Color(0xFFD8B98C));
     });
 
     test('统一动效常量', () {
@@ -132,7 +131,10 @@ void main() {
       expect(theme.scaffoldBackgroundColor, AppTheme.backgroundColor);
       expect(theme.colorScheme.surface, AppTheme.surfaceColor);
       expect(theme.cardTheme.color, AppTheme.surfaceColor);
-      expect(theme.inputDecorationTheme.fillColor, AppTheme.surfaceSubtleColor);
+      expect(
+        theme.inputDecorationTheme.fillColor,
+        AppTheme.surfaceSubtleColor.withValues(alpha: 0.85),
+      );
       expect(theme.bottomSheetTheme.backgroundColor, AppTheme.surfaceColor);
       expect(theme.dialogTheme.backgroundColor, AppTheme.surfaceColor);
     });
@@ -144,7 +146,7 @@ void main() {
       expect(theme.cardTheme.color, AppTheme.darkCardColor);
       expect(
         theme.inputDecorationTheme.fillColor,
-        AppTheme.darkSurfaceRaisedColor,
+        AppTheme.darkSurfaceRaisedColor.withValues(alpha: 0.85),
       );
     });
 

@@ -19,7 +19,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
+
+// 底纹与圆钮已经收口到 glass_surface.dart；这里继续 export，保证历史导入
+// `package:inkpaper/widgets/glass_accordion.dart` 的业务页和测试零破坏。
+export 'package:inkpaper/widgets/glass_surface.dart'
+    show GlassCircleButton, GlassPaperBackdrop;
 
 /// 手风琴形态。
 enum GlassAccordionVariant {
@@ -681,7 +687,7 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _GlassCircleButton(
+        GlassCircleButton(
           semanticsKey: ValueKey<String>(
             'glassAccordionPrev_${item.value}',
           ),
@@ -691,7 +697,7 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
               ? null
               : () => _openNeighbour(index, forward: false),
         ),
-        _GlassCircleButton(
+        GlassCircleButton(
           semanticsKey: ValueKey<String>(
             'glassAccordionNext_${item.value}',
           ),
@@ -700,7 +706,7 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
           onTap:
               next == null ? null : () => _openNeighbour(index, forward: true),
         ),
-        _GlassCircleButton(
+        GlassCircleButton(
           semanticsKey: ValueKey<String>(
             'glassAccordionClose_${item.value}',
           ),
@@ -1039,278 +1045,4 @@ class _GlassPillSurface extends StatelessWidget {
       child: child,
     );
   }
-}
-
-/// 圆形玻璃控制钮。
-///
-/// 30dp 的小圆片上倒角折射几乎不可见，却要为 `liquid_glass_renderer` 多付
-/// 一次整屏背景采样，所以这里用同一套光学语言（半透底 + 发丝描边 + 内高光）
-/// 手绘，视觉上仍读作一颗玻璃钮。
-class _GlassCircleButton extends StatelessWidget {
-  const _GlassCircleButton({
-    required this.semanticsKey,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final Key semanticsKey;
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final enabled = onTap != null;
-    final foreground = enabled
-        ? (isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor)
-        : (isDark
-            ? AppTheme.darkTextTertiaryColor
-            : AppTheme.textTertiaryColor);
-    final fillTop = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.14)
-        : const Color(0xFFFFFFFF).withValues(alpha: 0.66);
-    final fillBottom = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.05)
-        : const Color(0xFFFFFFFF).withValues(alpha: 0.30);
-    final borderColor = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.16)
-        : AppTheme.hairlineColor(isDark);
-
-    return Semantics(
-      key: semanticsKey,
-      button: true,
-      enabled: enabled,
-      label: label,
-      excludeSemantics: true,
-      child: SizedBox.square(
-        dimension: 30,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[fillTop, fillBottom],
-            ),
-            border: Border.all(
-              color:
-                  enabled ? borderColor : borderColor.withValues(alpha: 0.35),
-              width: 0.75,
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            // 置灰按钮仍要吃掉这次点击：InkWell 没有 onTap 时不会进入手势竞技
-            // 场，指针会穿透到卡片头部，把当前卡片的展开状态误切换掉。
-            child: enabled
-                ? _buildTapTarget(foreground)
-                : GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _swallowTap,
-                    child: _buildTapTarget(foreground),
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static void _swallowTap() {}
-
-  Widget _buildTapTarget(Color foreground) {
-    return InkWell(
-      customBorder: const CircleBorder(),
-      onTap: onTap,
-      child: Icon(icon, size: 18, color: foreground),
-    );
-  }
-}
-
-/// 手风琴背后的折射底纹。
-///
-/// 纯色底上的毛玻璃会发灰，这里铺三层极轻的纸面信息：中心径向渐隐的细方格，
-/// 左上青瓷 / 右下暖石两团水墨晕染，以及几条轻等高线。业务页把它放在
-/// [GlassAccordion] 背后即可。
-class GlassPaperBackdrop extends StatelessWidget {
-  /// 创建纸面底纹。
-  const GlassPaperBackdrop({
-    super.key,
-    this.gridExtent = 26,
-    this.showAccents = true,
-    this.child,
-  });
-
-  /// 细方格边长，单位逻辑像素。
-  final double gridExtent;
-
-  /// 是否渲染青瓷 / 暖石水墨晕染。
-  final bool showAccents;
-
-  /// 底纹之上的内容。
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? <Color>[
-                  AppTheme.darkBackgroundColor,
-                  AppTheme.darkCardColor,
-                ]
-              : <Color>[AppTheme.surfaceColor, AppTheme.backgroundColor],
-        ),
-      ),
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _PaperBackdropPainter(
-                    isDark: isDark,
-                    gridExtent: gridExtent,
-                    showAccents: showAccents,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (child != null) child!,
-        ],
-      ),
-    );
-  }
-}
-
-class _PaperBackdropPainter extends CustomPainter {
-  const _PaperBackdropPainter({
-    required this.isDark,
-    required this.gridExtent,
-    required this.showAccents,
-  });
-
-  final bool isDark;
-  final double gridExtent;
-  final bool showAccents;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) {
-      return;
-    }
-    final rect = Offset.zero & size;
-    _paintGrid(canvas, rect);
-    if (showAccents) {
-      _paintWashes(canvas, rect);
-    }
-    _paintContours(canvas, rect);
-  }
-
-  void _paintGrid(Canvas canvas, Rect rect) {
-    final ink =
-        isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final line = ink.withValues(alpha: isDark ? 0.055 : 0.045);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7
-      ..shader = ui.Gradient.radial(
-        rect.center,
-        rect.longestSide * 0.55,
-        <Color>[line, line.withValues(alpha: 0)],
-      );
-    final extent = math.max(gridExtent, 8);
-    var x = rect.left + extent;
-    while (x < rect.right) {
-      canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), paint);
-      x += extent;
-    }
-    var y = rect.top + extent;
-    while (y < rect.bottom) {
-      canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), paint);
-      y += extent;
-    }
-  }
-
-  void _paintWashes(Canvas canvas, Rect rect) {
-    final celadon = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    const warmStone = Color(0xFFD8B98C);
-    _paintWash(
-      canvas,
-      rect,
-      Offset(
-        rect.left + rect.width * 0.18,
-        rect.top + rect.height * 0.12,
-      ),
-      rect.longestSide * 0.52,
-      celadon,
-      isDark ? 0.10 : 0.07,
-    );
-    _paintWash(
-      canvas,
-      rect,
-      Offset(
-        rect.right - rect.width * 0.12,
-        rect.bottom - rect.height * 0.18,
-      ),
-      rect.longestSide * 0.42,
-      warmStone,
-      isDark ? 0.07 : 0.06,
-    );
-  }
-
-  void _paintWash(
-    Canvas canvas,
-    Rect rect,
-    Offset center,
-    double radius,
-    Color color,
-    double alpha,
-  ) {
-    final paint = Paint()
-      ..shader = ui.Gradient.radial(center, radius, <Color>[
-        color.withValues(alpha: alpha),
-        color.withValues(alpha: 0),
-      ]);
-    canvas.drawRect(rect, paint);
-  }
-
-  void _paintContours(Canvas canvas, Rect rect) {
-    final ink =
-        isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = ink.withValues(alpha: isDark ? 0.05 : 0.04);
-    for (var row = 0; row < 3; row++) {
-      final baseline = rect.top + rect.height * (0.56 + row * 0.13);
-      final amplitude = 8.0 + row * 3;
-      final path = Path()..moveTo(rect.left, baseline);
-      final step = rect.width / 4;
-      for (var segment = 0; segment < 4; segment++) {
-        final startX = rect.left + step * segment;
-        final endX = startX + step;
-        final controlY = baseline + (segment.isEven ? -amplitude : amplitude);
-        path.quadraticBezierTo(
-          (startX + endX) / 2,
-          controlY,
-          endX,
-          baseline,
-        );
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PaperBackdropPainter oldDelegate) =>
-      isDark != oldDelegate.isDark ||
-      gridExtent != oldDelegate.gridExtent ||
-      showAccents != oldDelegate.showAccents;
 }

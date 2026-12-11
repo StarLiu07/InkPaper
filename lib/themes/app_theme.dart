@@ -9,6 +9,8 @@ class AppTheme {
   static const Color primaryLightColor = Color(0xFF5DB79F); // 主色浅色变体
   static const Color primaryDarkColor = Color(0xFF1A7559); // 主色深色变体
   static const Color accentColor = Color(0xFF47B995);
+  // 暖石晕染与开关等中性控件上的暖调点缀（与 GlassPaperBackdrop 右下水墨同源）。
+  static const Color warmStoneColor = Color(0xFFD8B98C);
 
   // 纸白底色与表面层级
   static const Color backgroundColor = Color(0xFFF7F6F1);
@@ -68,9 +70,192 @@ class AppTheme {
           ),
         ];
 
-  // 旧拟态阴影名保留为代理，Wave 2/3 清完调用点后删除。
-  static List<BoxShadow> neuCardShadow({bool isDark = false}) =>
-      paperCardShadow(isDark: isDark);
+  // 旧拟态阴影名 neuCardShadow 已删除（0 调用点）；新代码统一用
+  // paperCardShadow，暗色模式靠表面层级 + hairline 表达深度。
+
+  /// 青瓷印泥按钮底色：亮色青瓷、暗色浅青瓷（在深墨底上更清晰）。
+  static Color buttonBackgroundColor({required bool isDark}) =>
+      isDark ? primaryLightColor : primaryColor;
+
+  /// 青瓷印泥按钮文字色：亮色白字、暗色深墨字。
+  static Color buttonForegroundColor({required bool isDark}) =>
+      isDark ? darkBackgroundColor : Colors.white;
+
+  /// 主按钮（Elevated / Filled）统一样式：青瓷底 + 胶囊形 + 禁用态淡出。
+  static ButtonStyle _primaryButtonStyle({
+    required bool isDark,
+    required OutlinedBorder shape,
+  }) {
+    final background = buttonBackgroundColor(isDark: isDark);
+    final foreground = buttonForegroundColor(isDark: isDark);
+    return ButtonStyle(
+      backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return background.withValues(alpha: 0.35);
+        }
+        return background;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return foreground.withValues(alpha: 0.7);
+        }
+        return foreground;
+      }),
+      overlayColor: WidgetStateProperty.resolveWith<Color>((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return foreground.withValues(alpha: 0.08);
+        }
+        return Colors.transparent;
+      }),
+      elevation: const WidgetStatePropertyAll<double>(0),
+      shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+      padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+        EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      ),
+      minimumSize: const WidgetStatePropertyAll<Size>(Size(0, 40)),
+      textStyle: const WidgetStatePropertyAll<TextStyle>(
+        TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.1),
+      ),
+      shape: WidgetStatePropertyAll<OutlinedBorder>(shape),
+    );
+  }
+
+  /// 描边按钮：青瓷文字 + 淡青瓷发丝描边 + `r14`。
+  static ButtonStyle _outlinedButtonStyle({required bool isDark}) {
+    final accent = buttonBackgroundColor(isDark: isDark);
+    return ButtonStyle(
+      foregroundColor: WidgetStatePropertyAll<Color>(accent),
+      backgroundColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+      side: WidgetStatePropertyAll<BorderSide>(
+        BorderSide(color: accent.withValues(alpha: 0.45), width: 0.75),
+      ),
+      elevation: const WidgetStatePropertyAll<double>(0),
+      padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+        EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      ),
+      minimumSize: const WidgetStatePropertyAll<Size>(Size(0, 40)),
+      textStyle: const WidgetStatePropertyAll<TextStyle>(
+        TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.1),
+      ),
+      shape: WidgetStatePropertyAll<OutlinedBorder>(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+
+  /// 文本按钮：青瓷文字 + `r14`，不铺底色。
+  static ButtonStyle _textButtonStyle({required bool isDark}) {
+    final accent = buttonBackgroundColor(isDark: isDark);
+    return ButtonStyle(
+      foregroundColor: WidgetStatePropertyAll<Color>(accent),
+      padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+        EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      ),
+      minimumSize: const WidgetStatePropertyAll<Size>(Size(0, 36)),
+      textStyle: const WidgetStatePropertyAll<TextStyle>(
+        TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.1),
+      ),
+      shape: WidgetStatePropertyAll<OutlinedBorder>(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+
+  /// 输入框：半透次级纸底 + `r14` + 发丝描边，聚焦时 `1.5dp` 青瓷描边。
+  static InputDecorationTheme _inputDecorationTheme({required bool isDark}) {
+    final accent = isDark ? primaryLightColor : primaryColor;
+    final radius = BorderRadius.circular(14);
+    final hairline = hairlineBorder(isDark);
+    return InputDecorationTheme(
+      filled: true,
+      fillColor: (isDark ? darkSurfaceRaisedColor : surfaceSubtleColor)
+          .withValues(alpha: 0.85),
+      hintStyle: TextStyle(
+        color: isDark ? darkTextTertiaryColor : textTertiaryColor,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: OutlineInputBorder(borderRadius: radius, borderSide: hairline),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: hairline,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: accent, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(color: errorColor, width: 0.75),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(color: errorColor, width: 1.5),
+      ),
+    );
+  }
+
+  /// 卡片：`r16` + 发丝描边，零 elevation（暗色不靠阴影表达层级）。
+  static CardThemeData _cardTheme({required bool isDark}) {
+    return CardThemeData(
+      color: isDark ? darkCardColor : surfaceColor,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+        side: hairlineBorder(isDark),
+      ),
+    );
+  }
+
+  /// 对话框：`r22` + 发丝描边。
+  static DialogThemeData _dialogTheme({required bool isDark}) {
+    return DialogThemeData(
+      backgroundColor: isDark ? darkCardColor : surfaceColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: hairlineBorder(isDark),
+      ),
+    );
+  }
+
+  /// 底部弹窗：顶部 `r24` + 圆角裁剪，避免纸面方角盖住圆角。
+  static BottomSheetThemeData _bottomSheetTheme({required bool isDark}) {
+    final surface = isDark ? darkCardColor : surfaceColor;
+    return BottomSheetThemeData(
+      backgroundColor: surface,
+      modalBackgroundColor: surface,
+      clipBehavior: Clip.antiAlias,
+      dragHandleColor: (isDark ? darkTextTertiaryColor : textTertiaryColor)
+          .withValues(alpha: 0.55),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    );
+  }
+
+  /// 开关：青瓷主色选中态，未选中用暖石 / 炭灰 token，不再落 Material 灰。
+  static SwitchThemeData _switchTheme({required bool isDark}) {
+    final active = isDark ? primaryLightColor : primaryColor;
+    final inactiveThumb = isDark ? darkTextTertiaryColor : warmStoneColor;
+    final inactiveTrack =
+        isDark ? darkDividerColor : warmStoneColor.withValues(alpha: 0.30);
+    return SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith<Color>((states) {
+        if (states.contains(WidgetState.selected)) {
+          return active;
+        }
+        return inactiveThumb;
+      }),
+      trackColor: WidgetStateProperty.resolveWith<Color>((states) {
+        if (states.contains(WidgetState.selected)) {
+          return active.withValues(alpha: 0.4);
+        }
+        return inactiveTrack;
+      }),
+      trackOutlineColor:
+          const WidgetStatePropertyAll<Color>(Colors.transparent),
+    );
+  }
 
   // 亮/暗主题共用的中文排版基线：字距归零（中文不套拉丁正字距）、
   // 正文 1.55 行高、标题不超过 w600。
@@ -251,49 +436,19 @@ class AppTheme {
         secondary: textSecondaryColor,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.all<Color>(primaryColor),
-          foregroundColor: WidgetStateProperty.all<Color>(Colors.white),
-          textStyle: WidgetStateProperty.all<TextStyle>(
-            const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          padding: WidgetStateProperty.all<EdgeInsets>(
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-          shape: WidgetStateProperty.all<RoundedRectangleBorder>(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          elevation: WidgetStateProperty.all(0),
-          shadowColor: WidgetStateProperty.all(Colors.transparent),
-        ),
+        style: _primaryButtonStyle(isDark: false, shape: const StadiumBorder()),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: surfaceSubtleColor,
-        hintStyle: const TextStyle(color: textTertiaryColor),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: primaryColor, width: 1.5),
-        ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: _primaryButtonStyle(isDark: false, shape: const StadiumBorder()),
       ),
-      cardTheme: const CardThemeData(
-        color: surfaceColor,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-        margin: EdgeInsets.zero,
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: _outlinedButtonStyle(isDark: false),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: _textButtonStyle(isDark: false),
+      ),
+      inputDecorationTheme: _inputDecorationTheme(isDark: false),
+      cardTheme: _cardTheme(isDark: false),
       tabBarTheme: TabBarThemeData(
         labelColor: primaryDarkColor,
         unselectedLabelColor: textSecondaryColor,
@@ -334,19 +489,8 @@ class AppTheme {
         elevation: 4,
         shape: CircleBorder(),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: surfaceColor,
-        modalBackgroundColor: surfaceColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: surfaceColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-      ),
+      bottomSheetTheme: _bottomSheetTheme(isDark: false),
+      dialogTheme: _dialogTheme(isDark: false),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: textPrimaryColor,
         contentTextStyle: TextStyle(color: Colors.white),
@@ -361,20 +505,7 @@ class AppTheme {
         textColor: textPrimaryColor,
         iconColor: textSecondaryColor,
       ),
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return primaryColor;
-          }
-          return Colors.grey[400];
-        }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return primaryColor.withValues(alpha: 0.4);
-          }
-          return Colors.grey[300];
-        }),
-      ),
+      switchTheme: _switchTheme(isDark: false),
     );
   }
 
@@ -419,49 +550,19 @@ class AppTheme {
         secondary: darkTextSecondaryColor,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.all<Color>(primaryColor),
-          foregroundColor: WidgetStateProperty.all<Color>(Colors.white),
-          textStyle: WidgetStateProperty.all<TextStyle>(
-            const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          padding: WidgetStateProperty.all<EdgeInsets>(
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-          shape: WidgetStateProperty.all<RoundedRectangleBorder>(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          elevation: WidgetStateProperty.all(0),
-          shadowColor: WidgetStateProperty.all(Colors.transparent),
-        ),
+        style: _primaryButtonStyle(isDark: true, shape: const StadiumBorder()),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: darkSurfaceRaisedColor,
-        hintStyle: const TextStyle(color: darkTextTertiaryColor),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: primaryColor, width: 1.5),
-        ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: _primaryButtonStyle(isDark: true, shape: const StadiumBorder()),
       ),
-      cardTheme: const CardThemeData(
-        color: darkCardColor,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-        margin: EdgeInsets.zero,
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: _outlinedButtonStyle(isDark: true),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: _textButtonStyle(isDark: true),
+      ),
+      inputDecorationTheme: _inputDecorationTheme(isDark: true),
+      cardTheme: _cardTheme(isDark: true),
       iconTheme: const IconThemeData(
         color: darkTextSecondaryColor,
         size: 20,
@@ -472,19 +573,8 @@ class AppTheme {
         elevation: 0,
         shape: CircleBorder(),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: darkCardColor,
-        modalBackgroundColor: darkCardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: darkCardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-      ),
+      bottomSheetTheme: _bottomSheetTheme(isDark: true),
+      dialogTheme: _dialogTheme(isDark: true),
       tabBarTheme: TabBarThemeData(
         labelColor: primaryLightColor,
         unselectedLabelColor: darkTextSecondaryColor,
@@ -525,22 +615,9 @@ class AppTheme {
         thickness: 1,
         space: 1,
       ),
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return primaryColor;
-          }
-          return Colors.grey[600];
-        }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return primaryColor.withValues(alpha: 0.4);
-          }
-          return Colors.grey[800];
-        }),
-      ),
+      switchTheme: _switchTheme(isDark: true),
       listTileTheme: const ListTileThemeData(
-        tileColor: darkCardColor,
+        tileColor: Colors.transparent,
         iconColor: darkTextSecondaryColor,
         textColor: darkTextPrimaryColor,
       ),
