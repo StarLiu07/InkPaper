@@ -1,0 +1,637 @@
+// ============================================================
+// 🃏 随机回顾 · 堆叠卡片测试
+//
+// 锁定牌堆的可观察契约：年龄胶囊的档位边界、首屏三层叠放、左右滑切卡、
+// 不足阈值回弹、控制器首尾边界、完成态的两个出口、长文本内部滚动与
+// 双主题无溢出、删除当前笔记后的下标夹紧，以及页面侧首帧状态与删末卡。
+// ============================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:inkpaper/config/app_config.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/screens/random_review_screen.dart';
+import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/random_review_card_deck.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
+
+Note _note(
+  String id,
+  String content, {
+  DateTime? createdAt,
+  bool isPinned = false,
+  List<String> tags = const <String>[],
+}) {
+  final time = createdAt ?? DateTime(2026, 1, 1, 9);
+  return Note(
+    id: id,
+    content: content,
+    createdAt: time,
+    updatedAt: time,
+    isPinned: isPinned,
+    tags: tags,
+  );
+}
+
+/// 测试用宿主：把牌堆放在可交互的页面里，并暴露控制器与回调计数。
+class _DeckHarness extends StatefulWidget {
+  const _DeckHarness({required this.notes});
+
+  final List<Note> notes;
+
+  @override
+  State<_DeckHarness> createState() => _DeckHarnessState();
+}
+
+class _DeckHarnessState extends State<_DeckHarness> {
+  late final List<Note> notes = List<Note>.of(widget.notes);
+  final RandomReviewDeckController controller = RandomReviewDeckController();
+  final List<String> opened = <String>[];
+  int restartCount = 0;
+  int shuffleCount = 0;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  /// 模拟「删除当前这张」：父级把这条从批次里摘掉，并像页面一样同步下标。
+  void deleteCurrent() {
+    setState(() {
+      if (controller.index < notes.length) {
+        notes.removeAt(controller.index);
+      }
+      controller.syncBatch(length: notes.length);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RandomReviewCardDeck(
+      notes: notes,
+      controller: controller,
+      onOpenNote: (note) => opened.add(note.id),
+      onDeleteNote: (note) => deleteCurrent(),
+      onNoteUpdated: (_) {},
+      onRestart: () {
+        restartCount++;
+        controller.reset();
+      },
+      onShuffle: () => shuffleCount++,
+    );
+  }
+}
+
+Future<_DeckHarnessState> _pumpDeck(
+  WidgetTester tester,
+  List<Note> notes, {
+  bool dark = false,
+}) async {
+  tester.view.physicalSize = const Size(390, 720);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ChangeNotifierProvider<AppProvider>(
+      create: (_) => AppProvider(),
+      child: MaterialApp(
+        theme: dark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+        home: Scaffold(body: _DeckHarness(notes: notes)),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return tester.state<_DeckHarnessState>(find.byType(_DeckHarness));
+}
+
+/// 在牌堆中心做一次水平拖拽；[step] 决定松手时的速度。
+Future<void> _dragDeck(
+  WidgetTester tester,
+  double dx, {
+  int steps = 10,
+  Duration step = const Duration(milliseconds: 16),
+}) async {
+  final center = tester.getCenter(find.byType(RandomReviewCardDeck));
+  final gesture = await tester.startGesture(center);
+  for (var i = 0; i < steps; i++) {
+    await gesture.moveBy(Offset(dx / steps, 0));
+    await tester.pump(step);
+  }
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
+/// 通过控制器切卡并等动画播完（不能直接 await：动画要靠 pump 推进）。
+Future<void> _swipeNext(WidgetTester tester, _DeckHarnessState state) async {
+  final future = state.controller.swipeNext();
+  await tester.pumpAndSettle();
+  await future;
+}
+
+/// 真实 [RandomReviewScreen] 用的最小数据库：随机回顾只读全量、软删一条。
+class _ReviewDatabase implements DatabaseService {
+  _ReviewDatabase(Iterable<Note> notes) {
+    for (final note in notes) {
+      _notes[note.id] = note;
+    }
+  }
+
+  final Map<String, Note> _notes = <String, Note>{};
+
+  @override
+  Future<List<Note>> getNotes() async => _notes.values.toList();
+
+  @override
+  Future<Note?> getNoteById(String id) async => _notes[id];
+
+  @override
+  Future<int> getNotesCount() async => _notes.length;
+
+  @override
+  Future<void> softDeleteNote(
+    String id, {
+    DatabaseExecutor? executor,
+    DateTime? deletedAt,
+  }) async {
+    _notes.remove(id);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// 真实 `AppProvider`：删除链路走生产实现，只把数据库换成内存实现。
+class _ReviewProvider extends AppProvider {
+  _ReviewProvider(this._database) : super(databaseService: _database);
+
+  final _ReviewDatabase _database;
+
+  @override
+  bool get isInitialized => true;
+
+  @override
+  List<Note> get notes => <Note>[];
+
+  @override
+  int get loadedNotesCount => 0;
+
+  @override
+  int get totalNotesCount => _database._notes.length;
+
+  @override
+  bool get hasMoreData => false;
+
+  @override
+  Future<List<Note>> loadNotesOnThisDay({
+    DateTime? today,
+    bool forceRefresh = false,
+  }) async =>
+      const <Note>[];
+}
+
+/// 挂载真实页面，等首批抽签落地。
+Future<void> _pumpReviewScreen(WidgetTester tester, List<Note> notes) async {
+  tester.view.physicalSize = const Size(1200, 2200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  final provider = _ReviewProvider(_ReviewDatabase(notes));
+  addTearDown(provider.dispose);
+
+  final router = GoRouter(
+    initialLocation: '/',
+    routes: <RouteBase>[
+      GoRoute(path: '/', builder: (_, __) => const RandomReviewScreen()),
+    ],
+  );
+  await tester.pumpWidget(
+    ChangeNotifierProvider<AppProvider>.value(
+      value: provider,
+      child: MaterialApp.router(
+        theme: AppTheme.lightTheme(),
+        routerConfig: router,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// 底栏按钮的启用态挂在 [Semantics] 上（置灰时 `onTap` 为空）。
+Semantics _actionButton(WidgetTester tester, String label) {
+  final finder = find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        (widget.properties.button ?? false) &&
+        widget.properties.label == label,
+    description: '底栏「$label」按钮',
+  );
+  expect(finder, findsOneWidget, reason: '底栏应当有且只有一个「$label」按钮');
+  return tester.widget<Semantics>(finder);
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      AppConfig.prefKeyFirstLaunch: false,
+    });
+  });
+
+  group('RRD-A formatReviewAgeLabel', () {
+    // 固定「今天」，所有断言都在它上面偏移，跑多久都不会漂。
+    final now = DateTime(2026, 11, 17, 15, 30);
+
+    String label(DateTime time) => formatReviewAgeLabel(time, now: now);
+
+    test('RRD-A01 当天与「未来」脏数据都算今天', () {
+      expect(label(DateTime(2026, 11, 17, 8)), '今天');
+      expect(label(DateTime(2026, 11, 17, 23, 59)), '今天');
+    });
+
+    test('RRD-A02 只按字段值比较，不做 toLocal 偏移', () {
+      // Memos 的伪 UTC 数据：字段值就是发布者的挂钟时间。
+      expect(label(DateTime.utc(2026, 11, 17, 8)), '今天');
+    });
+
+    test('RRD-A03 30 天以内按天说', () {
+      expect(label(DateTime(2026, 11, 16, 23)), '1 天前');
+      expect(label(DateTime(2026, 11, 10)), '7 天前');
+      expect(label(DateTime(2026, 10, 19)), '29 天前');
+    });
+
+    test('RRD-A04 满 30 天进位到月，满 365 天进位到年', () {
+      expect(label(DateTime(2026, 10, 18)), '1 个月前');
+      expect(label(DateTime(2026)), '10 个月前');
+      expect(label(DateTime(2025, 11, 18)), '11 个月前');
+      expect(label(DateTime(2025, 11, 17)), '1 年前');
+      expect(label(DateTime(2023, 11, 17)), '3 年前');
+    });
+  });
+
+  group('RRD-B 首屏与手势', () {
+    final notes = <Note>[
+      _note('a', '第一条正文'),
+      _note('b', '第二条正文'),
+      _note('c', '第三条正文'),
+      _note('d', '第四条正文'),
+      _note('e', '第五条正文'),
+    ];
+
+    testWidgets('RRD-B01 首屏只渲染前 3 层，顶层显示第一条', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+
+      expect(state.controller.index, 0);
+      expect(
+        find.byKey(const ValueKey<String>('random_review_card_a')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('random_review_card_b')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('random_review_card_c')),
+        findsOneWidget,
+      );
+      // 第 4、5 条不该被挂到树上。
+      expect(
+        find.byKey(const ValueKey<String>('random_review_card_d')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('random_review_card_e')),
+        findsNothing,
+      );
+      expect(find.text('第一条正文', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-B01b 后两张的错位与缩放符合牌堆几何', (tester) async {
+      await _pumpDeck(tester, notes);
+
+      List<Transform> transformsOf(String id) => tester
+          .widgetList<Transform>(
+            find.ancestor(
+              of: find.byKey(ValueKey<String>('random_review_card_$id')),
+              matching: find.byType(Transform),
+            ),
+          )
+          .toList();
+
+      // 最近的两层 Transform 依次是 scale 与 translate。
+      final second = transformsOf('b');
+      expect(second.first.transform.storage[0], closeTo(0.948, 0.0001));
+      expect(second[1].transform.storage[13], closeTo(14, 0.0001));
+
+      final third = transformsOf('c');
+      expect(third.first.transform.storage[0], closeTo(0.896, 0.0001));
+      expect(third[1].transform.storage[13], closeTo(27, 0.0001));
+    });
+
+    testWidgets('RRD-B02 左滑切到下一张，拖过阈值时浮出提示胶囊', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      final center = tester.getCenter(find.byType(RandomReviewCardDeck));
+      final gesture = await tester.startGesture(center);
+      // 分多步移动：手势识别器会把手势起点的位移当作 slop 丢掉。
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(-20, 0));
+        await tester.pump();
+      }
+      expect(find.text('← 松手切下一张'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(state.controller.index, 1);
+      expect(find.text('第二条正文', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('RRD-B03 右滑同样翻到下一张', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      await _dragDeck(tester, 220);
+      expect(state.controller.index, 1);
+      expect(find.text('第二条正文', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('RRD-B04 拖拽不足阈值时回弹，不切卡', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+      // 慢速拖 60px：既不到卡宽 25%，速度也远低于 550px/s。
+      await _dragDeck(
+        tester,
+        -60,
+        steps: 20,
+        step: const Duration(milliseconds: 40),
+      );
+
+      expect(state.controller.index, 0);
+      expect(
+        find.byKey(const ValueKey<String>('random_review_card_a')),
+        findsOneWidget,
+      );
+      expect(find.text('← 松手切下一张'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('RRD-C 控制器', () {
+    testWidgets('RRD-C01 swipeNext / previous / reset 与首尾边界', (tester) async {
+      final state = await _pumpDeck(tester, <Note>[
+        _note('a', '第一条正文'),
+        _note('b', '第二条正文'),
+        _note('c', '第三条正文'),
+      ]);
+      final controller = state.controller;
+
+      // 首张：没有上一张，previous 是空操作。
+      expect(controller.canGoPrevious, isFalse);
+      final previousAtFirst = controller.previous();
+      await tester.pumpAndSettle();
+      await previousAtFirst;
+      expect(controller.index, 0);
+
+      await _swipeNext(tester, state);
+      expect(controller.index, 1);
+      expect(controller.canGoPrevious, isTrue);
+
+      // previous 反向滑回上一张。
+      final previous = controller.previous();
+      await tester.pumpAndSettle();
+      await previous;
+      expect(controller.index, 0);
+
+      await _swipeNext(tester, state);
+      await _swipeNext(tester, state);
+      expect(controller.index, 2);
+
+      // 最后一张再翻一次进入完成态；翻完后再翻不越界。
+      await _swipeNext(tester, state);
+      expect(controller.index, 3);
+      expect(controller.isFinished, isTrue);
+      final overflow = controller.swipeNext();
+      await tester.pumpAndSettle();
+      await overflow;
+      expect(controller.index, 3);
+
+      controller.reset();
+      await tester.pumpAndSettle();
+      expect(controller.index, 0);
+      expect(controller.isFinished, isFalse);
+    });
+  });
+
+  group('RRD-D 完成态', () {
+    testWidgets('RRD-D01 翻完后展示完成态，「重看本批」与「换一批」各自生效', (tester) async {
+      final state = await _pumpDeck(tester, <Note>[
+        _note('a', '第一条正文'),
+        _note('b', '第二条正文'),
+      ]);
+
+      await _swipeNext(tester, state);
+      await _swipeNext(tester, state);
+      expect(state.controller.isFinished, isTrue);
+      expect(find.text('这 2 张卡片都翻完啦'), findsOneWidget);
+
+      await tester.tap(find.text('重看本批'));
+      await tester.pumpAndSettle();
+      expect(state.restartCount, 1);
+      expect(state.controller.index, 0);
+      expect(find.text('第一条正文', findRichText: true), findsOneWidget);
+
+      await _swipeNext(tester, state);
+      await _swipeNext(tester, state);
+      await tester.tap(find.text('换一批'));
+      await tester.pumpAndSettle();
+      expect(state.shuffleCount, 1);
+    });
+  });
+
+  group('RRD-E 内容与主题', () {
+    final longContent = List<String>.generate(
+      120,
+      (index) => '第 $index 行长文本，用来确认卡片正文可以独立上下滚动。',
+    ).join('\n');
+
+    testWidgets('RRD-E01 长文本卡片内部可滚动', (tester) async {
+      await _pumpDeck(tester, <Note>[
+        _note('a', longContent),
+        _note('b', '第二条正文'),
+      ]);
+
+      final topCard =
+          find.byKey(const ValueKey<String>('random_review_card_a'));
+      final scrollable = find.descendant(
+        of: topCard,
+        matching: find.byType(Scrollable),
+      );
+      expect(scrollable, findsOneWidget);
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.pixels, 0);
+
+      await tester.drag(scrollable, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-E02 亮色主题渲染无溢出', (tester) async {
+      await _pumpDeck(tester, <Note>[
+        _note('a', longContent, tags: <String>['日记', '读书', '旅行', '随笔']),
+        _note('b', '第二条正文'),
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-E03 暗色主题渲染无溢出', (tester) async {
+      await _pumpDeck(
+        tester,
+        <Note>[
+          _note('a', longContent, tags: <String>['日记', '读书']),
+          _note('b', '第二条正文'),
+        ],
+        dark: true,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('RRD-F 删除后的下标', () {
+    testWidgets('RRD-F01 删除当前笔记后下标合法且不抛越界异常', (tester) async {
+      final state = await _pumpDeck(tester, <Note>[
+        _note('a', '第一条正文'),
+        _note('b', '第二条正文'),
+        _note('c', '第三条正文'),
+      ]);
+
+      await _swipeNext(tester, state);
+      expect(state.controller.index, 1);
+
+      state.deleteCurrent();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(state.controller.index, lessThanOrEqualTo(state.notes.length));
+      expect(find.text('第三条正文', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('RRD-F02 删除最后一张后进入完成态而不是越界', (tester) async {
+      final state = await _pumpDeck(tester, <Note>[
+        _note('a', '第一条正文'),
+        _note('b', '第二条正文'),
+      ]);
+
+      await _swipeNext(tester, state);
+      expect(state.controller.index, 1);
+
+      state.deleteCurrent();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(state.controller.isFinished, isTrue);
+      expect(find.text('这 1 张卡片都翻完啦'), findsOneWidget);
+    });
+  });
+
+  group('RRD-G 页面首帧与删末卡', () {
+    /// 固定「一天前」的笔记：落在默认 365 天回顾窗口内，不随真实时钟漂移。
+    List<Note> batchOf(int count) {
+      final createdAt = DateTime.now().subtract(const Duration(days: 1));
+      return <Note>[
+        for (var i = 0; i < count; i++)
+          _note('r$i', '第 ${i + 1} 条正文', createdAt: createdAt),
+      ];
+    }
+
+    testWidgets('RRD-G01 首批落地的那一帧就是 1/N，主按钮是「下一张」', (tester) async {
+      await _pumpReviewScreen(tester, batchOf(3));
+
+      // 回归：牌堆控制器的条数要等子组件 initState 才填，页面首帧若按它算
+      // `index >= 0` 就会误判「已翻完」——进度 N/N、按钮变「换一批」。
+      expect(
+        find.text('1/3'),
+        findsOneWidget,
+        reason: '首帧进度应当是第 1 张 / 共 3 张',
+      );
+      expect(find.text('3/3'), findsNothing);
+      expect(
+        find.text('下一张 →'),
+        findsOneWidget,
+        reason: '没翻完时主按钮是「下一张」',
+      );
+      expect(find.text('换一批'), findsNothing, reason: '首帧不应出现完成态的主按钮');
+      expect(find.text('这 3 张卡片都翻完啦'), findsNothing);
+
+      expect(
+        _actionButton(tester, '置顶').properties.enabled,
+        isTrue,
+        reason: '有当前卡片时置顶按钮应当可用',
+      );
+      expect(
+        _actionButton(tester, '编辑').properties.enabled,
+        isTrue,
+        reason: '有当前卡片时编辑按钮应当可用',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-G02 删掉当前最后一张后不抛 RangeError，落到完成态', (tester) async {
+      await _pumpReviewScreen(tester, batchOf(3));
+
+      final deck = tester.widget<RandomReviewCardDeck>(
+        find.byType(RandomReviewCardDeck),
+      );
+      final controller = deck.controller;
+      final batch = List<Note>.of(deck.notes);
+
+      // 翻到最后一张（index == length - 1）。
+      for (var i = 0; i < batch.length - 1; i++) {
+        final future = controller.swipeNext();
+        await tester.pumpAndSettle();
+        await future;
+      }
+      expect(controller.index, batch.length - 1);
+      expect(
+        find.text('完成本批 →'),
+        findsOneWidget,
+        reason: '最后一张的主按钮是「完成本批」',
+      );
+
+      // 回归：删的是最后一张，页面同一帧构建底栏时若还用旧下标裸访问就会越界。
+      final lastNote = batch.last;
+      final topCard = find.byKey(
+        ValueKey<String>('random_review_card_${lastNote.id}'),
+      );
+      expect(topCard, findsOneWidget, reason: '最后一张就是当前顶层卡片');
+
+      // 生产入口：卡片「更多 → 删除 → 确认」。
+      await tester.tap(
+        find.descendant(of: topCard, matching: find.byTooltip('更多')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除笔记'), findsOneWidget, reason: '应当弹出删除确认');
+
+      await tester.tap(find.text('删除').last);
+      // 确认框是 showGeneralDialog：pop 之后还要等退场动画走完才轮到回调。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull, reason: '不得抛 RangeError');
+      expect(
+        find.text('这 2 张卡片都翻完啦'),
+        findsOneWidget,
+        reason: '删末卡后落到完成态',
+      );
+      expect(find.text('换一批'), findsNWidgets(2));
+
+      // 删除后的撤销窗口、SnackBar 都还挂着定时器：先拆树再把时间推完，
+      // 否则测试结束时会报「A Timer is still pending」。
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 10));
+    });
+  });
+}
