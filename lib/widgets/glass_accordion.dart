@@ -5,9 +5,12 @@
 // 上下裂开）共用一套折叠契约：状态、节奏、无障碍与材质全在这里，业务页只
 // 提供 items。
 //
-// 材质沿用首页底部输入条的同一套 `liquid_glass_renderer` iOS 27 regular
-// 预设，只把倒角折射收窄到小控件尺度（58dp 的输入条是 14/40，胶囊更小，
-// 沿用它即可），再叠一层极轻的主色 tint，落在素纸 / 幽谷底色上。
+// 材质分两路：
+// - tiles（帮助中心 FAQ）沿用 `liquid_glass_renderer` 的 iOS 27 regular 预
+//   设，把倒角折射收窄到小控件尺度，再叠一层极轻的主色 tint。
+// - pills（AI 洞察视角）用胶囊自己的盒模型绘制半透明玻璃。整组捕获折射在
+//   窄屏 / 滚动 / 位移祖先下会把底面画到组原点，出现脱离内容位置的深灰底，
+//   所以这一路不引入捕获式 shader。
 // ============================================================
 
 import 'dart:math' as math;
@@ -468,18 +471,6 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final brightness = isDark ? Brightness.dark : Brightness.light;
-    // 与首页底部输入条同源的 iOS 27 regular 预设；小控件把折射倒角收窄到
-    // 14/40，避免 44dp 的胶囊边缘糊成放大镜。
-    final settings = LiquidGlassSettings.ios27Regular(
-      brightness: brightness,
-      tintAmount: isDark ? 0.30 : 0.20,
-    ).copyWith(refractionHeight: 14, refractionAmount: 40);
-    final appearance = LiquidGlassAppearance.ios27Regular(
-      brightness: brightness,
-      tint: (isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor)
-          .withValues(alpha: isDark ? 0.16 : 0.10),
-    );
 
     return Focus(
       focusNode: _escapeFocusNode,
@@ -495,25 +486,43 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
                 final available = constraints.maxWidth.isFinite
                     ? constraints.maxWidth
                     : widget.maxWidth;
-                return LiquidGlassLayer(
-                  settings: settings,
-                  defaultAppearance: appearance,
-                  child: switch (widget.variant) {
-                    GlassAccordionVariant.pills => _buildPills(
-                        context,
-                        math.min(widget.maxWidth, available),
-                      ),
-                    GlassAccordionVariant.tiles => _buildTiles(
-                        context,
-                        available,
-                      ),
-                  },
-                );
+                return switch (widget.variant) {
+                  GlassAccordionVariant.pills => _buildPills(
+                      context,
+                      math.min(widget.maxWidth, available),
+                    ),
+                  GlassAccordionVariant.tiles => _buildTileGlassLayer(
+                      isDark: isDark,
+                      child: _buildTiles(context, available),
+                    ),
+                };
               },
             ),
           );
         },
       ),
+    );
+  }
+
+  /// tiles 的整组折射层。
+  ///
+  /// 与首页底部输入条同源的 iOS 27 regular 预设；小控件把折射倒角收窄到
+  /// 14/40，避免 44dp 的胶囊边缘糊成放大镜。
+  Widget _buildTileGlassLayer({required bool isDark, required Widget child}) {
+    final brightness = isDark ? Brightness.dark : Brightness.light;
+    final settings = LiquidGlassSettings.ios27Regular(
+      brightness: brightness,
+      tintAmount: isDark ? 0.30 : 0.20,
+    ).copyWith(refractionHeight: 14, refractionAmount: 40);
+    final appearance = LiquidGlassAppearance.ios27Regular(
+      brightness: brightness,
+      tint: (isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor)
+          .withValues(alpha: isDark ? 0.16 : 0.10),
+    );
+    return LiquidGlassLayer(
+      settings: settings,
+      defaultAppearance: appearance,
+      child: child,
     );
   }
 
@@ -550,25 +559,16 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
       1,
       curve: Curves.easeOutCubic,
     ).transform(t);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shadowAlpha = (isDark ? 0.34 : 0.06) * grow;
 
     return SizedBox(
       key: ValueKey<String>('glassAccordionItem_${item.value}'),
       width: width,
-      child: LiquidGlass(
-        shape: LiquidRoundedSuperellipse(borderRadius: radius),
-        shadows: shadowAlpha < 0.004
-            ? const <BoxShadow>[]
-            : <BoxShadow>[
-                BoxShadow(
-                  color: const Color(0xFF000000).withValues(alpha: shadowAlpha),
-                  blurRadius: 20 * grow,
-                  offset: Offset(0, 6 * grow),
-                ),
-              ],
+      child: _GlassPillSurface(
+        key: ValueKey<String>('glassAccordionSurface_${item.value}'),
+        radius: radius,
+        progress: grow,
         child: Material(
-          color: Colors.transparent,
+          type: MaterialType.transparency,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -970,6 +970,73 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
           child: child,
         ),
       ),
+    );
+  }
+}
+
+/// 胶囊自身的半透明玻璃底面。
+///
+/// 只用自身盒模型与主题色绘制：圆角随展开进度形变时，填充、描边、顶部
+/// 高光与投影都跟着贴边，不依赖任何整屏 / 整组背景捕获，所以滚动、位移
+/// 祖先与窄屏下都不会跑位。半透明填充仍让 [GlassPaperBackdrop] 的纸纹透出。
+class _GlassPillSurface extends StatelessWidget {
+  const _GlassPillSurface({
+    required this.radius,
+    required this.progress,
+    required this.child,
+    super.key,
+  });
+
+  /// 当前圆角（闭合 24 → 展开 20，随进度形变）。
+  final double radius;
+
+  /// 展开进度 0..1，只驱动投影强度，不参与布局。
+  final double progress;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tint = (isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor)
+        .withValues(alpha: isDark ? 0.16 : 0.10);
+    Color glass(double whiteAlpha) => Color.alphaBlend(
+          tint,
+          const Color(0xFFFFFFFF).withValues(alpha: whiteAlpha),
+        );
+    final shadowAlpha = (isDark ? 0.34 : 0.06) * progress;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        // 顶沿高光 → 主色淡染的半透填充，读作一片玻璃而不是实心卡片。
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const <double>[0, 0.32, 1],
+          colors: <Color>[
+            glass(isDark ? 0.16 : 0.82),
+            glass(isDark ? 0.11 : 0.68),
+            glass(isDark ? 0.05 : 0.52),
+          ],
+        ),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFFFFFFFF).withValues(alpha: 0.16)
+              : AppTheme.hairlineColor(isDark),
+          width: 0.75,
+        ),
+        boxShadow: shadowAlpha < 0.004
+            ? const <BoxShadow>[]
+            : <BoxShadow>[
+                BoxShadow(
+                  color: const Color(0xFF000000).withValues(alpha: shadowAlpha),
+                  blurRadius: 20 * progress,
+                  offset: Offset(0, 6 * progress),
+                ),
+              ],
+      ),
+      child: child,
     );
   }
 }
