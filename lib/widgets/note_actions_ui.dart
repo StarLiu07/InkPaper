@@ -9,6 +9,7 @@ import 'package:inkpaper/screens/share_image_preview_screen.dart';
 import 'package:inkpaper/services/note_actions_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/intelligent_related_notes_sheet.dart';
 import 'package:inkpaper/widgets/ios_datetime_picker.dart';
 import 'package:inkpaper/widgets/note_action_card.dart';
@@ -170,9 +171,9 @@ class NoteActionsUi {
   /// 在手机上看着矮胖；换成菜单式的竖排小卡片，一眼就认得出「这是笔记操作」。
   static Future<bool> showDeleteConfirmDialog(BuildContext context) async {
     final l10n = AppLocalizationsSimple.of(context);
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final titleColor = isDarkMode ? Colors.white : Colors.black;
-    final bodyColor = isDarkMode ? Colors.grey[500] : Colors.grey[600];
+    final theme = Theme.of(context);
+    final titleColor = theme.colorScheme.onSurface;
+    final bodyColor = theme.colorScheme.onSurface.withValues(alpha: 0.68);
 
     final confirmed = await showGeneralDialog<bool>(
       context: context,
@@ -193,9 +194,8 @@ class NoteActionsUi {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.delete_outline_rounded,
-                        size: 20,
+                      const GlassIconBadge(
+                        icon: Icons.delete_outline_rounded,
                         color: NoteActionCard.danger,
                       ),
                       const SizedBox(width: 12),
@@ -295,13 +295,9 @@ class NoteActionsUi {
     required BuildContext context,
     required Note note,
   }) async {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
-    await showModalBottomSheet(
+    await showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _ShareOptionsSheet(note: note, isDarkMode: isDarkMode),
+      builder: (ctx) => _ShareOptionsSheet(note: note),
     );
   }
 
@@ -407,6 +403,9 @@ class NoteActionsUi {
   }
 
   /// 显示引用详情（侧边栏版本）
+  ///
+  /// 弹窗外壳由 [ReferencesSidebar] 自带（`GlassSheetSurface`），这里只负责
+  /// 透明背景 + 可拖拽高度，避免再套一层玻璃把纸面叠成实心。
   static Future<void> showReferences({
     required BuildContext context,
     required Note note,
@@ -546,50 +545,38 @@ class NoteActionsUi {
 
 /// 分享选项底部面板
 class _ShareOptionsSheet extends StatelessWidget {
-  const _ShareOptionsSheet({
-    required this.note,
-    required this.isDarkMode,
-  });
+  const _ShareOptionsSheet({required this.note});
+
   final Note note;
-  final bool isDarkMode;
 
   @override
   Widget build(BuildContext context) {
-    final surfaceColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(24),
-          topRight: Radius.circular(24),
-        ),
-      ),
-      child: SafeArea(
+    return SafeArea(
+      child: Padding(
+        // 顶部 4：向外壳的拖手让位
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // 标题
             Text(
               AppLocalizationsSimple.of(context)?.shareNote ?? '分享笔记',
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-              ),
+              style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
             // 分享选项
             Row(
               children: [
                 Expanded(
-                  child: _buildShareOption(
-                    context,
+                  child: _ShareOptionTile(
                     icon: Icons.text_fields,
                     label: AppLocalizationsSimple.of(context)?.share ?? '分享',
-                    color: AppTheme.primaryColor,
+                    accent: accent,
                     onTap: () {
                       Navigator.pop(context);
                       NoteActionsUi.shareText(
@@ -601,12 +588,11 @@ class _ShareOptionsSheet extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _buildShareOption(
-                    context,
+                  child: _ShareOptionTile(
                     icon: Icons.image_rounded,
                     label:
                         AppLocalizationsSimple.of(context)?.shareImage ?? '图片',
-                    color: Colors.green,
+                    accent: accent,
                     onTap: () {
                       Navigator.pop(context);
                       NoteActionsUi.shareImage(
@@ -623,41 +609,41 @@ class _ShareOptionsSheet extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildShareOption(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) =>
-      Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: color.withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              children: [
-                Icon(icon, color: color, size: 32),
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                  ),
-                ),
-              ],
+/// 分享方式：一张青瓷徽章 + 标签的纸卡。
+class _ShareOptionTile extends StatelessWidget {
+  const _ShareOptionTile({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+      onTap: onTap,
+      child: Column(
+        children: [
+          GlassIconBadge(icon: icon, color: accent, size: 44, iconSize: 22),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-        ),
-      );
+        ],
+      ),
+    );
+  }
 }

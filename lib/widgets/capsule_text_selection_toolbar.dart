@@ -34,8 +34,10 @@ class CapsuleTextSelectionToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final labelColor = isDarkMode ? Colors.white : const Color(0xFF1C1C1E);
+    // 素纸玻璃胶囊：亮色纸面、暗色炭纸；暗色下仍需纯白字保证对比度。
+    final backgroundColor =
+        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    final labelColor = isDarkMode ? Colors.white : AppTheme.textPrimaryColor;
 
     // 平台注入的自定义项（「朗读」「在浏览器中打开」）文案长度不可控，
     // 直接铺在主条上会把胶囊顶出屏幕；按系统做法收进末尾的 ⋮ 里。
@@ -57,44 +59,53 @@ class CapsuleTextSelectionToolbar extends StatelessWidget {
         anchorAbove: anchorAbove,
         anchorBelow: anchorBelow,
       ),
-      child: Material(
-        color: backgroundColor,
-        elevation: 4,
-        shadowColor: Colors.black.withValues(alpha: 0.18),
-        clipBehavior: Clip.antiAlias,
-        borderRadius: BorderRadius.circular(_radius),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width - 24,
-            maxHeight: _height,
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              height: _height,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final item in primaryItems)
-                    _CapsuleButton(
-                      label: _labelOf(item, isZh),
-                      color: labelColor,
-                      onTap: item.onPressed,
-                    ),
-                  if (overflowItems.isNotEmpty)
-                    Builder(
-                      builder: (buttonContext) => _CapsuleButton(
-                        icon: Icons.more_vert,
+      // 发丝描边画在 Material 之上：Material 自带圆角裁剪，边框只能靠前景层
+      // 才不会被纸面底色盖住。
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(_radius),
+          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
+        ),
+        child: Material(
+          color: backgroundColor,
+          elevation: 6,
+          shadowColor: Colors.black.withValues(alpha: 0.16),
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(_radius),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width - 24,
+              maxHeight: _height,
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                height: _height,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final item in primaryItems)
+                      _CapsuleButton(
+                        label: _labelOf(item, isZh),
                         color: labelColor,
-                        onTap: () => _showOverflowMenu(
-                          buttonContext,
-                          overflowItems,
-                          backgroundColor,
-                          labelColor,
+                        onTap: item.onPressed,
+                      ),
+                    if (overflowItems.isNotEmpty)
+                      Builder(
+                        builder: (buttonContext) => _CapsuleButton(
+                          icon: Icons.more_vert,
+                          color: labelColor,
+                          onTap: () => _showOverflowMenu(
+                            buttonContext,
+                            overflowItems,
+                            isDarkMode,
+                            labelColor,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -103,11 +114,11 @@ class CapsuleTextSelectionToolbar extends StatelessWidget {
     );
   }
 
-  /// ⋮ 二级菜单：贴着按钮下方弹出，样式跟胶囊保持一致（圆角白卡）。
+  /// ⋮ 二级菜单：贴着按钮下方弹出，样式跟胶囊保持一致（素纸圆角卡）。
   Future<void> _showOverflowMenu(
     BuildContext buttonContext,
     List<ContextMenuButtonItem> items,
-    Color backgroundColor,
+    bool isDarkMode,
     Color labelColor,
   ) async {
     final box = buttonContext.findRenderObject() as RenderBox?;
@@ -125,10 +136,12 @@ class CapsuleTextSelectionToolbar extends StatelessWidget {
         anchor,
         Offset.zero & overlayBox.size,
       ),
-      color: backgroundColor,
-      elevation: 4,
+      color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
+        side: AppTheme.hairlineBorder(isDarkMode),
       ),
       items: [
         for (final item in items)
