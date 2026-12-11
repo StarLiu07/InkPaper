@@ -5,6 +5,7 @@ import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
+import 'package:inkpaper/widgets/glass_accordion.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
@@ -22,8 +23,10 @@ class _HelpScreenState extends State<HelpScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _categoryScrollController = ScrollController();
   final ScrollController _contentScrollController = ScrollController();
-  final List<GlobalKey> _topicKeys =
-      List<GlobalKey>.generate(6, (_) => GlobalKey());
+  final List<GlobalKey> _topicKeys = List<GlobalKey>.generate(
+    6,
+    (_) => GlobalKey(),
+  );
   int _selectedIndex = 0;
   bool _isProgrammaticScroll = false;
 
@@ -51,9 +54,7 @@ class _HelpScreenState extends State<HelpScreen> {
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : Colors.white;
-    final contentBgColor =
-        isDarkMode ? AppTheme.darkSurfaceColor : const Color(0xFFF5F5F5);
+        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final iconColor = isDarkMode
@@ -75,30 +76,26 @@ class _HelpScreenState extends State<HelpScreen> {
       drawer: isSubPage ? null : const Sidebar(),
       drawerEdgeDragWidth:
           isSubPage ? null : MediaQuery.of(context).size.width * 0.2,
+      backgroundColor: backgroundColor,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: _buildLeading(context, isSubPage, backgroundColor, iconColor),
+        leading: _buildLeading(context, isSubPage, iconColor),
         title: Text(
           AppLocalizationsSimple.of(context)?.helpCenter ?? '帮助中心',
-          style: TextStyle(
-            fontWeight: FontWeight.w500,
-            color: textColor,
-          ),
+          style: TextStyle(fontWeight: FontWeight.w500, color: textColor),
         ),
         centerTitle: true,
         elevation: 0,
+        scrolledUnderElevation: 0,
         backgroundColor: backgroundColor,
       ),
-      body: ColoredBox(
-        color: contentBgColor,
+      body: GlassPaperBackdrop(
         child: Column(
           children: [
             _buildCategoryBar(
               categories: categories,
               isDarkMode: isDarkMode,
-              backgroundColor: backgroundColor,
               textColor: textColor,
-              iconColor: iconColor,
             ),
             Expanded(child: _buildScrollableHelpContent(categories.length)),
           ],
@@ -186,61 +183,62 @@ class _HelpScreenState extends State<HelpScreen> {
   Widget _buildCategoryBar({
     required List<String> categories,
     required bool isDarkMode,
-    required Color backgroundColor,
     required Color textColor,
-    required Color iconColor,
-  }) =>
-      Container(
-        height: 56,
-        margin: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDarkMode ? 0.2 : 0.05),
-              offset: const Offset(0, 2),
-              blurRadius: 4,
-            ),
-          ],
-        ),
-        child: ListView.builder(
-          controller: _categoryScrollController,
-          scrollDirection: Axis.horizontal,
-          itemCount: categories.length,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          itemBuilder: (context, index) {
-            final isSelected = _selectedIndex == index;
-            return GestureDetector(
-              onTap: () => _selectCategory(index),
-              child: Container(
-                alignment: Alignment.center,
-                margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: isSelected ? iconColor : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  categories[index],
-                  style: TextStyle(
-                    color: isSelected
-                        ? (isDarkMode ? Colors.black : Colors.white)
-                        : textColor,
-                    fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
-                  ),
+  }) {
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final selectedTextColor =
+        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.surfaceColor;
+    final barFill = isDarkMode
+        ? AppTheme.darkCardColor.withValues(alpha: 0.72)
+        : AppTheme.surfaceColor.withValues(alpha: 0.78);
+
+    return Container(
+      height: 56,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: barFill,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
+      ),
+      child: ListView.builder(
+        controller: _categoryScrollController,
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        itemBuilder: (context, index) {
+          final isSelected = _selectedIndex == index;
+          return GestureDetector(
+            onTap: () => _selectCategory(index),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.center,
+              margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: isSelected ? accent : Colors.transparent,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                categories[index],
+                style: TextStyle(
+                  color: isSelected ? selectedTextColor : textColor,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  letterSpacing: 0.2,
                 ),
               ),
-            );
-          },
-        ),
-      );
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   Widget _buildScrollableHelpContent(int categoryCount) =>
       SingleChildScrollView(
         controller: _contentScrollController,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: List.generate(
@@ -253,12 +251,7 @@ class _HelpScreenState extends State<HelpScreen> {
         ),
       );
 
-  Widget? _buildLeading(
-    BuildContext context,
-    bool isSubPage,
-    Color backgroundColor,
-    Color iconColor,
-  ) {
+  Widget? _buildLeading(BuildContext context, bool isSubPage, Color iconColor) {
     if (isSubPage) {
       return null;
     }
@@ -270,12 +263,18 @@ class _HelpScreenState extends State<HelpScreen> {
       );
     }
 
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final leadingFill = isDarkMode
+        ? AppTheme.darkCardColor.withValues(alpha: 0.6)
+        : AppTheme.surfaceColor.withValues(alpha: 0.75);
+
     return IconButton(
       icon: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.circular(8),
+          color: leadingFill,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -308,11 +307,9 @@ class _HelpScreenState extends State<HelpScreen> {
     switch (index) {
       case 0:
         return _buildHelpTopic(
+          topicIndex: 0,
           icon: Icons.start,
-          header: _helpText(
-            zh: '开始使用',
-            en: 'Getting Started',
-          ),
+          header: _helpText(zh: '开始使用', en: 'Getting Started'),
           description: _helpText(
             zh: '快速了解当前版本的真实功能和使用方式',
             en: 'Learn the real capabilities and recommended workflow.',
@@ -330,6 +327,7 @@ class _HelpScreenState extends State<HelpScreen> {
         );
       case 1:
         return _buildHelpTopic(
+          topicIndex: 1,
           icon: Icons.note_alt,
           header: _helpText(zh: '笔记功能', en: 'Note Features'),
           description: _helpText(
@@ -353,6 +351,7 @@ class _HelpScreenState extends State<HelpScreen> {
         );
       case 2:
         return _buildHelpTopic(
+          topicIndex: 2,
           icon: Icons.tag,
           header: _helpText(zh: '标签功能', en: 'Tag Features'),
           description: _helpText(
@@ -372,6 +371,7 @@ class _HelpScreenState extends State<HelpScreen> {
         );
       case 3:
         return _buildHelpTopic(
+          topicIndex: 3,
           icon: Icons.backup_outlined,
           header: _helpText(zh: '数据与备份', en: 'Data and Backup'),
           description: _helpText(
@@ -395,6 +395,7 @@ class _HelpScreenState extends State<HelpScreen> {
         );
       case 4:
         return _buildHelpTopic(
+          topicIndex: 4,
           icon: Icons.edit_note,
           header: _helpText(zh: '格式编辑', en: 'Formatting'),
           description: _helpText(
@@ -414,6 +415,7 @@ class _HelpScreenState extends State<HelpScreen> {
         );
       case 5:
         return _buildHelpTopic(
+          topicIndex: 5,
           icon: Icons.help_outline,
           header: _helpText(zh: '常见问题', en: 'FAQ'),
           description: _helpText(
@@ -448,24 +450,52 @@ class _HelpScreenState extends State<HelpScreen> {
 
   String _helpText({required String zh, required String en}) => _isZh ? zh : en;
 
+  /// 收藏页内的稳定寻址键：只跟随主题 / 段落下标，不随语言切换而变，
+  /// 保证切换语言后展开状态依然落在同一条玻璃砖上。
+  String _sectionValue(int topicIndex, int sectionIndex) =>
+      'help-$topicIndex-$sectionIndex';
+
   Widget _buildHelpTopic({
+    required int topicIndex,
     required IconData icon,
     required String header,
     required String description,
     required List<_HelpSection> sections,
-  }) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildContentHeader(
-            title: header,
-            icon: icon,
-            description: description,
-          ),
-          for (final section in sections)
-            _buildSection(title: section.title, content: section.content),
-        ],
-      );
+  }) {
+    // 进页即可看到「玻璃砖撑开 + 邻角圆化」的主题：开始使用与常见问题。
+    final initiallyOpen =
+        (topicIndex == 0 || topicIndex == 5) && sections.isNotEmpty
+            ? <String>{_sectionValue(topicIndex, 0)}
+            : const <String>{};
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildContentHeader(
+          title: header,
+          icon: icon,
+          description: description,
+        ),
+        // GlassAccordion 的默认契约就是这里想要的形态：tiles 玻璃砖、standard
+        // 温润节奏（460ms）、弹性回弹、可收起、单项展开。
+        // `help_screen_glass_accordion_test` 锁定这些默认值，避免上游改默认而
+        // 静默改变帮助中心的交互。
+        GlassAccordion<String>(
+          key: ValueKey<String>('helpAccordion_$topicIndex'),
+          initialValues: initiallyOpen,
+          items: [
+            for (var i = 0; i < sections.length; i++)
+              GlassAccordionItem<String>(
+                value: _sectionValue(topicIndex, i),
+                title: sections[i].title,
+                contentBuilder: (_) => _buildMarkdownBody(sections[i].content),
+              ),
+          ],
+        ),
+        const SizedBox(height: 28),
+      ],
+    );
+  }
 
   String _gettingStartedOverview() => _helpText(
         zh: '''
@@ -959,43 +989,37 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
     required String description,
   }) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryTextColor = isDarkMode ? Colors.grey[400] : Colors.grey[700];
-    final iconColor = isDarkMode
+    final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    final iconBgColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.04);
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final headerFill = isDarkMode
+        ? AppTheme.darkCardColor.withValues(alpha: 0.55)
+        : AppTheme.surfaceColor.withValues(alpha: 0.72);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.fromLTRB(0, 8, 0, 14),
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
       decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkMode ? 0.2 : 0.05),
-            offset: const Offset(0, 2),
-            blurRadius: 6,
-          ),
-        ],
+        color: headerFill,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
       ),
       child: Row(
         children: [
           Container(
-            width: 50,
-            height: 50,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: iconBgColor,
-              borderRadius: BorderRadius.circular(25),
+              color: accent.withValues(alpha: isDarkMode ? 0.14 : 0.10),
+              borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(icon, color: iconColor, size: 24),
+            child: Icon(icon, color: accent, size: 22),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1003,8 +1027,8 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
                     color: textColor,
                   ),
                 ),
@@ -1012,7 +1036,8 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
                 Text(
                   description,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13,
+                    height: 1.4,
                     color: secondaryTextColor,
                   ),
                 ),
@@ -1024,128 +1049,76 @@ InkPaper is a local-first Android note app. Notes, tags, and references live on 
     );
   }
 
-  Widget _buildSection({required String title, required String content}) {
+  Widget _buildMarkdownBody(String content) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final headerBgColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.04);
-    final iconColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final codeBgColor =
-        isDarkMode ? const Color(0xFF2C2C2C) : const Color(0xFFF5F5F5);
-    final codeBlockBgColor = isDarkMode ? Colors.grey[900] : Colors.grey[200];
+    final bulletColor =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final codeBgColor = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
+    final codeBlockBgColor =
+        isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor;
     final codeBlockBorderColor =
-        isDarkMode ? Colors.grey[800] : Colors.grey[300];
+        isDarkMode ? AppTheme.darkDividerColor : AppTheme.dividerColor;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkMode ? 0.2 : 0.05),
-            offset: const Offset(0, 2),
-            blurRadius: 6,
+    return MarkdownBody(
+      data: content,
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+      checkboxBuilder: (value) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Transform.scale(
+          scale: 0.9,
+          child: Checkbox(
+            value: value,
+            onChanged: null,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+            side: BorderSide(
+              color: isDark
+                  ? AppTheme.darkTextTertiaryColor
+                  : AppTheme.textTertiaryColor,
+              width: 1.5,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(3),
+            ),
           ),
-        ],
+        );
+      },
+      styleSheet: MarkdownStyleSheet(
+        h3: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: textColor,
+          height: 1.8,
+        ),
+        p: TextStyle(fontSize: 14, height: 1.6, color: textColor),
+        code: TextStyle(
+          backgroundColor: codeBgColor,
+          fontFamily: 'monospace',
+          color: textColor,
+        ),
+        codeblockDecoration: BoxDecoration(
+          color: codeBlockBgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: codeBlockBorderColor),
+        ),
+        listBullet: TextStyle(fontSize: 14, color: bulletColor),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-            decoration: BoxDecoration(
-              color: headerBgColor,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(12),
-                topRight: Radius.circular(12),
-              ),
-            ),
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: iconColor,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: MarkdownBody(
-              data: content,
-              extensionSet: md.ExtensionSet.gitHubFlavored,
-              checkboxBuilder: (value) {
-                final isDark = Theme.of(context).brightness == Brightness.dark;
-                return Transform.scale(
-                  scale: 0.9,
-                  child: Checkbox(
-                    value: value,
-                    onChanged: null,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                    side: BorderSide(
-                      color: isDark ? Colors.grey[600]! : Colors.grey[400]!,
-                      width: 1.5,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                );
-              },
-              styleSheet: MarkdownStyleSheet(
-                h3: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
-                  height: 1.8,
-                ),
-                p: TextStyle(
-                  fontSize: 14,
-                  height: 1.6,
-                  color: textColor,
-                ),
-                code: TextStyle(
-                  backgroundColor: codeBgColor,
-                  fontFamily: 'monospace',
-                  color: isDarkMode ? Colors.grey[300] : Colors.black87,
-                ),
-                codeblockDecoration: BoxDecoration(
-                  color: codeBlockBgColor,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: codeBlockBorderColor!),
-                ),
-                listBullet: TextStyle(
-                  fontSize: 14,
-                  color: iconColor,
-                ),
-              ),
-              onTapLink: (text, href, title) {
-                if (href != null) {
-                  launchUrl(Uri.parse(href));
-                }
-              },
-              selectable: true,
-            ),
-          ),
-        ],
-      ),
+      onTapLink: (text, href, title) {
+        if (href != null) {
+          launchUrl(Uri.parse(href));
+        }
+      },
+      selectable: true,
     );
   }
 }
 
 class _HelpSection {
-  const _HelpSection({
-    required this.title,
-    required this.content,
-  });
+  const _HelpSection({required this.title, required this.content});
 
   final String title;
   final String content;
