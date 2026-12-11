@@ -22,6 +22,7 @@ import 'package:inkpaper/services/note_card_save_service.dart';
 import 'package:inkpaper/services/note_card_split_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -71,7 +72,6 @@ class NoteCardSplitPreviewScreen extends StatefulWidget {
 class _NoteCardSplitPreviewScreenState
     extends State<NoteCardSplitPreviewScreen> {
   static const EdgeInsets _pagePadding = EdgeInsets.fromLTRB(16, 8, 16, 40);
-  static const double _cardRadius = 12.0;
   static const double _rowGap = 8.0;
 
   late final TextEditingController _sourceController;
@@ -140,43 +140,44 @@ class _NoteCardSplitPreviewScreenState
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final l10n = AppLocalizationsSimple.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n?.noteCardSplitTitle ?? '拆成卡片'),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.noteCardSplitTitle ?? '拆成卡片',
         actions: [
           TextButton(
             onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
             child: Text(l10n?.noteCardSplitCancel ?? '取消'),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: ListView(
         padding: _pagePadding,
         children: [
-          _buildSourceCard(isDarkMode),
+          _buildSourceCard(),
           if (_tooLong) ...[
             const SizedBox(height: _rowGap),
-            _buildTooLongCard(isDarkMode),
+            _buildTooLongCard(),
           ],
           const SizedBox(height: _rowGap + 4),
           _buildGenerateRow(),
           if (_errorCode != null) ...[
             const SizedBox(height: _rowGap),
-            _buildErrorCard(isDarkMode),
+            _buildErrorCard(),
           ],
           if (_drafts.isNotEmpty) ...[
             const SizedBox(height: _rowGap + 8),
             _buildDraftHeader(),
             const SizedBox(height: _rowGap),
             for (var i = 0; i < _drafts.length; i++) ...[
-              _buildDraftCard(isDarkMode, i),
+              _buildDraftCard(i),
               const SizedBox(height: _rowGap),
             ],
             _buildSaveRow(),
             const SizedBox(height: 8),
-            _buildOutcomeHint(isDarkMode),
+            _buildOutcomeHint(),
           ],
         ],
       ),
@@ -187,28 +188,21 @@ class _NoteCardSplitPreviewScreenState
   // 来源与发送范围
   // ----------------------------------------------------------
 
-  Widget _buildSourceCard(bool isDarkMode) {
+  Widget _buildSourceCard() {
     final l10n = AppLocalizationsSimple.of(context);
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(_cardRadius),
-      ),
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final ink = theme.colorScheme.onSurface;
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.description_outlined,
-                size: 18,
-                color: AppTheme.primaryColor,
+              const GlassIconBadge(
+                icon: Icons.description_outlined,
+                size: 22,
+                iconSize: 13,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -217,14 +211,14 @@ class _NoteCardSplitPreviewScreenState
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: textColor,
+                    color: ink,
                   ),
                 ),
               ),
               Text(
                 l10n?.noteCardSplitSendRange(_sourceRunes) ??
                     '将发送 $_sourceRunes 字',
-                style: TextStyle(fontSize: 12, color: subColor),
+                style: TextStyle(fontSize: 12, color: muted),
               ),
             ],
           ),
@@ -238,22 +232,25 @@ class _NoteCardSplitPreviewScreenState
               // 改了要发出去的内容，之前的错误码就不再适用。
               _errorCode = null;
             }),
-            style: TextStyle(fontSize: 14, height: 1.5, color: textColor),
+            style: TextStyle(fontSize: 14, height: 1.5, color: ink),
             decoration: InputDecoration(
               border: const OutlineInputBorder(),
               isDense: true,
+              // 纸卡本身已经有底色与发丝描边，输入框再叠一层全局实心填充
+              // 会在纸面上糊出一块深色短形。
+              filled: false,
               hintText: l10n?.noteCardSplitSourceHint ?? '要拆成卡片的正文',
             ),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(Icons.lock_outline, size: 14, color: subColor),
+              Icon(Icons.lock_outline, size: 14, color: muted),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   l10n?.noteCardSplitKeepSource ?? '原笔记不会被改动，卡片里会写上回链',
-                  style: TextStyle(fontSize: 12, height: 1.4, color: subColor),
+                  style: TextStyle(fontSize: 12, height: 1.4, color: muted),
                 ),
               ),
             ],
@@ -263,24 +260,41 @@ class _NoteCardSplitPreviewScreenState
     );
   }
 
-  Widget _buildTooLongCard(bool isDarkMode) {
+  Widget _buildTooLongCard() {
     final l10n = AppLocalizationsSimple.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.warningColor.withValues(alpha: isDarkMode ? 0.18 : 0.1),
-        borderRadius: BorderRadius.circular(_cardRadius),
-      ),
+    final theme = Theme.of(context);
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n?.noteCardSplitTooLong(
-                  NoteCardSplitPreviewScreen.maxSourceRunes,
-                ) ??
-                '正文超过 ${NoteCardSplitPreviewScreen.maxSourceRunes} 字，'
-                    '请先选一段再生成',
-            style: const TextStyle(fontSize: 13, height: 1.5),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: GlassIconBadge(
+                  icon: Icons.warning_amber_rounded,
+                  size: 20,
+                  iconSize: 12,
+                  color: AppTheme.warningColor,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n?.noteCardSplitTooLong(
+                        NoteCardSplitPreviewScreen.maxSourceRunes,
+                      ) ??
+                      '正文超过 ${NoteCardSplitPreviewScreen.maxSourceRunes} 字，'
+                          '请先选一段再生成',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Align(
@@ -336,32 +350,36 @@ class _NoteCardSplitPreviewScreenState
     );
   }
 
-  Widget _buildErrorCard(bool isDarkMode) {
+  Widget _buildErrorCard() {
     final l10n = AppLocalizationsSimple.of(context);
+    final theme = Theme.of(context);
     final message = _errorMessage(l10n, _errorCode!);
     final action = _errorAction(l10n, _errorCode!);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.errorColor.withValues(alpha: isDarkMode ? 0.18 : 0.08),
-        borderRadius: BorderRadius.circular(_cardRadius),
-      ),
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.error_outline,
-                size: 18,
-                color: AppTheme.errorColor,
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: GlassIconBadge(
+                  icon: Icons.error_outline_rounded,
+                  size: 20,
+                  iconSize: 12,
+                  color: AppTheme.errorColor,
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   message,
-                  style: const TextStyle(fontSize: 13, height: 1.5),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: theme.colorScheme.onSurface,
+                  ),
                 ),
               ),
             ],
@@ -506,7 +524,7 @@ class _NoteCardSplitPreviewScreenState
 
   Future<void> _pickRange() async {
     final l10n = AppLocalizationsSimple.of(context);
-    final picked = await showDialog<String>(
+    final picked = await showGlassDialog<String>(
       context: context,
       builder: (dialogContext) => _RangePickerDialog(
         initialText: _sourceController.text,
@@ -552,28 +570,18 @@ class _NoteCardSplitPreviewScreenState
     );
   }
 
-  Widget _buildDraftCard(bool isDarkMode, int index) {
+  Widget _buildDraftCard(int index) {
     final l10n = AppLocalizationsSimple.of(context);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final draft = _drafts[index];
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final subColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    return Container(
+    final ink = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    final card = PaperSurfaceCard(
       key: ValueKey<String>('card-draft-${draft.id}'),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(_cardRadius),
-        border: Border.all(
-          color: draft.selected
-              ? AppTheme.primaryColor
-              : (isDarkMode
-                  ? AppTheme.darkDividerColor
-                  : AppTheme.dividerColor),
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -591,7 +599,7 @@ class _NoteCardSplitPreviewScreenState
                   l10n?.noteCardSplitDraftIndex(index + 1) ?? '卡片 ${index + 1}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: subColor,
+                    color: muted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -606,12 +614,16 @@ class _NoteCardSplitPreviewScreenState
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: textColor,
+              color: ink,
             ),
             decoration: InputDecoration(
               isDense: true,
+              filled: false,
               hintText: l10n?.noteCardSplitTitleHint ?? '标题',
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
             ),
           ),
           const SizedBox(height: 4),
@@ -620,11 +632,15 @@ class _NoteCardSplitPreviewScreenState
             enabled: !_saving,
             maxLines: null,
             minLines: 3,
-            style: TextStyle(fontSize: 14, height: 1.5, color: textColor),
+            style: TextStyle(fontSize: 14, height: 1.5, color: ink),
             decoration: InputDecoration(
               isDense: true,
+              filled: false,
               hintText: l10n?.noteCardSplitBodyHint ?? '正文',
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
             ),
           ),
           if (draft.excerpt.trim().isNotEmpty) ...[
@@ -633,10 +649,8 @@ class _NoteCardSplitPreviewScreenState
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(
-                  alpha: isDarkMode ? 0.14 : 0.06,
-                ),
-                borderRadius: BorderRadius.circular(8),
+                color: accent.withValues(alpha: isDark ? 0.14 : 0.06),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -646,14 +660,17 @@ class _NoteCardSplitPreviewScreenState
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: subColor,
+                      color: muted,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     draft.excerpt.trim(),
-                    style:
-                        TextStyle(fontSize: 12, height: 1.5, color: subColor),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: muted,
+                    ),
                   ),
                 ],
               ),
@@ -662,29 +679,59 @@ class _NoteCardSplitPreviewScreenState
         ],
       ),
     );
+
+    // 勾选的卡片用青瓷发丝描边标出来，未勾选保持素纸。
+    // 外层容器类型、圆角与 1.5px 间隙在勾选前后保持不变，只切换描边与底色：
+    // 换根 Widget 类型会让整棵子树重建，勾选复选框时标题/正文输入框会丢焦点。
+    return Container(
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        color: draft.selected
+            ? accent.withValues(alpha: isDark ? 0.1 : 0.05)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: draft.selected
+              ? accent.withValues(alpha: 0.55)
+              : Colors.transparent,
+          width: 1.25,
+        ),
+      ),
+      child: card,
+    );
   }
 
   Widget _buildSaveRow() {
     final l10n = AppLocalizationsSimple.of(context);
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton(
-        onPressed: _saving ? null : _save,
+    final label = l10n?.noteCardSplitSave(_savable.length) ??
+        '保存选中的 ${_savable.length} 张';
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.all(12),
+      child: SizedBox(
+        width: double.infinity,
         child: _saving
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
+            ? FilledButton(
+                onPressed: null,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  shape: const StadiumBorder(),
+                ),
+                child: const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               )
-            : Text(
-                l10n?.noteCardSplitSave(_savable.length) ??
-                    '保存选中的 ${_savable.length} 张',
+            : GlassPrimaryButton(
+                label: label,
+                minimumSize: const Size(0, 40),
+                onPressed: _save,
               ),
       ),
     );
   }
 
-  Widget _buildOutcomeHint(bool isDarkMode) {
+  Widget _buildOutcomeHint() {
     final l10n = AppLocalizationsSimple.of(context);
     final outcome = _outcome;
     if (outcome == null) {
@@ -715,9 +762,7 @@ class _NoteCardSplitPreviewScreenState
     if (lines.isEmpty) {
       return const SizedBox.shrink();
     }
-    final color = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

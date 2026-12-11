@@ -4,6 +4,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/draft_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
 import 'package:provider/provider.dart';
 
@@ -86,145 +87,141 @@ class _DraftBoxScreenState extends State<DraftBoxScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryTextColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        title: const Text('草稿箱'),
-        elevation: 0,
-        backgroundColor: cardColor,
-        foregroundColor: textColor,
-        centerTitle: true,
-      ),
+    // 整页铺在同一张素纸上：底纹由 [GlassScaffold] 负责，顶栏透明。
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(context, title: '草稿箱'),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _drafts.isEmpty
-              ? _buildEmptyState(secondaryTextColor)
+              ? _buildEmptyState()
               : ListView.separated(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                   itemCount: _drafts.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final draft = _drafts[index];
-                    return _buildDraftCard(
-                      draft: draft,
-                      cardColor: cardColor,
-                      textColor: textColor,
-                      secondaryTextColor: secondaryTextColor,
-                    );
-                  },
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) =>
+                      _buildDraftCard(_drafts[index]),
                 ),
     );
   }
 
-  Widget _buildEmptyState(Color secondaryTextColor) => Center(
+  Widget _buildEmptyState() {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.drafts_outlined, size: 56, color: secondaryTextColor),
-            const SizedBox(height: 12),
+            const GlassIconBadge(
+              icon: Icons.drafts_outlined,
+              size: 64,
+              iconSize: 30,
+            ),
+            const SizedBox(height: 20),
             Text(
               '暂无草稿',
-              style: TextStyle(fontSize: 16, color: secondaryTextColor),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '编辑笔记时会自动暂存，误关编辑器也能在这里找回',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: secondaryTextColor),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: PaperSurfaceCard(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  '编辑笔记时会自动暂存，误关编辑器也能在这里找回',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    height: 1.6,
+                    color: muted.withValues(alpha: 0.8),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
 
-  Widget _buildDraftCard({
-    required NoteDraft draft,
-    required Color cardColor,
-    required Color textColor,
-    required Color secondaryTextColor,
-  }) =>
-      Card(
-        elevation: 1,
-        color: cardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _openDraft(draft),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      draft.isNewNote
-                          ? Icons.add_circle_outline
-                          : Icons.edit_note,
-                      size: 16,
-                      color: AppTheme.primaryColor,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      draft.isNewNote ? '新笔记草稿' : '编辑草稿',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryColor,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      _formatTime(draft.updatedAt),
-                      style: TextStyle(fontSize: 12, color: secondaryTextColor),
-                    ),
-                  ],
+  Widget _buildDraftCard(NoteDraft draft) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final ink = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      onTap: () => _openDraft(draft),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlassIconBadge(
+                icon: draft.isNewNote
+                    ? Icons.add_circle_outline
+                    : Icons.edit_note,
+                size: 20,
+                iconSize: 12,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                draft.isNewNote ? '新笔记草稿' : '编辑草稿',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  _previewText(draft.content),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, height: 1.5, color: textColor),
+              ),
+              const Spacer(),
+              Text(
+                _formatTime(draft.updatedAt),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 11.5,
+                  color: muted.withValues(alpha: 0.72),
                 ),
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () => _deleteDraft(draft),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: Icon(
-                      Icons.delete_outline,
-                      size: 16,
-                      color: secondaryTextColor,
-                    ),
-                    label: Text(
-                      '删除',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: secondaryTextColor,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _previewText(draft.content),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontSize: 14,
+              height: 1.55,
+              color: ink.withValues(alpha: 0.92),
             ),
           ),
-        ),
-      );
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _deleteDraft(draft),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: muted,
+              ),
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label: Text(
+                '删除',
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   String _previewText(String content) {
     final withoutImages = content.replaceAll(

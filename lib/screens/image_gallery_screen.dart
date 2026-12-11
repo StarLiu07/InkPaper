@@ -14,6 +14,7 @@ import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// 「有图片」画册：宫格浏览所有带图笔记（参考 flomo 画廊视图）。
 ///
@@ -69,23 +70,11 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        title: Text(
-          AppLocalizationsSimple.of(context)?.imageGallery ?? '有图片',
-          style: TextStyle(color: textColor, fontSize: 17),
-        ),
-        centerTitle: true,
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        iconTheme: IconThemeData(color: textColor),
+    // 底纹由 GlassScaffold 负责：顶栏透明，宫格从状态栏下面直接铺在纸面上。
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: AppLocalizationsSimple.of(context)?.imageGallery ?? '有图片',
       ),
       body: FutureBuilder<List<_GalleryTileEntry>>(
         future: _tilesFuture,
@@ -96,27 +85,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
 
           final tiles = snapshot.data ?? const <_GalleryTileEntry>[];
           if (tiles.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.photo_library_outlined,
-                    size: 56,
-                    color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.noImageNotes ??
-                        '还没有带图片的笔记',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDarkMode ? Colors.grey[500] : Colors.grey[600],
-                    ),
-                  ),
-                ],
-              ),
-            );
+            return _buildEmptyState();
           }
 
           return RefreshIndicator(
@@ -143,6 +112,52 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// 空态：青瓷徽章 + 一张说明纸卡，不做大片留白。
+  Widget _buildEmptyState() {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const GlassIconBadge(
+              icon: Icons.photo_library_outlined,
+              size: 64,
+              iconSize: 30,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              AppLocalizationsSimple.of(context)?.noImageNotes ?? '还没有带图片的笔记',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: PaperSurfaceCard(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  '在笔记里插入图片后，这里会按时间把图片铺成画册',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    height: 1.6,
+                    color: muted.withValues(alpha: 0.8),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -178,17 +193,22 @@ class _GalleryTile extends StatelessWidget {
     int decodeWidth,
     bool isDarkMode,
   ) {
-    Widget broken() => Container(
-          color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
-          child: Icon(
-            Icons.broken_image,
-            color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+    // 占位与失败态都退回素纸 / 深墨底色：灰阶硬编码在暖纸上会发脏。
+    final placeholderColor = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
+    final brokenIconColor = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
+
+    Widget broken() => ColoredBox(
+          color: placeholderColor,
+          child: Center(
+            child: Icon(Icons.broken_image, color: brokenIconColor),
           ),
         );
 
-    Widget placeholder() => Container(
-          color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
-        );
+    Widget placeholder() => ColoredBox(color: placeholderColor);
 
     // 数据维护里缓存过的服务端附件：直接读本地副本
     final cachedAttachment = AttachmentCache.instance.fileFor(path);

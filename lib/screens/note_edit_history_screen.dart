@@ -8,6 +8,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:inkpaper/widgets/note_video_card.dart';
@@ -82,77 +83,23 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final cardColor =
-        isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor;
+    final theme = Theme.of(context);
     final l10n = AppLocalizationsSimple.of(context);
-
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        title: Text(
-          l10n?.noteHistory ?? '历史版本',
-          style: TextStyle(color: textColor, fontSize: 17),
-        ),
-        centerTitle: true,
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        iconTheme: IconThemeData(color: textColor),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.noteHistory ?? '历史版本',
       ),
       body: _entries == null
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
           : _entries!.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.history_rounded,
-                        size: 56,
-                        color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        l10n?.noHistory ?? '暂无历史版本',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: secondaryColor,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Text(
-                          _isPrinciple
-                              ? (l10n?.principleHistoryPermanentHint ??
-                                  '原则的演进史会永久保留，不受份数与时间限制')
-                              : (l10n?.noHistoryHint ??
-                                  '每次保存和编辑过程都会自动留档，最多保留 20 份、30 天内的版本'),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.5,
-                            color: secondaryColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
+              ? _buildEmptyState(theme, l10n)
               : RefreshIndicator(
                   onRefresh: () async {
                     await _load();
                   },
                   child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                     itemCount: _entries!.length + (_isPrinciple ? 1 : 0),
                     separatorBuilder: (context, index) =>
                         const SizedBox(height: 10),
@@ -161,19 +108,11 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                         return _PermanentHistoryBanner(
                           text: l10n?.principleHistoryPermanentBanner ??
                               '原则演进史永久保留，不受 20 份 / 30 天清理限制',
-                          secondaryColor: secondaryColor,
-                          accentColor: isDarkMode
-                              ? AppTheme.primaryLightColor
-                              : AppTheme.primaryColor,
                         );
                       }
                       final entry = _entries![index - (_isPrinciple ? 1 : 0)];
                       return _HistoryCard(
                         entry: entry,
-                        isDarkMode: isDarkMode,
-                        cardColor: cardColor,
-                        textColor: textColor,
-                        secondaryColor: secondaryColor,
                         onTap: () => _showEntryDetail(entry),
                       );
                     },
@@ -182,44 +121,82 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
     );
   }
 
+  Widget _buildEmptyState(ThemeData theme, AppLocalizationsSimple? l10n) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const GlassIconBadge(
+              icon: Icons.history_rounded,
+              size: 64,
+              iconSize: 30,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              l10n?.noHistory ?? '暂无历史版本',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: PaperSurfaceCard(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  _isPrinciple
+                      ? (l10n?.principleHistoryPermanentHint ??
+                          '原则的演进史会永久保留，不受份数与时间限制')
+                      : (l10n?.noHistoryHint ??
+                          '每次保存和编辑过程都会自动留档，最多保留 20 份、30 天内的版本'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    height: 1.6,
+                    color: muted.withValues(alpha: 0.8),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 查看全文 + 恢复入口。
   void _showEntryDetail(NoteEditHistoryEntry entry) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final ink = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final l10n = AppLocalizationsSimple.of(context);
 
-    showModalBottomSheet<void>(
+    showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (sheetContext) {
-        return Container(
+        return ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
-          ),
-          decoration: BoxDecoration(
-            color:
-                isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(20),
-            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                 child: Text(
                   _formatTime(entry.createdAt),
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: textColor,
+                    color: ink,
                   ),
                 ),
               ),
@@ -228,14 +205,13 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   child: NoteHistorySnapshotView(
                     content: entry.content,
-                    textColor: textColor,
-                    accentColor: isDarkMode
-                        ? AppTheme.primaryLightColor
-                        : AppTheme.primaryColor,
+                    textColor: ink,
+                    accentColor: accent,
                   ),
                 ),
               ),
               SafeArea(
+                top: false,
                 minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 child: Row(
                   children: [
@@ -243,9 +219,9 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                       child: OutlinedButton(
                         onPressed: () => Navigator.of(sheetContext).pop(),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: secondaryColor,
+                          foregroundColor: muted,
                           side: BorderSide(
-                            color: secondaryColor.withValues(alpha: 0.4),
+                            color: muted.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Text(l10n?.cancel ?? '取消'),
@@ -253,12 +229,13 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: FilledButton(
+                      child: GlassPrimaryButton(
+                        label: l10n?.restoreVersion ?? '恢复此版本',
+                        minimumSize: const Size(0, 40),
                         onPressed: () {
                           Navigator.of(sheetContext).pop();
                           _restore(entry);
                         },
-                        child: Text(l10n?.restoreVersion ?? '恢复此版本'),
                       ),
                     ),
                   ],
@@ -313,117 +290,97 @@ class _NoteEditHistoryScreenState extends State<NoteEditHistoryScreen> {
 
 /// 「原则演进史永久保留」提示横幅。
 class _PermanentHistoryBanner extends StatelessWidget {
-  const _PermanentHistoryBanner({
-    required this.text,
-    required this.secondaryColor,
-    required this.accentColor,
-  });
+  const _PermanentHistoryBanner({required this.text});
 
   final String text;
-  final Color secondaryColor;
-  final Color accentColor;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: accentColor.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.all_inclusive_rounded, size: 16, color: accentColor),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  color: secondaryColor,
-                ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const GlassIconBadge(icon: Icons.all_inclusive_rounded, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                height: 1.5,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 单个版本卡片：时间 + 内容预览。
 class _HistoryCard extends StatelessWidget {
   const _HistoryCard({
     required this.entry,
-    required this.isDarkMode,
-    required this.cardColor,
-    required this.textColor,
-    required this.secondaryColor,
     required this.onTap,
   });
 
   final NoteEditHistoryEntry entry;
-  final bool isDarkMode;
-  final Color cardColor;
-  final Color textColor;
-  final Color secondaryColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final l10n = AppLocalizationsSimple.of(context);
     final preview = _preview(entry.content);
+    final ink = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
-    return Material(
-      color: cardColor,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.history_rounded,
-                    size: 15,
-                    color: secondaryColor,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _formatTime(entry.createdAt),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${entry.content.length} ${l10n?.characters ?? '字符'}',
-                    style: TextStyle(fontSize: 12, color: secondaryColor),
-                  ),
-                ],
-              ),
-              if (preview.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  preview,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
+              const GlassIconBadge(icon: Icons.history_rounded, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _formatTime(entry.createdAt),
                   style: TextStyle(
                     fontSize: 13,
-                    height: 1.5,
-                    color: secondaryColor,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
                   ),
                 ),
-              ],
+              ),
+              Text(
+                '${entry.content.length} ${l10n?.characters ?? '字符'}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 11.5,
+                  color: muted.withValues(alpha: 0.72),
+                ),
+              ),
             ],
           ),
-        ),
+          if (preview.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              preview,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: muted.withValues(alpha: 0.92),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

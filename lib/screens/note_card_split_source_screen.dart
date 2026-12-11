@@ -10,6 +10,7 @@ import 'package:inkpaper/services/note_search_pager.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/notes_context_builder.dart';
 import 'package:inkpaper/utils/time_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:provider/provider.dart';
 
@@ -291,29 +292,12 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final secondaryColor = isDarkMode
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
-    final cardColor =
-        isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.surfaceColor;
     final l10n = AppLocalizationsSimple.of(context);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        title: Text(
-          l10n?.noteCardSplitPickTitle ?? '选一条笔记',
-          style: TextStyle(color: textColor, fontSize: 17),
-        ),
-        centerTitle: true,
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        iconTheme: IconThemeData(color: textColor),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.noteCardSplitPickTitle ?? '选一条笔记',
         leading: IconButton(
           key: const ValueKey('noteCardSplitCancel'),
           tooltip: l10n?.cancel ?? '取消',
@@ -323,28 +307,19 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
       ),
       body: Column(
         children: [
-          _buildHeader(textColor, secondaryColor, l10n),
-          Expanded(
-            child: _buildBody(
-              cardColor: cardColor,
-              textColor: textColor,
-              secondaryColor: secondaryColor,
-              l10n: l10n,
-            ),
-          ),
+          _buildHeader(l10n),
+          Expanded(child: _buildBody(l10n)),
         ],
       ),
-      bottomNavigationBar: _selected == null
-          ? null
-          : _buildConfirmBar(textColor, secondaryColor, l10n),
+      bottomNavigationBar: _selected == null ? null : _buildConfirmBar(l10n),
     );
   }
 
-  Widget _buildHeader(
-    Color textColor,
-    Color secondaryColor,
-    AppLocalizationsSimple? l10n,
-  ) {
+  Widget _buildHeader(AppLocalizationsSimple? l10n) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final ink = theme.colorScheme.onSurface;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
@@ -352,42 +327,48 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
         children: [
           Text(
             l10n?.noteCardSplitPickHint ?? '选中的笔记会被拆成几张卡片，原笔记不会改动',
-            style: TextStyle(fontSize: 12, height: 1.5, color: secondaryColor),
+            style: TextStyle(fontSize: 12, height: 1.5, color: muted),
           ),
           const SizedBox(height: 10),
-          TextField(
-            key: const ValueKey('noteCardSplitSearchField'),
-            controller: _searchController,
-            onChanged: _handleQueryChanged,
-            style: TextStyle(fontSize: 14, color: textColor),
-            decoration: InputDecoration(
-              hintText: l10n?.noteCardSplitSearchHint ?? '搜索笔记，可以找到很早以前的',
-              hintStyle: TextStyle(fontSize: 14, color: secondaryColor),
-              prefixIcon:
-                  Icon(Icons.search_rounded, size: 18, color: secondaryColor),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      key: const ValueKey('noteCardSplitClearQuery'),
-                      tooltip: l10n?.cancel ?? '取消',
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: secondaryColor,
+          // 搜索框坐在一张纸卡上：玻璃片在这里太薄，纸面才能把输入框的
+          // 边界说清楚。
+          PaperSurfaceCard(
+            borderRadius: 14,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            child: TextField(
+              key: const ValueKey('noteCardSplitSearchField'),
+              controller: _searchController,
+              onChanged: _handleQueryChanged,
+              style: TextStyle(fontSize: 14, color: ink),
+              decoration: InputDecoration(
+                hintText: l10n?.noteCardSplitSearchHint ?? '搜索笔记，可以找到很早以前的',
+                hintStyle: TextStyle(fontSize: 14, color: muted),
+                prefixIcon: Icon(Icons.search_rounded, size: 18, color: muted),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const ValueKey('noteCardSplitClearQuery'),
+                        tooltip: l10n?.cancel ?? '取消',
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: muted,
+                        ),
+                        onPressed: _clearQuery,
                       ),
-                      onPressed: _clearQuery,
-                    ),
-              isDense: true,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+                isDense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                // 纸卡自带底色与描边，输入框必须透明，否则会继承全局主题
+                // 的实心填充，把纸卡糊成一块矩形。
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
               ),
-              filled: true,
-              fillColor: Theme.of(context).brightness == Brightness.dark
-                  ? AppTheme.darkCardColor
-                  : Colors.white,
             ),
           ),
         ],
@@ -395,12 +376,7 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
     );
   }
 
-  Widget _buildBody({
-    required Color cardColor,
-    required Color textColor,
-    required Color secondaryColor,
-    required AppLocalizationsSimple? l10n,
-  }) {
+  Widget _buildBody(AppLocalizationsSimple? l10n) {
     if (_isLoadingFirst) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
@@ -409,7 +385,6 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
         icon: Icons.cloud_off_rounded,
         title: l10n?.noteCardSplitLoadFailed ?? '加载笔记失败',
         hint: l10n?.retry ?? '重试',
-        secondaryColor: secondaryColor,
         action: TextButton(
           key: const ValueKey('noteCardSplitRetry'),
           onPressed: () => unawaited(_loadFirst()),
@@ -423,13 +398,11 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
               icon: Icons.note_alt_outlined,
               title: l10n?.noteCardSplitEmptyLibrary ?? '还没有笔记可拆',
               hint: l10n?.noteCardSplitEmptyLibraryHint ?? '先写一条带正文的笔记，再回来拆成卡片',
-              secondaryColor: secondaryColor,
             )
           : _buildMessage(
               icon: Icons.search_off_rounded,
               title: l10n?.noteCardSplitNoMatch ?? '没有找到可拆的笔记',
               hint: l10n?.noteCardSplitNoMatchHint ?? '换个关键词试试；只有附件的笔记不能拆成卡片',
-              secondaryColor: secondaryColor,
             );
     }
 
@@ -439,18 +412,12 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
       itemCount: _notes.length + 1,
       itemBuilder: (context, index) {
         if (index == _notes.length) {
-          return _buildFooter(secondaryColor, l10n);
+          return _buildFooter(l10n);
         }
         final note = _notes[index];
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: _buildNoteCard(
-            note: note,
-            cardColor: cardColor,
-            textColor: textColor,
-            secondaryColor: secondaryColor,
-            l10n: l10n,
-          ),
+          child: _buildNoteCard(note: note, l10n: l10n),
         );
       },
     );
@@ -458,104 +425,107 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
 
   Widget _buildNoteCard({
     required Note note,
-    required Color cardColor,
-    required Color textColor,
-    required Color secondaryColor,
     required AppLocalizationsSimple? l10n,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final ink = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
     final selectable = canSplit(note);
     final isSelected = _selected?.id == note.id;
 
-    return Material(
-      color: cardColor,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: ValueKey('noteCardSplitNote_${note.id}'),
-        onTap: selectable ? () => _toggleSelected(note) : null,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isSelected
-                  ? AppTheme.primaryColor
-                  : (Theme.of(context).brightness == Brightness.dark
-                      ? AppTheme.darkDividerColor
-                      : AppTheme.dividerColor),
-              width: isSelected ? 1.4 : 1,
+    final card = PaperSurfaceCard(
+      key: ValueKey('noteCardSplitNote_${note.id}'),
+      onTap: selectable ? () => _toggleSelected(note) : null,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (selectable)
+            // 选中时展开全文，让用户先看清要拆的是什么
+            NotePreviewText(
+              content: note.content,
+              maxLines: isSelected ? null : 2,
+              parseLimit: isSelected ? note.content.length : 240,
+              compactBlankLines: !isSelected,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.6,
+                color: ink.withValues(alpha: selectable ? 0.92 : 0.62),
+              ),
+            )
+          else
+            Text(
+              l10n?.noteCardSplitAttachmentOnlyHint ?? '这条笔记只有附件，没有可以拆成卡片的正文',
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.6,
+                color: muted,
+              ),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 8),
+          Row(
             children: [
-              if (selectable)
-                // 选中时展开全文，让用户先看清要拆的是什么
-                NotePreviewText(
-                  content: note.content,
-                  maxLines: isSelected ? null : 2,
-                  parseLimit: isSelected ? note.content.length : 240,
-                  compactBlankLines: !isSelected,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.6,
-                    color: selectable ? textColor : secondaryColor,
+              Text(
+                TimeUtils.getRelativeTime(note.displayTime),
+                style: TextStyle(fontSize: 11.5, color: muted),
+              ),
+              if (!selectable) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
                   ),
-                )
-              else
-                Text(
-                  l10n?.noteCardSplitAttachmentOnlyHint ??
-                      '这条笔记只有附件，没有可以拆成卡片的正文',
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.6,
-                    color: secondaryColor,
+                  decoration: BoxDecoration(
+                    color: muted.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    l10n?.noteCardSplitAttachmentOnly ?? '仅附件',
+                    style: TextStyle(fontSize: 10.5, color: muted),
                   ),
                 ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Text(
-                    TimeUtils.getRelativeTime(note.displayTime),
-                    style: TextStyle(fontSize: 11.5, color: secondaryColor),
+              ],
+              const Spacer(),
+              if (isSelected)
+                Text(
+                  l10n?.noteCardSplitSelectedContent ?? '所选笔记正文',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
                   ),
-                  if (!selectable) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: secondaryColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        l10n?.noteCardSplitAttachmentOnly ?? '仅附件',
-                        style: TextStyle(fontSize: 10.5, color: secondaryColor),
-                      ),
-                    ),
-                  ],
-                  const Spacer(),
-                  if (isSelected)
-                    Text(
-                      l10n?.noteCardSplitSelectedContent ?? '所选笔记正文',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryColor,
-                      ),
-                    ),
-                ],
-              ),
+                ),
             ],
           ),
+        ],
+      ),
+    );
+
+    // 选中态：在纸卡外箍一圈青瓷发丝描边，并透一层极淡的青瓷色。
+    // 外层容器类型、圆角与 1.5px 间隙在选中前后保持不变，只切换描边与底色：
+    // 换根 Widget 类型会让整棵子树重建，勾选时输入框会丢焦点、键盘收起。
+    return Container(
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? accent.withValues(alpha: isDark ? 0.1 : 0.05)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color:
+              isSelected ? accent.withValues(alpha: 0.55) : Colors.transparent,
+          width: 1.25,
         ),
       ),
+      child: card,
     );
   }
 
-  Widget _buildFooter(Color secondaryColor, AppLocalizationsSimple? l10n) {
+  Widget _buildFooter(AppLocalizationsSimple? l10n) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     if (_loadMoreFailed) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -592,40 +562,43 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
         child: Text(
           l10n?.noteCardSplitLoadedCount(_notes.length) ??
               '已显示 ${_notes.length} 条',
-          style: TextStyle(fontSize: 11.5, color: secondaryColor),
+          style: TextStyle(fontSize: 11.5, color: muted),
         ),
       ),
     );
   }
 
-  Widget _buildConfirmBar(
-    Color textColor,
-    Color secondaryColor,
-    AppLocalizationsSimple? l10n,
-  ) {
+  /// 底部确认条：抬起的玻璃面板，选中后从导航栏上方浮出来。
+  Widget _buildConfirmBar(AppLocalizationsSimple? l10n) {
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                key: const ValueKey('noteCardSplitCancelButton'),
-                onPressed: _cancel,
-                child: Text(l10n?.cancel ?? '取消'),
+        child: GlassPanel(
+          floating: true,
+          borderRadius: 22,
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: const ValueKey('noteCardSplitCancelButton'),
+                  onPressed: _cancel,
+                  child: Text(l10n?.cancel ?? '取消'),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: FilledButton(
-                key: const ValueKey('noteCardSplitConfirmButton'),
-                onPressed: _confirm,
-                child: Text(l10n?.noteCardSplitUseNote ?? '用这条笔记拆卡'),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: GlassPrimaryButton(
+                  key: const ValueKey('noteCardSplitConfirmButton'),
+                  label: l10n?.noteCardSplitUseNote ?? '用这条笔记拆卡',
+                  minimumSize: const Size(0, 38),
+                  onPressed: _confirm,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -635,34 +608,46 @@ class _NoteCardSplitSourceScreenState extends State<NoteCardSplitSourceScreen> {
     required IconData icon,
     required String title,
     required String hint,
-    required Color secondaryColor,
     Widget? action,
   }) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 56, color: secondaryColor.withValues(alpha: 0.5)),
-            const SizedBox(height: 12),
+            GlassIconBadge(icon: icon, size: 64, iconSize: 30),
+            const SizedBox(height: 20),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: theme.textTheme.bodyMedium?.copyWith(
                 fontSize: 15,
                 fontWeight: FontWeight.w500,
-                color: secondaryColor,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              hint,
-              textAlign: TextAlign.center,
-              style:
-                  TextStyle(fontSize: 12, height: 1.5, color: secondaryColor),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: PaperSurfaceCard(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  hint,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    height: 1.6,
+                    color: muted.withValues(alpha: 0.8),
+                  ),
+                ),
+              ),
             ),
-            if (action != null) ...[const SizedBox(height: 8), action],
+            if (action != null) ...[
+              const SizedBox(height: 8),
+              action,
+            ],
           ],
         ),
       ),
