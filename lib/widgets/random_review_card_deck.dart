@@ -31,9 +31,18 @@ import 'package:inkpaper/widgets/note_video_card.dart';
 /// 牌堆最多同时可见的层数：当前张 + 后两张。
 const int _kVisibleLayers = 3;
 
-/// 后一张相对前一张的纵向错位与缩放：14 / 27 与 0.948 / 0.896。
-const List<double> _kStackOffsets = <double>[0, 14, 27];
-const List<double> _kStackScales = <double>[1, 0.948, 0.896];
+/// 牌堆内三层的错落几何（方案 C）：横向错位 / 纵向下沉 / 缩放 / 微倾角。
+/// 缩放与微倾都绕底边中点，后两张才能稳定露出底边与左右侧角。
+const List<double> _kStackDx = <double>[0, 6, -7];
+const List<double> _kStackDy = <double>[0, 12, 23];
+const List<double> _kStackScales = <double>[1, 0.95, 0.90];
+const List<double> _kStackAngles = <double>[0, 1.85, -2.2];
+
+/// 牌堆统一的布局内边距：左右留给微倾，底部留给后两张露边。
+const EdgeInsets _kDeckPadding = EdgeInsets.fromLTRB(7, 4, 7, 26);
+
+/// 牌面圆角。
+const double _kCardRadius = 20;
 
 /// 松手判定：位移超过卡宽 25% 或水平速度绝对值超过 550px/s。
 const double _kDismissDistanceRatio = 0.25;
@@ -45,16 +54,62 @@ const double _kMaxRotationDegrees = 8;
 /// 亮色纸堆色阶（当前张 → 后两张）。
 const List<Color> _kPaperColorsLight = <Color>[
   Color(0xFFFCFBF7),
-  Color(0xFFF4F2EA),
-  Color(0xFFEBE8DD),
+  Color(0xFFF2EFE6),
+  Color(0xFFE6E2D5),
 ];
 
 /// 深色炭纸色阶（当前张 → 后两张），层级靠表面色 + 发丝边，不用阴影。
 const List<Color> _kPaperColorsDark = <Color>[
-  Color(0xFF222725),
-  Color(0xFF1B201E),
-  Color(0xFF161A18),
+  Color(0xFF252B29),
+  Color(0xFF1D2321),
+  Color(0xFF171B1A),
 ];
+
+/// 亮色投影随层深逐层变轻，避免底边叠成脏阴影。
+const List<double> _kLightShadowAlphas = <double>[0.12, 0.08, 0.05];
+const List<double> _kLightShadowBlur = <double>[18, 12, 8];
+const List<Offset> _kLightShadowOffsets = <Offset>[
+  Offset(0, 8),
+  Offset(0, 5),
+  Offset(0, 3),
+];
+
+/// 暗色发丝描边随层深渐淡，让三层纸边在炭纸色阶上依然可辨。
+const List<double> _kDarkBorderAlphas = <double>[0.11, 0.09, 0.08];
+
+/// 纸片卡片的描边与投影：亮色靠投影表达层次，暗色靠发丝边。
+BoxDecoration _paperDecoration({
+  required Color color,
+  required bool isDark,
+  required int depth,
+}) {
+  final layer = depth < _kVisibleLayers ? depth : _kVisibleLayers - 1;
+  return BoxDecoration(
+    color: color,
+    borderRadius: BorderRadius.circular(_kCardRadius),
+    border: isDark
+        ? Border.fromBorderSide(
+            BorderSide(
+              color: AppTheme.darkTextPrimaryColor.withValues(
+                alpha: _kDarkBorderAlphas[layer],
+              ),
+              width: 0.75,
+            ),
+          )
+        : Border.fromBorderSide(AppTheme.hairlineBorder(false)),
+    boxShadow: isDark
+        ? const <BoxShadow>[]
+        : <BoxShadow>[
+            BoxShadow(
+              color: const Color(0xFF6B5B3E).withValues(
+                alpha: _kLightShadowAlphas[layer],
+              ),
+              blurRadius: _kLightShadowBlur[layer],
+              offset: _kLightShadowOffsets[layer],
+            ),
+          ],
+  );
+}
 
 /// 卡片顶部的「多久以前」小胶囊。
 ///
@@ -496,7 +551,10 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        _cardWidth = constraints.maxWidth;
+        _cardWidth = math.max(
+          0.0,
+          constraints.maxWidth - _kDeckPadding.horizontal,
+        );
         final layers = <Widget>[];
         for (var depth = _kVisibleLayers - 1; depth >= 0; depth--) {
           final noteIndex = index + depth;
@@ -533,6 +591,9 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
       key: ValueKey<String>('random_review_card_${note.id}'),
       note: note,
       paperColor: color,
+      depth: depth,
+      offset: _offset,
+      cardWidth: _effectiveWidth,
       onOpen: widget.onOpenNote,
       onDelete: widget.onDeleteNote,
       onNoteUpdated: widget.onNoteUpdated,
@@ -541,8 +602,12 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     );
 
     if (depth > 0) {
-      // 顶层卡片被拖走时，下层随进度平滑抬升放大。
-      return Positioned.fill(
+      // 顶层卡片被拖走时，下层按有效深度平滑扶正、抬升到上一层位姿。
+      return Positioned(
+        left: _kDeckPadding.left,
+        right: _kDeckPadding.right,
+        top: _kDeckPadding.top,
+        bottom: _kDeckPadding.bottom,
         child: IgnorePointer(
           child: ExcludeSemantics(
             child: _StackedCardMotion(
@@ -556,7 +621,11 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
       );
     }
 
-    return Positioned.fill(
+    return Positioned(
+      left: _kDeckPadding.left,
+      right: _kDeckPadding.right,
+      top: _kDeckPadding.top,
+      bottom: _kDeckPadding.bottom,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onHorizontalDragStart: _handleDragStart,
@@ -575,7 +644,7 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
             ),
             Positioned(
               left: 18,
-              bottom: 56,
+              bottom: 30,
               child: _SwipeHintMotion(
                 offset: _offset,
                 dragging: _dragging,
@@ -629,22 +698,9 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     final isDark = theme.brightness == Brightness.dark;
     final paper = isDark ? _kPaperColorsDark[0] : _kPaperColorsLight[0];
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: _kDeckPadding,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: paper,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
-          boxShadow: isDark
-              ? const <BoxShadow>[]
-              : <BoxShadow>[
-                  BoxShadow(
-                    color: const Color(0xFF6B5B3E).withValues(alpha: 0.10),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-        ),
+        decoration: _paperDecoration(color: paper, isDark: isDark, depth: 0),
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Center(
@@ -739,7 +795,8 @@ class _TopCardMotion extends StatelessWidget {
   }
 }
 
-/// 下层卡片的变化外壳：顶层被拖走时随进度抬升放大。
+/// 下层卡片的变化外壳：顶层被拖走时，把有效深度从 2 → 1 → 0 连续插值，
+/// 让后一张平滑扶正到顶层位姿。牌面作为 `child` 透传，tick 不重建它。
 class _StackedCardMotion extends StatelessWidget {
   const _StackedCardMotion({
     required this.offset,
@@ -755,25 +812,45 @@ class _StackedCardMotion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final layer =
-        depth < _kStackOffsets.length ? depth : _kStackOffsets.length - 1;
     return ValueListenableBuilder<double>(
       valueListenable: offset,
       child: child,
       builder: (context, value, child) {
-        final progress = math.min(value.abs() / cardWidth, 1.0);
-        final remaining = 1 - progress;
+        final progress =
+            cardWidth > 0 ? math.min(value.abs() / cardWidth, 1.0) : 0.0;
+        final effectiveDepth = (depth - progress).clamp(0.0, 2.0);
+        final dx = _stackFrameValue(_kStackDx, effectiveDepth);
+        final dy = _stackFrameValue(_kStackDy, effectiveDepth);
+        final scale = _stackFrameValue(_kStackScales, effectiveDepth);
+        final angle =
+            _stackFrameValue(_kStackAngles, effectiveDepth) * math.pi / 180;
         return Transform.translate(
-          offset: Offset(0, _kStackOffsets[layer] * remaining),
-          child: Transform.scale(
-            scale: 1 - (1 - _kStackScales[layer]) * remaining,
-            alignment: Alignment.topCenter,
-            child: child,
+          offset: Offset(dx, dy),
+          child: Transform.rotate(
+            angle: angle,
+            alignment: Alignment.bottomCenter,
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.bottomCenter,
+              child: child,
+            ),
           ),
         );
       },
     );
   }
+}
+
+/// 在方案 C 的三个关键帧之间线性插值；[depth] 可以是拖拽中的小数。
+double _stackFrameValue(List<double> frames, double depth) {
+  final clamped = depth.clamp(0.0, (frames.length - 1).toDouble());
+  final lower = clamped.floor();
+  final upper = clamped.ceil();
+  if (lower == upper) {
+    return frames[lower];
+  }
+  final fraction = clamped - lower;
+  return frames[lower] + (frames[upper] - frames[lower]) * fraction;
 }
 
 /// 手势提示胶囊：拖过阈值才浮出，方向跟着位移走。
@@ -811,6 +888,9 @@ class _ReviewCard extends StatefulWidget {
   const _ReviewCard({
     required this.note,
     required this.paperColor,
+    required this.depth,
+    required this.offset,
+    required this.cardWidth,
     required this.onOpen,
     required this.onDelete,
     required this.onNoteUpdated,
@@ -821,6 +901,13 @@ class _ReviewCard extends StatefulWidget {
 
   final Note note;
   final Color paperColor;
+
+  /// 在本批中的层深：0 为顶层，1 / 2 为后两张。
+  final int depth;
+
+  /// 当前位移，用于后两张正文随拖拽淡入。
+  final ValueListenable<double> offset;
+  final double cardWidth;
   final ValueChanged<Note> onOpen;
   final ValueChanged<Note> onDelete;
   final ValueChanged<String> onNoteUpdated;
@@ -928,84 +1015,86 @@ class _ReviewCardState extends State<_ReviewCard> {
     final note = _note;
     final media = MemosContentHelper.extractNoteMediaPaths(note);
     final tags = _collectTags(note);
-    final radius = BorderRadius.circular(20);
+    final radius = BorderRadius.circular(_kCardRadius);
+
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(context, note, isDark: isDark),
+          const SizedBox(height: 8),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => widget.onOpen(note),
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NotePreviewText(
+                      content: note.content,
+                      style: AppTextStyles.bodyLarge(
+                        context,
+                        height: 1.65,
+                        color: isDark
+                            ? AppTheme.darkTextPrimaryColor
+                            : AppTheme.textPrimaryColor,
+                      ),
+                      parseLimit: note.content.length,
+                      accentColor: accent,
+                      trimTrailingWhitespace:
+                          media.images.isNotEmpty || media.videos.isNotEmpty,
+                      onCheckboxTap: _toggleTodo,
+                      onTagTap: _openTag,
+                      onLinkTap: _openLink,
+                    ),
+                    if (media.videos.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: NoteVideoCard(
+                          videoPath: media.videos.first,
+                          height: 180,
+                        ),
+                      )
+                    else if (media.images.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: NoteImageGrid(imagePaths: media.images),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _buildFooter(context, note, tags, isDark: isDark),
+        ],
+      ),
+    );
 
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: _paperDecoration(
         color: widget.paperColor,
-        borderRadius: radius,
-        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
-        boxShadow: isDark
-            ? const <BoxShadow>[]
-            : <BoxShadow>[
-                BoxShadow(
-                  color: const Color(0xFF6B5B3E).withValues(alpha: 0.10),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+        isDark: isDark,
+        depth: widget.depth,
       ),
       child: ClipRRect(
         borderRadius: radius,
         child: Material(
           color: Colors.transparent,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(context, note, isDark: isDark),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: () => widget.onOpen(note),
-                    child: SingleChildScrollView(
-                      physics: const ClampingScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          NotePreviewText(
-                            content: note.content,
-                            style: AppTextStyles.bodyLarge(
-                              context,
-                              height: 1.65,
-                              color: isDark
-                                  ? AppTheme.darkTextPrimaryColor
-                                  : AppTheme.textPrimaryColor,
-                            ),
-                            parseLimit: note.content.length,
-                            accentColor: accent,
-                            trimTrailingWhitespace: media.images.isNotEmpty ||
-                                media.videos.isNotEmpty,
-                            onCheckboxTap: _toggleTodo,
-                            onTagTap: _openTag,
-                            onLinkTap: _openLink,
-                          ),
-                          if (media.videos.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: NoteVideoCard(
-                                videoPath: media.videos.first,
-                                height: 180,
-                              ),
-                            )
-                          else if (media.images.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: NoteImageGrid(imagePaths: media.images),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _buildFooter(context, note, tags, isDark: isDark),
-              ],
-            ),
-          ),
+          child: widget.depth > 0
+              // 后两张静止时只露干净的纸边；一拖动顶卡，下一张正文才淡入。
+              ? _BackCardContentFade(
+                  offset: widget.offset,
+                  cardWidth: widget.cardWidth,
+                  depth: widget.depth,
+                  noteId: note.id,
+                  child: content,
+                )
+              : content,
         ),
       ),
     );
@@ -1171,6 +1260,41 @@ class _ReviewCardState extends State<_ReviewCard> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// 背卡正文的淡入层：牌面作为 `child` 透传，拖拽 tick 只重绘 [Opacity]。
+class _BackCardContentFade extends StatelessWidget {
+  const _BackCardContentFade({
+    required this.offset,
+    required this.cardWidth,
+    required this.depth,
+    required this.noteId,
+    required this.child,
+  });
+
+  final ValueListenable<double> offset;
+  final double cardWidth;
+  final int depth;
+  final String noteId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: offset,
+      child: child,
+      builder: (context, value, child) {
+        final progress =
+            cardWidth > 0 ? math.min(value.abs() / cardWidth, 1.0) : 0.0;
+        final opacity = depth == 1 ? math.min(progress * 2.4, 1.0) : 0.0;
+        return Opacity(
+          key: ValueKey<String>('random_review_card_content_fade_$noteId'),
+          opacity: opacity,
+          child: child,
+        );
+      },
     );
   }
 }
