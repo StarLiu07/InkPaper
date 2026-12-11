@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
@@ -18,6 +19,10 @@ class TagNode {
   final List<TagNode> children; // 子节点
   final int noteCount;
 
+  /// 仅测试用：累计建树次数，用来验证同一份数据/搜索词只建一次树。
+  @visibleForTesting
+  static int debugBuildCount = 0;
+
   /// 从标签列表构建树结构
   static List<TagNode> buildTree(List<String> tags) {
     final noteTags = tags.map((tag) => [tag]).toList();
@@ -26,76 +31,63 @@ class TagNode {
 
   /// 从每条笔记的标签集合构建树结构，并按笔记数计数。
   static List<TagNode> buildTreeFromNoteTags(Iterable<Iterable<String>> notes) {
-    final normalizedNotes = notes
-        .map(
-          (tags) =>
-              tags.map(normalizeIncomingTagPath).whereType<String>().toSet(),
-        )
-        .where((tags) => tags.isNotEmpty)
-        .toList();
-    if (normalizedNotes.isEmpty) {
+    if (kDebugMode) {
+      debugBuildCount++;
+    }
+    final paths = <String>{};
+    final childrenByParent = <String, Set<String>>{};
+    final tagCounts = <String, int>{};
+
+    for (final rawTags in notes) {
+      final notePaths = <String>{};
+      for (final rawTag in rawTags) {
+        final tag = normalizeIncomingTagPath(rawTag);
+        if (tag == null) {
+          continue;
+        }
+        // 每个标签只 split 一次，路径逐段累加，避免反复 sublist/join。
+        final parts = tag.split('/');
+        var path = parts.first;
+        paths.add(path);
+        notePaths.add(path);
+        for (var i = 1; i < parts.length; i++) {
+          final parentPath = path;
+          path = '$path/${parts[i]}';
+          paths.add(path);
+          notePaths.add(path);
+          childrenByParent.putIfAbsent(parentPath, () => <String>{}).add(path);
+        }
+      }
+      // 同一条笔记里重复出现的层级只计一次。
+      for (final path in notePaths) {
+        tagCounts.update(path, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+
+    if (paths.isEmpty) {
       return [];
     }
 
-    // 构建树结构
-    final childrenMap = <String, List<String>>{};
-    final allPaths = <String>{};
-    final tagCounts = <String, int>{};
-
-    for (final tags in normalizedNotes) {
-      final notePaths = <String>{};
-      for (final tag in tags) {
-        final parts = tag.split('/');
-        for (var i = 0; i < parts.length; i++) {
-          final path = parts.sublist(0, i + 1).join('/');
-          allPaths.add(path);
-          notePaths.add(path);
-
-          if (i < parts.length - 1) {
-            childrenMap.putIfAbsent(path, () => []);
-          }
-        }
-      }
-      for (final path in notePaths) {
-        tagCounts[path] = (tagCounts[path] ?? 0) + 1;
-      }
-    }
-
-    // 创建节点
+    // 子路径按字典序一定大于父路径，倒序创建可保证子节点先于父节点就绪。
+    final sortedPaths = paths.toList()..sort((a, b) => b.compareTo(a));
     final nodeMap = <String, TagNode>{};
-    for (final path in allPaths.toList()..sort()) {
-      final parts = path.split('/');
-      final name = parts.last;
-      final children =
-          childrenMap[path]?.map((childPath) => nodeMap[childPath]!).toList() ??
-              [];
-
+    for (final path in sortedPaths) {
+      final separator = path.lastIndexOf('/');
+      final childPaths = childrenByParent[path];
       nodeMap[path] = TagNode(
-        name: name,
+        name: separator == -1 ? path : path.substring(separator + 1),
         fullPath: path,
-        children: children,
+        children: childPaths == null
+            ? <TagNode>[]
+            : [for (final childPath in childPaths) nodeMap[childPath]!],
         noteCount: tagCounts[path] ?? 0,
       );
     }
 
-    // 返回根节点
-    final rootNodes = allPaths
-        .where((path) => !path.contains('/'))
-        .map((path) => nodeMap[path]!)
-        .toList();
-
-    // 重新构建子节点关系
-    for (final path in allPaths) {
-      final parts = path.split('/');
-      if (parts.length > 1) {
-        final parentPath = parts.sublist(0, parts.length - 1).join('/');
-        if (nodeMap.containsKey(parentPath)) {
-          final parent = nodeMap[parentPath]!;
-          final child = nodeMap[path]!;
-          if (!parent.children.contains(child)) {
-            parent.children.add(child);
-          }
-        }
+    final rootNodes = <TagNode>[];
+    for (final path in sortedPaths) {
+      if (!path.contains('/')) {
+        rootNodes.add(nodeMap[path]!);
       }
     }
 
@@ -104,13 +96,15 @@ class TagNode {
   }
 
   static void sortNodes(List<TagNode> nodes) {
-    nodes.sort((a, b) {
-      final byCount = b.noteCount.compareTo(a.noteCount);
-      if (byCount != 0) {
-        return byCount;
-      }
-      return a.fullPath.compareTo(b.fullPath);
-    });
+    if (nodes.length > 1) {
+      nodes.sort((a, b) {
+        final byCount = b.noteCount.compareTo(a.noteCount);
+        if (byCount != 0) {
+          return byCount;
+        }
+        return a.fullPath.compareTo(b.fullPath);
+      });
+    }
     for (final node in nodes) {
       sortNodes(node.children);
     }
@@ -126,6 +120,10 @@ class TagTreeItem extends StatefulWidget {
     super.key,
     this.selectedTag,
     this.expandAll = false,
+    this.expanded,
+    this.onExpandedChanged,
+    this.expandedPaths,
+    this.onExpansionChanged,
   });
   final TagNode node;
   final String? selectedTag;
@@ -133,26 +131,41 @@ class TagTreeItem extends StatefulWidget {
   final Function(String) onTagTap;
   final bool expandAll;
 
+  /// 非空时由父级控制该节点的展开状态。
+  final bool? expanded;
+  final ValueChanged<bool>? onExpandedChanged;
+
+  /// 按完整路径记录的展开状态；提供时整棵子树都由它控制，
+  /// 行被惰性回收后展开状态仍保留在页面层。
+  final Map<String, bool>? expandedPaths;
+  final void Function(String fullPath, bool expanded)? onExpansionChanged;
+
   @override
   State<TagTreeItem> createState() => _TagTreeItemState();
 }
 
 class _TagTreeItemState extends State<TagTreeItem> {
-  late bool _isExpanded;
+  late bool _localExpanded;
+
+  bool get _isExpanded {
+    final expandedPaths = widget.expandedPaths;
+    if (expandedPaths != null) {
+      return expandedPaths[widget.node.fullPath] ?? widget.expandAll;
+    }
+    return widget.expanded ?? _localExpanded;
+  }
 
   @override
   void initState() {
     super.initState();
-    _isExpanded = widget.expandAll;
+    _localExpanded = widget.expandAll;
   }
 
   @override
   void didUpdateWidget(TagTreeItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.expandAll != oldWidget.expandAll) {
-      setState(() {
-        _isExpanded = widget.expandAll;
-      });
+    if (widget.expanded == null && widget.expandAll != oldWidget.expandAll) {
+      _localExpanded = widget.expandAll;
     }
   }
 
@@ -301,6 +314,8 @@ class _TagTreeItemState extends State<TagTreeItem> {
                       onTagSelect: widget.onTagSelect,
                       onTagTap: widget.onTagTap,
                       expandAll: widget.expandAll,
+                      expandedPaths: widget.expandedPaths,
+                      onExpansionChanged: widget.onExpansionChanged,
                     ),
                   )
                   .toList(),
@@ -311,8 +326,19 @@ class _TagTreeItemState extends State<TagTreeItem> {
   }
 
   void _toggleExpanded() {
+    final next = !_isExpanded;
+    final onExpansionChanged = widget.onExpansionChanged;
+    if (onExpansionChanged != null) {
+      onExpansionChanged(widget.node.fullPath, next);
+      return;
+    }
+    final onExpandedChanged = widget.onExpandedChanged;
+    if (onExpandedChanged != null) {
+      onExpandedChanged(next);
+      return;
+    }
     setState(() {
-      _isExpanded = !_isExpanded;
+      _localExpanded = next;
     });
   }
 
