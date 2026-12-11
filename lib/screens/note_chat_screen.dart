@@ -7,7 +7,7 @@ import 'package:inkpaper/services/notes_qa_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/notes_context_builder.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
-import 'package:inkpaper/widgets/deepseek_whale.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 
@@ -32,8 +32,8 @@ class _NoteChatScreenState extends State<NoteChatScreen> {
   bool _isSending = false;
   NotesContext? _lastContext;
 
-  /// DeepSeek 品牌蓝，AI 气泡底色
-  static const Color _whaleBlue = DeepSeekWhale.brandBlue;
+  /// 悬浮输入条自身高度 + 呼吸留白，供列表底部让位。
+  static const double _composerReserve = 78;
 
   /// 全量笔记快照：第一次提问时读一次，之后复用，避免每次发送都查一遍数据库
   List<Note>? _allNotesSnapshot;
@@ -152,168 +152,218 @@ class _NoteChatScreenState extends State<NoteChatScreen> {
     );
   }
 
+  /// 清空对话前先确认：一次误触会连上下文一起清掉。
+  Future<void> _confirmClear() async {
+    final l10n = AppLocalizationsSimple.of(context);
+    final confirmed = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('清空对话'),
+        content: const Text('会连同这轮对话的上下文一起清掉，让 AI 从零开始。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(l10n?.cancel ?? '取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(l10n?.clear ?? '清除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) {
+      return;
+    }
+    setState(() {
+      _messages.clear();
+      _history.clear();
+      _lastContext = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: backgroundColor,
-      resizeToAvoidBottomInset: true,
-      drawer: const Sidebar(),
-      drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          tooltip: '菜单',
-          icon: Icon(Icons.menu_rounded, color: iconColor),
-          onPressed: _openDrawer,
-        ),
-        centerTitle: true,
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              AppLocalizationsSimple.of(context)?.askNotes ?? '问笔记',
-              style: TextStyle(
-                color: textColor,
-                fontWeight: FontWeight.w600,
-                fontSize: 18,
+    return GlassPaperBackdrop(
+      child: SizedBox.expand(
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: true,
+          drawer: const Sidebar(),
+          drawerEdgeDragWidth: MediaQuery.sizeOf(context).width * 0.2,
+          appBar: _buildAppBar(context, isDarkMode),
+          body: Stack(
+            children: <Widget>[
+              // 列表铺满整屏，悬浮玻璃输入条才采样得到真实滚动内容。
+              Positioned.fill(
+                child: _messages.isEmpty
+                    ? _buildEmptyState(isDarkMode)
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          8,
+                          16,
+                          _composerReserve + bottomInset,
+                        ),
+                        itemCount: _messages.length,
+                        itemBuilder: (context, index) => _buildBubble(
+                          _messages[index],
+                          isDarkMode,
+                          isLatest: index == _messages.length - 1,
+                        ),
+                      ),
               ),
-            ),
-            if (_lastContext != null)
-              Text(
-                // 有截断时把"装了多少 / 总共多少"说清楚，别让人以为全读了；
-                // 检索命中时再补一句"其中多少条和这次问题相关"
-                _contextLabel(_lastContext!),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: isDarkMode ? Colors.grey[500] : Colors.grey[600],
-                ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _buildComposerBar(isDarkMode),
               ),
-          ],
-        ),
-        actions: [
-          if (_messages.isNotEmpty)
-            IconButton(
-              tooltip: '清空对话',
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                color: iconColor,
-                size: 22,
-              ),
-              onPressed: _isSending
-                  ? null
-                  : () {
-                      setState(() {
-                        _messages.clear();
-                        _history.clear();
-                        _lastContext = null;
-                      });
-                    },
-            ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: _messages.isEmpty
-                ? _buildEmptyState(isDarkMode)
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    itemCount: _messages.length,
-                    itemBuilder: (context, index) => _buildBubble(
-                      _messages[index],
-                      isDarkMode,
-                    ),
-                  ),
+            ],
           ),
-          _buildInputBar(isDarkMode),
-        ],
+        ),
       ),
     );
   }
 
+  PreferredSizeWidget _buildAppBar(BuildContext context, bool isDarkMode) {
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final contextLabel =
+        _lastContext == null ? null : _contextLabel(_lastContext!);
+
+    return GlassScaffold.buildGlassAppBar(
+      context,
+      showMenuButton: true,
+      onMenuPressed: _openDrawer,
+      titleWidget: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            AppLocalizationsSimple.of(context)?.askNotes ?? '问笔记',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: ink,
+            ),
+          ),
+          if (contextLabel != null)
+            Text(
+              // 有截断时把"装了多少 / 总共多少"说清楚，别让人以为全读了；
+              // 检索命中时再补一句"其中多少条和这次问题相关"
+              contextLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: secondary),
+            ),
+        ],
+      ),
+      actions: <Widget>[
+        if (_messages.isNotEmpty)
+          IconButton(
+            tooltip: '清空对话',
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              color: accent,
+              size: 22,
+            ),
+            onPressed: _isSending ? null : _confirmClear,
+          ),
+        const SizedBox(width: 4),
+      ],
+    );
+  }
+
   Widget _buildEmptyState(bool isDarkMode) {
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
-    final secondaryColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final noteCountText =
         _totalNoteCount > 0 ? '本机 $_totalNoteCount 条' : '本机全部';
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-      children: [
-        Icon(Icons.forum_outlined, size: 56, color: accent),
-        const SizedBox(height: 18),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        36,
+        20,
+        _composerReserve + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: <Widget>[
+        const Center(
+          child: GlassIconBadge(
+            icon: Icons.forum_outlined,
+            size: 72,
+            iconSize: 32,
+          ),
+        ),
+        const SizedBox(height: 20),
         Text(
           '就你的笔记问点什么',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 18,
+            fontSize: 19,
             fontWeight: FontWeight.w600,
-            color: textColor,
+            color: ink,
+            letterSpacing: 0.2,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Text(
           '会把$noteCountText笔记（不含图片）作为资料交给 AI，'
           '回答只依据这些内容。',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: secondaryColor, height: 1.5),
+          style: TextStyle(fontSize: 13, color: secondary, height: 1.6),
         ),
-        const SizedBox(height: 24),
-        Text(
-          '试试这些',
-          style: TextStyle(fontSize: 12, color: secondaryColor),
+        const SizedBox(height: 28),
+        const GlassSectionHeader(
+          title: '试试这些',
+          padding: EdgeInsets.fromLTRB(6, 0, 6, 10),
         ),
-        const SizedBox(height: 10),
         for (final suggestion in _suggestions)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: GestureDetector(
+            child: PaperSurfaceCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               onTap: () => _send(suggestion),
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : Colors.black.withValues(alpha: 0.05),
+              child: Row(
+                children: <Widget>[
+                  const GlassIconBadge(
+                    icon: Icons.auto_awesome_rounded,
+                    size: 26,
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        suggestion,
-                        style: TextStyle(fontSize: 14, color: textColor),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      suggestion,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.35,
+                        color: ink,
                       ),
                     ),
-                    Icon(Icons.north_east_rounded, size: 16, color: accent),
-                  ],
-                ),
+                  ),
+                  Icon(
+                    Icons.north_east_rounded,
+                    size: 16,
+                    color: accent.withValues(alpha: 0.65),
+                  ),
+                ],
               ),
             ),
           ),
@@ -321,248 +371,326 @@ class _NoteChatScreenState extends State<NoteChatScreen> {
     );
   }
 
-  Widget _buildBubble(_ChatMessage message, bool isDarkMode) {
+  Widget _buildBubble(
+    _ChatMessage message,
+    bool isDarkMode, {
+    required bool isLatest,
+  }) {
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
     if (message.isUser) {
+      // 青瓷印泥：亮色实色铺底，暗色降到 85% 让深墨底透出一点气孔。
+      final start = isDarkMode
+          ? AppTheme.primaryColor.withValues(alpha: 0.85)
+          : AppTheme.primaryColor;
+      final end = isDarkMode
+          ? AppTheme.primaryColor.withValues(alpha: 0.70)
+          : AppTheme.primaryDarkColor;
+      final foreground =
+          isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.white;
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
           margin: const EdgeInsets.only(bottom: 14, left: 48),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: accent,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(14),
-              topRight: Radius.circular(14),
-              bottomLeft: Radius.circular(14),
-              bottomRight: Radius.circular(4),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[start, end],
             ),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(6),
+            ),
+            boxShadow: isDarkMode
+                ? null
+                : <BoxShadow>[
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.18),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
           ),
           child: Text(
             message.text,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               height: 1.5,
-              color: Colors.white,
+              color: foreground,
             ),
           ),
         ),
       );
     }
 
-    if (message.isPending) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildWhaleAvatar(),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 14, right: 32),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: const BoxDecoration(
-                color: _whaleBlue,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(6),
-                  topRight: Radius.circular(16),
-                  bottomLeft: Radius.circular(16),
-                  bottomRight: Radius.circular(16),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.8,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '正在翻你的笔记…',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.white.withValues(alpha: 0.85),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      );
-    }
+    final lastContext = _lastContext;
+    final sourcePill = isLatest && !message.isError && lastContext != null
+        ? _buildSourcePill(lastContext, isDarkMode)
+        : null;
 
-    final isError = message.isError;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildWhaleAvatar(dimmed: isError),
+      children: <Widget>[
+        GlassIconBadge(
+          icon: message.isError
+              ? Icons.error_outline_rounded
+              : Icons.auto_awesome_rounded,
+          size: 28,
+          iconSize: 15,
+          color: message.isError ? AppTheme.errorColor : accent,
+        ),
         const SizedBox(width: 8),
         Flexible(
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 14, right: 32),
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-            decoration: BoxDecoration(
-              // 正常回答用 DeepSeek 的深蓝，错误仍留在浅色卡片里保证可读
-              color: isError ? cardColor : _whaleBlue,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(6),
-                topRight: Radius.circular(16),
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-              ),
-              border: isError
-                  ? Border.all(color: Colors.orange.withValues(alpha: 0.4))
-                  : null,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  message.text,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.65,
-                    color: isError ? Colors.orange[800] : Colors.white,
-                  ),
-                ),
-                if (!isError)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () => _copy(message.text),
-                      icon: Icon(
-                        Icons.copy_rounded,
-                        size: 14,
-                        color: Colors.white.withValues(alpha: 0.75),
-                      ),
-                      label: Text(
-                        '复制',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.75),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 14, right: 24),
+            child: message.isPending
+                ? _buildPendingBubble(isDarkMode)
+                : message.isError
+                    ? _buildErrorBubble(message.text)
+                    : PaperSurfaceCard(
+                        borderRadius: 18,
+                        padding: const EdgeInsets.fromLTRB(14, 12, 10, 6),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              message.text,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.65,
+                                color: ink,
+                              ),
+                            ),
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: sourcePill == null
+                                      ? const SizedBox.shrink()
+                                      : Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: sourcePill,
+                                        ),
+                                ),
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: accent,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    minimumSize: const Size(0, 32),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () => _copy(message.text),
+                                  icon:
+                                      const Icon(Icons.copy_rounded, size: 14),
+                                  label: const Text(
+                                    '复制',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
-              ],
-            ),
           ),
         ),
       ],
     );
   }
 
-  /// AI 侧的头像：透明底的蓝色胖鲸鱼
-  Widget _buildWhaleAvatar({bool dimmed = false}) {
-    return SizedBox(
-      width: 34,
-      height: 34,
-      child: Center(
-        child: DeepSeekWhale(
-          size: 26,
-          color: dimmed ? Colors.grey[400]! : DeepSeekWhale.brandBlue,
+  /// 思考过程胶囊：青瓷淡底 + 发丝描边，不用高饱和实色抢注意力。
+  Widget _buildPendingBubble(bool isDarkMode) {
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDarkMode ? 0.14 : 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.8,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '正在翻你的笔记…',
+            style: TextStyle(fontSize: 13, color: secondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 错误气泡：淡红纸底 + errorColor 描边，替掉刺眼的橙色。
+  Widget _buildErrorBubble(String text) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.errorColor.withValues(alpha: 0.12),
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(6),
+          topRight: Radius.circular(18),
+          bottomLeft: Radius.circular(18),
+          bottomRight: Radius.circular(18),
+        ),
+        border: Border.all(color: AppTheme.errorColor.withValues(alpha: 0.45)),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 14,
+          height: 1.6,
+          color: AppTheme.errorColor,
         ),
       ),
     );
   }
 
-  Widget _buildInputBar(bool isDarkMode) {
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : Colors.black87;
+  /// 引用来源胶囊：青瓷淡底 + 发丝描边，只挂在最新一条回答上。
+  Widget _buildSourcePill(NotesContext notesContext, bool isDarkMode) {
     final accent =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final label = notesContext.hasRetrieval
+        ? '相关 ${notesContext.relevantCount} 条'
+        : '已读入 ${notesContext.noteCount} 条';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDarkMode ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.menu_book_rounded, size: 12, color: accent),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 底部悬浮液态玻璃输入条：与首页输入条同源的 `r26` 胶囊。
+  Widget _buildComposerBar(bool isDarkMode) {
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final tertiary = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final onAccent = AppTheme.buttonForegroundColor(isDark: isDarkMode);
 
     return SafeArea(
       top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        decoration: BoxDecoration(
-          color: isDarkMode
-              ? AppTheme.darkBackgroundColor
-              : AppTheme.backgroundColor,
-          border: Border(
-            top: BorderSide(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.05),
-            ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: GlassPanel(
+          floating: true,
+          borderRadius: 26,
+          padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+          shadows: isDarkMode
+              ? const <BoxShadow>[]
+              : <BoxShadow>[
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 132),
+                  child: TextField(
+                    controller: _inputController,
+                    focusNode: _inputFocusNode,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _send(),
+                    style: TextStyle(fontSize: 14, height: 1.4, color: ink),
+                    cursorColor: accent,
+                    decoration: InputDecoration(
+                      hintText:
+                          AppLocalizationsSimple.of(context)?.askNotesHint ??
+                              '问问你的笔记…',
+                      hintStyle: TextStyle(fontSize: 14, color: tertiary),
+                      // 玻璃内部必须是透明的，否则会继承 AppTheme 的实心填充
+                      // 与描边，把胶囊糊成一块矩形输入框。
+                      filled: false,
+                      fillColor: Colors.transparent,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Tooltip(
+                  message: '发送',
+                  child: FilledButton(
+                    onPressed: _isSending ? null : _send,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: onAccent,
+                      disabledBackgroundColor: accent.withValues(alpha: 0.32),
+                      disabledForegroundColor: onAccent.withValues(alpha: 0.55),
+                      fixedSize: const Size(40, 40),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: const CircleBorder(),
+                    ),
+                    child: Icon(
+                      _isSending
+                          ? Icons.hourglass_top_rounded
+                          : Icons.arrow_upward_rounded,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Container(
-                constraints: const BoxConstraints(maxHeight: 120),
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.black.withValues(alpha: 0.06),
-                  ),
-                ),
-                child: TextField(
-                  controller: _inputController,
-                  focusNode: _inputFocusNode,
-                  minLines: 1,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _send(),
-                  style: TextStyle(fontSize: 14, color: textColor),
-                  decoration: InputDecoration(
-                    hintText:
-                        AppLocalizationsSimple.of(context)?.askNotesHint ??
-                            '问问你的笔记…',
-                    hintStyle: TextStyle(
-                      fontSize: 14,
-                      color: isDarkMode ? Colors.grey[500] : Colors.grey[500],
-                    ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _isSending ? null : _send,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: _isSending ? accent.withValues(alpha: 0.4) : accent,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  _isSending
-                      ? Icons.hourglass_top_rounded
-                      : Icons.arrow_upward_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
