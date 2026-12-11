@@ -13,7 +13,7 @@
 //   倒角折射几乎不可见，却要多付一次整屏采样，不值得。
 //
 // 底纹：[GlassPaperBackdrop] 默认不画方格网格线（用户明确要求），只保留
-// 素纸渐变、左上青瓷 / 右下暖石两团水墨晕染与下半部极轻等高线。
+// 素纸渐变与左上青瓷 / 右下暖石两团水墨晕染。
 // ============================================================
 
 import 'dart:ui' as ui;
@@ -24,8 +24,8 @@ import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 
 /// 素纸 + 水墨晕染底纹。
 ///
-/// 纯色底上的毛玻璃会发灰，这里铺三层极轻的纸面信息给折射做素材：素纸渐
-/// 变底、左上青瓷 / 右下暖石两团水墨晕染、下半部几条轻等高线。
+/// 纯色底上的毛玻璃会发灰，这里铺两层极轻的纸面信息给折射做素材：素纸渐
+/// 变底、左上青瓷 / 右下暖石两团水墨晕染。
 /// [showGrid] 默认 `false`：方格网格线只在显式开启时绘制。
 class GlassPaperBackdrop extends StatelessWidget {
   /// 创建纸面底纹。
@@ -113,7 +113,6 @@ class _PaperBackdropPainter extends CustomPainter {
     if (showAccents) {
       _paintWashes(canvas, rect);
     }
-    _paintContours(canvas, rect);
   }
 
   void _paintGrid(Canvas canvas, Rect rect) {
@@ -181,33 +180,6 @@ class _PaperBackdropPainter extends CustomPainter {
         color.withValues(alpha: 0),
       ]);
     canvas.drawRect(rect, paint);
-  }
-
-  void _paintContours(Canvas canvas, Rect rect) {
-    final ink =
-        isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = ink.withValues(alpha: isDark ? 0.05 : 0.04);
-    for (var row = 0; row < 3; row++) {
-      final baseline = rect.top + rect.height * (0.56 + row * 0.13);
-      final amplitude = 8.0 + row * 3;
-      final path = Path()..moveTo(rect.left, baseline);
-      final step = rect.width / 4;
-      for (var segment = 0; segment < 4; segment++) {
-        final startX = rect.left + step * segment;
-        final endX = startX + step;
-        final controlY = baseline + (segment.isEven ? -amplitude : amplitude);
-        path.quadraticBezierTo(
-          (startX + endX) / 2,
-          controlY,
-          endX,
-          baseline,
-        );
-      }
-      canvas.drawPath(path, paint);
-    }
   }
 
   @override
