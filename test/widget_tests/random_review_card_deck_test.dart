@@ -7,6 +7,8 @@
 // 当前笔记后的下标夹紧，以及页面侧首帧状态、底栏说明与删末卡。
 // ============================================================
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -93,8 +95,9 @@ Future<_DeckHarnessState> _pumpDeck(
   WidgetTester tester,
   List<Note> notes, {
   bool dark = false,
+  Size viewSize = const Size(390, 720),
 }) async {
-  tester.view.physicalSize = const Size(390, 720);
+  tester.view.physicalSize = viewSize;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -341,7 +344,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('RRD-B01b 后两张的错位与缩放符合牌堆几何', (tester) async {
+    testWidgets('RRD-B01b 后两张的错位、缩放与微倾符合方案 C 几何', (tester) async {
       await _pumpDeck(tester, notes);
 
       List<Transform> transformsOf(String id) => tester
@@ -351,16 +354,170 @@ void main() {
               matching: find.byType(Transform),
             ),
           )
+          .take(3)
           .toList();
 
-      // 最近的两层 Transform 依次是 scale 与 translate。
+      // 由内到外：scale → rotate → translate；缩放与微倾都绕底边中点。
       final second = transformsOf('b');
-      expect(second.first.transform.storage[0], closeTo(0.948, 0.0001));
-      expect(second[1].transform.storage[13], closeTo(14, 0.0001));
+      expect(second, hasLength(3));
+      expect(second[0].alignment, Alignment.bottomCenter);
+      expect(second[0].transform.storage[0], closeTo(0.95, 0.0001));
+      expect(second[1].alignment, Alignment.bottomCenter);
+      expect(
+        math.atan2(
+          second[1].transform.storage[1],
+          second[1].transform.storage[0],
+        ),
+        closeTo(1.85 * math.pi / 180, 0.0001),
+      );
+      expect(second[2].transform.storage[12], closeTo(6, 0.0001));
+      expect(second[2].transform.storage[13], closeTo(12, 0.0001));
 
       final third = transformsOf('c');
-      expect(third.first.transform.storage[0], closeTo(0.896, 0.0001));
-      expect(third[1].transform.storage[13], closeTo(27, 0.0001));
+      expect(third, hasLength(3));
+      expect(third[0].alignment, Alignment.bottomCenter);
+      expect(third[0].transform.storage[0], closeTo(0.90, 0.0001));
+      expect(third[1].alignment, Alignment.bottomCenter);
+      expect(
+        math.atan2(
+          third[1].transform.storage[1],
+          third[1].transform.storage[0],
+        ),
+        closeTo(-2.2 * math.pi / 180, 0.0001),
+      );
+      expect(third[2].transform.storage[12], closeTo(-7, 0.0001));
+      expect(third[2].transform.storage[13], closeTo(23, 0.0001));
+    });
+
+    testWidgets('RRD-B01c 矮屏与高屏静止态都露出后两张的底边与左右角', (tester) async {
+      for (final size in const <Size>[Size(360, 560), Size(390, 844)]) {
+        await _pumpDeck(tester, notes, viewSize: size);
+
+        Finder card(String id) =>
+            find.byKey(ValueKey<String>('random_review_card_$id'));
+
+        // 底边中线（旋转绕底边中点，两底角中点即真实底边位置）严格逐层下移。
+        double bottomCenterY(String id) =>
+            (tester.getBottomLeft(card(id)).dy +
+                tester.getBottomRight(card(id)).dy) /
+            2;
+        final topBottom = bottomCenterY('a');
+        expect(
+          bottomCenterY('b'),
+          greaterThan(topBottom),
+          reason: '$size 下第 2 张底边应当露在第 1 张之下',
+        );
+        expect(
+          bottomCenterY('c'),
+          greaterThan(bottomCenterY('b')),
+          reason: '$size 下第 3 张底边应当露在第 2 张之下',
+        );
+
+        // 微倾方向：第 2 张右角、第 3 张左角额外下沉；后两张任何底角都不高过顶层。
+        expect(
+          tester.getBottomRight(card('b')).dy,
+          greaterThan(tester.getBottomRight(card('a')).dy),
+          reason: '$size 下第 2 张右侧底角应当露出',
+        );
+        expect(
+          tester.getBottomLeft(card('c')).dy,
+          greaterThan(tester.getBottomLeft(card('b')).dy),
+          reason: '$size 下第 3 张左侧底角应当露出',
+        );
+        for (final id in const <String>['b', 'c']) {
+          expect(
+            tester.getBottomLeft(card(id)).dy,
+            greaterThan(topBottom),
+            reason: '$size 下第 $id 层左侧底角不得被顶层盖住',
+          );
+          expect(
+            tester.getBottomRight(card(id)).dy,
+            greaterThan(topBottom),
+            reason: '$size 下第 $id 层右侧底角不得被顶层盖住',
+          );
+        }
+
+        // 左右错落：第 2 张偏右，第 3 张偏左。
+        expect(
+          tester.getCenter(card('b')).dx,
+          greaterThan(tester.getCenter(card('a')).dx),
+          reason: '$size 下第 2 张应当偏右',
+        );
+        expect(
+          tester.getCenter(card('c')).dx,
+          lessThan(tester.getCenter(card('b')).dx),
+          reason: '$size 下第 3 张应当偏左',
+        );
+        expect(
+          tester.getCenter(card('c')).dx,
+          lessThan(tester.getCenter(card('a')).dx),
+          reason: '$size 下第 3 张应当偏左',
+        );
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('RRD-B01d 背卡静止不留半截正文，拖拽时下一张淡入扶正', (tester) async {
+      final state = await _pumpDeck(tester, notes);
+
+      Finder card(String id) =>
+          find.byKey(ValueKey<String>('random_review_card_$id'));
+      Finder fade(String id) => find.byKey(
+            ValueKey<String>('random_review_card_content_fade_$id'),
+          );
+      double fadeOf(String id) => tester.widget<Opacity>(fade(id)).opacity;
+
+      expect(fadeOf('b'), 0.0, reason: '静止时第 2 张正文必须完全隐藏');
+      expect(fadeOf('c'), 0.0, reason: '静止时第 3 张正文必须完全隐藏');
+      expect(fade('a'), findsNothing, reason: '顶层正文始终可见，不包淡入层');
+
+      final topBefore = tester.getCenter(card('a'));
+      final topBoxBefore = tester.getTopLeft(card('a'));
+      final secondBefore = tester.getCenter(card('b'));
+      final secondBottomBefore = tester.getBottomLeft(card('b')).dy;
+      final cardWidth = tester.getSize(card('a')).width;
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(RandomReviewCardDeck)),
+      );
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(-cardWidth * 0.5 / 10, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      final secondAfter = tester.getCenter(card('b'));
+      final secondBottomAfter = tester.getBottomLeft(card('b')).dy;
+      expect(state.controller.index, 0, reason: '拖拽中途还没切卡');
+      expect(
+        secondAfter.dx,
+        lessThan(secondBefore.dx),
+        reason: '左拖时第 2 张向左扶正',
+      );
+      expect(
+        (secondAfter.dx - topBefore.dx).abs(),
+        lessThan((secondBefore.dx - topBefore.dx).abs()),
+        reason: '第 2 张应该向顶层位置平滑逼近',
+      );
+      expect(
+        secondBottomAfter,
+        lessThan(secondBottomBefore),
+        reason: '第 2 张应该向上抬升',
+      );
+      expect(
+        fadeOf('b'),
+        greaterThan(0.0),
+        reason: '一拖动，下一张正文就该开始淡入',
+      );
+      expect(tester.takeException(), isNull);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(state.controller.index, 1, reason: '拖过阈值后正常切到下一张');
+      expect(find.text('第二条正文', findRichText: true), findsOneWidget);
+      // 切卡瞬间第 2 张已经插值到顶层位姿，换下标后落点不得跳变。
+      expect(tester.getTopLeft(card('b')).dx, closeTo(topBoxBefore.dx, 0.5));
+      expect(tester.getTopLeft(card('b')).dy, closeTo(topBoxBefore.dy, 0.5));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('RRD-B02 左滑切到下一张，拖过阈值时浮出提示胶囊', (tester) async {
