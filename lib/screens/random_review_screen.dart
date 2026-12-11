@@ -9,17 +9,16 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/services/random_review_selector_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
-import 'package:inkpaper/utils/pull_refresh_physics.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_input_helper.dart';
 import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
+import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
-import 'package:inkpaper/widgets/note_card.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/on_this_day_card.dart';
+import 'package:inkpaper/widgets/random_review_card_deck.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
-import 'package:inkpaper/widgets/slide_out_row.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -40,12 +39,11 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
 
   List<Note> _reviewNotes = [];
 
-  /// 正在播放退场动效的行：确认删除后先滑出去，播完再真删。
-  final Set<String> _leavingNoteIds = <String>{};
-  final Map<String, Completer<void>> _noteExitCompleters =
-      <String, Completer<void>>{};
+  /// 牌堆的下标与切卡动画由控制器统一管理：底部按钮与手势共用一条路径。
+  final RandomReviewDeckController _deckController =
+      RandomReviewDeckController();
 
-  /// 往年同月同日的笔记，作为信息流顶部的「那年今日」卡片（与首页同款）。
+  /// 往年同月同日的笔记，收在牌堆上方的「那年今日」紧凑横条里。
   List<Note> _onThisDayNotes = const <Note>[];
   bool _onThisDayDismissed = false;
 
@@ -60,7 +58,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   /// 自定义区间（含首尾两天）；非空时优先于 [_reviewDays]。
   DateTimeRange? _customRange;
 
-  /// 每批条数。随机回顾现在是信息流：一屏一批 N 条，下拉换下一批。
+  /// 每批条数。
   int _reviewCount = 5;
 
   final Set<String> _selectedTags = <String>{}; // 选中的标签集合
@@ -78,6 +76,12 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
       }
       await _loadReviewNotes();
     });
+  }
+
+  @override
+  void dispose() {
+    _deckController.dispose();
+    super.dispose();
   }
 
   /// 读回上次保存的回顾设置（时间范围 / 条数 / 标签 / 自定义区间）。
@@ -140,7 +144,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
       allNotes = appProvider.notes;
     }
 
-    // 🕰️ 往年同月同日的笔记：独立成顶部的「那年今日」卡片，不占用本批名额
+    // 🕰️ 往年同月同日的笔记：独立成顶部的「那年今日」横条，不占用本批名额
     var onThisDayNotes = const <Note>[];
     try {
       onThisDayNotes = await appProvider.loadNotesOnThisDay();
@@ -179,10 +183,15 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     setState(() {
       _reviewNotes = selectedNotes;
       _onThisDayNotes = onThisDayNotes;
+      // 新一批从第一张开始：下标与条数在这里一起归位，页面不再事后问
+      // 牌堆控制器要长度。
+      _deckController.syncBatch(length: selectedNotes.length, index: 0);
     });
+    // 清掉上一批没播完的切卡动画。
+    _deckController.reset();
   }
 
-  /// 换一批：整批换掉（下拉刷新与 AppBar 的「换一批」共用同一条路径）
+  /// 换一批：整批换掉（AppBar 的「换一批」、空态与完成态共用同一条路径）
   Future<void> _shuffleBatch() {
     return _loadReviewNotes(
       excludeIds: _reviewNotes.map((note) => note.id).toSet(),
@@ -193,26 +202,6 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     setState(() {
       _onThisDayDismissed = true;
     });
-  }
-
-  /// 播放一行的退场动效，等播完（或 400ms 兜底）再返回。
-  Future<void> _playNoteExit(String noteId) {
-    if (!mounted) {
-      return Future<void>.value();
-    }
-    final completer = Completer<void>();
-    setState(() {
-      _leavingNoteIds.add(noteId);
-      _noteExitCompleters[noteId] = completer;
-    });
-    return completer.future.timeout(
-      const Duration(milliseconds: 400),
-      onTimeout: () {},
-    );
-  }
-
-  void _handleNoteExitFinished(String noteId) {
-    _noteExitCompleters.remove(noteId)?.complete();
   }
 
   /// 把某条笔记在 provider 里的最新对象换回本批。
@@ -238,45 +227,94 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     });
   }
 
-  /// 批次操作条：时间范围、标签两个筛选胶囊 + 「换一批」主按钮。
-  ///
-  /// 三件共用同一层 [GlassLayerScope]：一次背景采样，悬停 / 按下时不会各自
-  /// 重读整屏。换一批与下拉刷新走同一条 `_shuffleBatch`。
-  Widget _buildBatchHeader(BuildContext context) {
-    final l10n = AppLocalizationsSimple.of(context);
+  /// 打开详情；回来时同步一次，详情页里改过的内容立即反映到卡片上。
+  Future<void> _openNote(Note note) async {
+    await context.push('/note/${Uri.encodeComponent(note.id)}');
+    if (!mounted) {
+      return;
+    }
+    _syncNoteFromProvider(note.id);
+  }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-      child: GlassLayerScope(
-        floating: true,
-        child: Row(
-          children: [
-            GlassPill(
-              inExistingLayer: true,
-              icon: Icons.calendar_today_rounded,
-              label: _timeRangeLabel(),
-              onTap: _showSettingsDialog,
-            ),
-            const SizedBox(width: 8),
-            GlassPill(
-              inExistingLayer: true,
-              icon: Icons.sell_outlined,
-              label: _selectedTags.isEmpty
-                  ? (l10n?.all ?? '全部')
-                  : (l10n?.tagsCountFormatted(_selectedTags.length) ?? ''),
-              selected: _selectedTags.isNotEmpty,
-              onTap: _showSettingsDialog,
-            ),
-            const Spacer(),
-            GlassPrimaryButton(
-              label: '换一批',
-              icon: Icons.shuffle_rounded,
-              onPressed: () => unawaited(_shuffleBatch()),
-            ),
-          ],
-        ),
-      ),
+  /// 更多菜单里的删除：与首页、详情页同一条路径（二次确认 + 落库 + 撤销）。
+  void _handleDeleteNote(Note note) {
+    NoteActionsUi.deleteNote(
+      context: context,
+      note: note,
+      onDeleted: () {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          final removedAt = _reviewNotes.indexWhere(
+            (item) => item.id == note.id,
+          );
+          if (removedAt == -1) {
+            return;
+          }
+          _reviewNotes.removeAt(removedAt);
+          // 删的是当前张：下标留在原位；删的是更靠前的张：下标前移，用户
+          // 看到的还是同一张。删掉最后一张时下标会等于新条数（完成态），
+          // 由 `syncBatch` 统一夹紧——绝不让下标先跑在条数前面。
+          final current = _deckController.index;
+          _deckController.syncBatch(
+            length: _reviewNotes.length,
+            index: removedAt < current ? current - 1 : current,
+          );
+        });
+      },
     );
+  }
+
+  /// 勾选待办：牌堆负责算新正文，这里只负责落库并把快照换新。
+  Future<void> _handleToggleTodo(Note note, String newContent) async {
+    final appProvider = Provider.of<AppProvider>(context, listen: false);
+    final ok = await appProvider.updateNote(note, newContent);
+    if (!mounted) {
+      return;
+    }
+    if (!ok) {
+      SnackBarUtils.showError(
+        context,
+        AppLocalizationsSimple.of(context)?.updateFailed ?? '更新失败',
+      );
+      return;
+    }
+    final normalized = newContent.trimRight();
+    setState(() {
+      final index = _reviewNotes.indexWhere((item) => item.id == note.id);
+      if (index != -1) {
+        _reviewNotes[index] = _reviewNotes[index].copyWith(
+          content: normalized,
+          updatedAt: DateTime.now(),
+          tags: tag_utils.extractTagsFromContent(normalized),
+          isSynced: false,
+        );
+      }
+    });
+    _syncNoteFromProvider(note.id);
+  }
+
+  /// 切换当前卡的置顶状态。
+  Future<void> _togglePin(Note note) async {
+    final willPin = !note.isPinned;
+    final appProvider = Provider.of<AppProvider>(context, listen: false);
+    await appProvider.togglePinStatus(note);
+    if (!mounted) {
+      return;
+    }
+    _syncNoteFromProvider(note.id);
+    // 分页缓存外的老笔记不在 provider.notes 里，同步不到就就地更新快照。
+    final index = _reviewNotes.indexWhere((item) => item.id == note.id);
+    if (index != -1 && _reviewNotes[index].isPinned != willPin) {
+      setState(() {
+        _reviewNotes[index] = _reviewNotes[index].copyWith(
+          isPinned: willPin,
+          updatedAt: DateTime.now(),
+        );
+      });
+    }
+    SnackBarUtils.showSuccess(context, willPin ? '已置顶' : '已取消置顶');
   }
 
   /// 设置页的标签清单。
@@ -330,6 +368,29 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
           }
         }
       },
+    );
+  }
+
+  /// 「那年今日」横条：点击弹出底部弹窗，沿用 OnThisDayCard 的横向滑动。
+  Future<void> _showOnThisDaySheet() {
+    return showGlassBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => _sheetMaterial(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          child: OnThisDayCard(
+            notes: _onThisDayNotes,
+            onClose: () {
+              Navigator.of(sheetContext).pop();
+              _dismissOnThisDay();
+            },
+            onOpenNote: (note) {
+              Navigator.of(sheetContext).pop();
+              context.push('/note/${Uri.encodeComponent(note.id)}');
+            },
+          ),
+        ),
+      ),
     );
   }
 
@@ -407,14 +468,12 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                         title: '时间范围',
                         trailing: _buildOptionPill(
                           _timeRangeLabel(),
-                          () => _showTimeRangePicker(
-                            (days, customRange) {
-                              apply(() {
-                                _reviewDays = days;
-                                _customRange = customRange;
-                              });
-                            },
-                          ),
+                          () => _showTimeRangePicker((days, customRange) {
+                            apply(() {
+                              _reviewDays = days;
+                              _customRange = customRange;
+                            });
+                          }),
                         ),
                       ),
                       _buildSettingItem(
@@ -443,8 +502,9 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                             style: theme.textTheme.labelLarge?.copyWith(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
-                              color: theme.colorScheme.onSurface
-                                  .withValues(alpha: 0.62),
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.62,
+                              ),
                             ),
                           ),
                         ),
@@ -456,9 +516,8 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                           height: 34,
                           child: TextField(
                             controller: searchController,
-                            onChanged: (value) => setModalState(
-                              () => searchText = value,
-                            ),
+                            onChanged: (value) =>
+                                setModalState(() => searchText = value),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               fontSize: 13,
                             ),
@@ -811,10 +870,386 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     );
   }
 
+  // ── 牌堆页布局 ───────────────────────────────────────────
+
+  /// 页面侧唯一的「第几张」口径：[_reviewNotes] 才是真相源。
+  ///
+  /// 牌堆控制器要等子组件 `initState` 才拿得到条数，首帧按它算会把
+  /// `0 >= 0` 误判成「已翻完」——进度显示 N/N、主按钮变成「换一批」。
+  int get _clampedDeckIndex {
+    final total = _reviewNotes.length;
+    final index = _deckController.index;
+    if (index < 0) {
+      return 0;
+    }
+    return index > total ? total : index;
+  }
+
+  bool get _isDeckFinished {
+    final total = _reviewNotes.length;
+    return total == 0 || _clampedDeckIndex >= total;
+  }
+
+  /// 当前顶层卡片；空批或翻完时为 `null`。下标永远先夹紧再访问。
+  Note? get _currentReviewNote {
+    final index = _clampedDeckIndex;
+    if (_reviewNotes.isEmpty || index >= _reviewNotes.length) {
+      return null;
+    }
+    return _reviewNotes[index];
+  }
+
+  /// 筛选栏：两枚筛选胶囊 + 右侧进度条与计数。
+  Widget _buildFilterBar(BuildContext context) {
+    final l10n = AppLocalizationsSimple.of(context);
+    final theme = Theme.of(context);
+    final total = _reviewNotes.length;
+    final current = _isDeckFinished ? total : _clampedDeckIndex + 1;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: GlassLayerScope(
+        floating: true,
+        child: Row(
+          children: [
+            GlassPill(
+              inExistingLayer: true,
+              icon: Icons.calendar_today_rounded,
+              label: _timeRangeLabel(),
+              onTap: _showSettingsDialog,
+            ),
+            const SizedBox(width: 8),
+            GlassPill(
+              inExistingLayer: true,
+              icon: Icons.sell_outlined,
+              label: _selectedTags.isEmpty
+                  ? (l10n?.all ?? '全部')
+                  : (l10n?.tagsCountFormatted(_selectedTags.length) ?? ''),
+              selected: _selectedTags.isNotEmpty,
+              onTap: _showSettingsDialog,
+            ),
+            const Spacer(),
+            if (total > 0) ...[
+              _buildProgressIndicator(total: total, current: current),
+              const SizedBox(width: 8),
+              Text(
+                '$current/$total',
+                style: AppTextStyles.tabular(
+                  TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 进度指示：≤10 条用分段胶囊，更多条退化成细线性进度条（避免溢出）。
+  Widget _buildProgressIndicator({required int total, required int current}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final track = isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+
+    if (total <= 10) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < total; i++) ...[
+            if (i > 0) const SizedBox(width: 3),
+            SizedBox(
+              width: 6,
+              height: 3,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: i < current ? accent : track,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    return SizedBox(
+      width: 72,
+      height: 3,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: LinearProgressIndicator(
+          value: total == 0 ? 0 : current / total,
+          minHeight: 3,
+          backgroundColor: track,
+          valueColor: AlwaysStoppedAnimation<Color>(accent),
+        ),
+      ),
+    );
+  }
+
+  /// 「那年今日」紧凑横条：暖石色徽章 + 条数 + 查看入口。
+  Widget _buildOnThisDayStrip(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final warm = isDark ? AppTheme.warmStoneColor : AppTheme.primaryDarkColor;
+    final stripColor = isDark
+        ? AppTheme.darkSurfaceRaisedColor.withValues(alpha: 0.45)
+        : AppTheme.warmStoneColor.withValues(alpha: 0.18);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _showOnThisDaySheet,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: stripColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+              child: Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.warmStoneColor.withValues(alpha: 0.22)
+                          : AppTheme.warmStoneColor.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      child: Text(
+                        '那年今日',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
+                          color: warm,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '往年今日 · ${_onThisDayNotes.length} 条旧笔记',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '查看 ›',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.2,
+                      fontWeight: FontWeight.w500,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: _dismissOnThisDay,
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 15,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizationsSimple.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.style_outlined,
+              size: 64,
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              l10n?.noNotesToReview ?? '没有可回顾的笔记',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '换个时间范围或标签再试试',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12.5,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                OutlinedButton(
+                  onPressed: _showSettingsDialog,
+                  child: const Text('调整筛选'),
+                ),
+                const SizedBox(width: 10),
+                GlassPrimaryButton(
+                  label: '换一批',
+                  icon: Icons.shuffle_rounded,
+                  onPressed: () => unawaited(_shuffleBatch()),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 底部悬浮玻璃操作栏：上一张 / 置顶 / 编辑 + 主按钮。
+  Widget _buildBottomBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final isFinished = _isDeckFinished;
+    final index = _clampedDeckIndex;
+    final note = _currentReviewNote;
+    final isFirst = index <= 0;
+    final isLast = !isFinished && index == _reviewNotes.length - 1;
+    final primaryLabel = isFinished ? '换一批' : (isLast ? '完成本批 →' : '下一张 →');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      child: GlassLayerScope(
+        floating: true,
+        child: GlassPanel(
+          inExistingLayer: true,
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 7),
+          borderRadius: 22,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  GlassCircleButton(
+                    icon: Icons.chevron_left_rounded,
+                    size: 34,
+                    label: '上一张',
+                    onTap: isFirst || isFinished
+                        ? null
+                        : () => unawaited(_deckController.previous()),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildPinButton(context, note),
+                  const SizedBox(width: 8),
+                  GlassCircleButton(
+                    icon: Icons.edit_outlined,
+                    size: 34,
+                    label: '编辑',
+                    onTap: note == null ? null : () => _showEditNoteForm(note),
+                  ),
+                  const Spacer(),
+                  GlassPrimaryButton(
+                    label: primaryLabel,
+                    icon: isFinished
+                        ? Icons.shuffle_rounded
+                        : Icons.arrow_forward_rounded,
+                    onPressed: isFinished
+                        ? () => unawaited(_shuffleBatch())
+                        : () => unawaited(_deckController.swipeNext()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                '左右滑动翻阅 · 点击卡片查看详情',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 10.5,
+                  color: theme.colorScheme.onSurfaceVariant.withValues(
+                    alpha: 0.72,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 置顶圆钮：已置顶时呈青瓷选中态（GlassCircleButton 本身不带选中态）。
+  Widget _buildPinButton(BuildContext context, Note? note) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    if (note == null) {
+      return const GlassCircleButton(
+        icon: Icons.push_pin_rounded,
+        size: 34,
+        label: '置顶',
+      );
+    }
+    if (!note.isPinned) {
+      return GlassCircleButton(
+        icon: Icons.push_pin_rounded,
+        size: 34,
+        label: '置顶',
+        onTap: () => unawaited(_togglePin(note)),
+      );
+    }
+    return Semantics(
+      button: true,
+      selected: true,
+      label: '取消置顶',
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: 34,
+        child: Material(
+          color: accent.withValues(alpha: 0.16),
+          shape: CircleBorder(
+            side: BorderSide(
+              color: accent.withValues(alpha: 0.45),
+              width: 0.75,
+            ),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => unawaited(_togglePin(note)),
+            child: Icon(Icons.push_pin_rounded, size: 17, color: accent),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
-    final theme = Theme.of(context);
 
     return GlassScaffold(
       drawer: const Sidebar(),
@@ -823,6 +1258,11 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
         showMenuButton: true,
         title: l10n?.randomReviewTitle ?? '随机回顾',
         actions: [
+          IconButton(
+            tooltip: '换一批',
+            onPressed: () => unawaited(_shuffleBatch()),
+            icon: const Icon(Icons.shuffle_rounded, size: 20),
+          ),
           IconButton(
             tooltip: l10n?.reviewSettings ?? '回顾设置',
             onPressed: _showSettingsDialog,
@@ -834,119 +1274,37 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
       body: Consumer<AppProvider>(
         builder: (context, appProvider, _) {
           if (appProvider.isLoading) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           final hasOnThisDay =
               !_onThisDayDismissed && _onThisDayNotes.isNotEmpty;
 
-          if (_reviewNotes.isEmpty && !hasOnThisDay) {
-            // 空态也要能下拉重试，所以不能直接给一个 Center
-            return RefreshIndicator(
-              onRefresh: _loadReviewNotes,
-              color: theme.colorScheme.primary,
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  physics: const PullRefreshPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
-                    ),
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.event_note,
-                            size: 80,
-                            color: theme.colorScheme.onSurfaceVariant
-                                .withValues(alpha: 0.35),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            l10n?.noNotesToReview ?? '没有可回顾的笔记',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 16,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }
-
-          // 信息流：和首页同一套卡片（NoteCard，12dp 圆角、左右 12、间距 8），
-          // 一屏一批，下拉整批换。
-          return RefreshIndicator(
-            onRefresh: _shuffleBatch,
-            color: theme.colorScheme.primary,
-            child: ListView(
-              physics: const PullRefreshPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              padding: const EdgeInsets.only(top: 4, bottom: 96),
+          return ListenableBuilder(
+            listenable: _deckController,
+            builder: (context, _) => Column(
               children: [
-                if (_reviewNotes.isNotEmpty) _buildBatchHeader(context),
-                if (hasOnThisDay)
-                  OnThisDayCard(
-                    notes: _onThisDayNotes,
-                    onClose: _dismissOnThisDay,
-                    onOpenNote: (note) => context.push('/note/${note.id}'),
-                  ),
-                for (final note in _reviewNotes)
-                  SlideOutRow(
-                    key: ValueKey('review_exit_${note.id}'),
-                    leaving: _leavingNoteIds.contains(note.id),
-                    onExited: () => _handleNoteExitFinished(note.id),
-                    child: NoteCard(
-                      key: ValueKey('review_${note.id}'),
-                      note: note,
-                      playDeleteExit: () => _playNoteExit(note.id),
-                      onEdit: () => _showEditNoteForm(note),
-                      // 卡片内的编辑/置顶不重新抽签，只把这一个对象换成新的，
-                      // 否则刚改完的内容会被下一批顶掉
-                      onNoteUpdated: () => _syncNoteFromProvider(note.id),
-                      onDelete: () {
-                        // 与首页、详情页同一条删除路径：二次确认 + 行退出
-                        NoteActionsUi.deleteNote(
-                          context: context,
-                          note: note,
-                          playExit: () => _playNoteExit(note.id),
-                          onDeleted: () {
-                            setState(() {
-                              _reviewNotes.removeWhere((n) => n.id == note.id);
-                              _leavingNoteIds.remove(note.id);
-                              _noteExitCompleters.remove(note.id)?.complete();
-                            });
-                          },
-                        );
-                      },
-                      onPin: () async {
-                        final willPin = !note.isPinned;
-                        await appProvider.togglePinStatus(note);
-                        _syncNoteFromProvider(note.id);
-                        if (!context.mounted) {
-                          return;
-                        }
-                        SnackBarUtils.showSuccess(
-                          context,
-                          willPin
-                              ? (AppLocalizationsSimple.of(context)?.pinned ??
-                                  '已置顶')
-                              : (AppLocalizationsSimple.of(context)?.unpinned ??
-                                  '已取消置顶'),
-                        );
-                      },
-                    ),
-                  ),
+                _buildFilterBar(context),
+                if (hasOnThisDay) _buildOnThisDayStrip(context),
+                Expanded(
+                  child: _reviewNotes.isEmpty
+                      ? _buildEmptyState(context)
+                      : Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                          child: RandomReviewCardDeck(
+                            notes: _reviewNotes,
+                            controller: _deckController,
+                            onOpenNote: (note) => unawaited(_openNote(note)),
+                            onDeleteNote: _handleDeleteNote,
+                            onNoteUpdated: _syncNoteFromProvider,
+                            onToggleTodo: (note, content) =>
+                                unawaited(_handleToggleTodo(note, content)),
+                            onRestart: _deckController.reset,
+                            onShuffle: () => unawaited(_shuffleBatch()),
+                          ),
+                        ),
+                ),
+                if (_reviewNotes.isNotEmpty) _buildBottomBar(context),
               ],
             ),
           );

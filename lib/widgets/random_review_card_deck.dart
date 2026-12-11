@@ -1,0 +1,1090 @@
+// ============================================================
+// 🃏 随机回顾 · 堆叠卡片
+//
+// 把「一批笔记」摊成一副纸牌：当前张在最上面，后两张依次下沉缩小；左滑和
+// 右滑都是翻到下一张（纯翻阅，没有「左滑删除」的心理负担）。牌堆只负责
+// 几何与手势，卡片内容全部复用现有组件：NotePreviewText / NoteImageGrid /
+// NoteVideoCard / NoteMoreOptionsMenu。
+// ============================================================
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/memos_content_helper.dart';
+import 'package:inkpaper/utils/note_reference.dart';
+import 'package:inkpaper/utils/note_timestamp_format.dart';
+import 'package:inkpaper/utils/tag_utils.dart';
+import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:inkpaper/utils/todo_parser.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
+import 'package:inkpaper/widgets/note_image_grid.dart';
+import 'package:inkpaper/widgets/note_more_options_menu.dart';
+import 'package:inkpaper/widgets/note_preview_text.dart';
+import 'package:inkpaper/widgets/note_video_card.dart';
+
+/// 牌堆最多同时可见的层数：当前张 + 后两张。
+const int _kVisibleLayers = 3;
+
+/// 后一张相对前一张的纵向错位与缩放：14 / 27 与 0.948 / 0.896。
+const List<double> _kStackOffsets = <double>[0, 14, 27];
+const List<double> _kStackScales = <double>[1, 0.948, 0.896];
+
+/// 松手判定：位移超过卡宽 25% 或水平速度绝对值超过 550px/s。
+const double _kDismissDistanceRatio = 0.25;
+const double _kDismissVelocity = 550;
+
+/// 拖拽时卡片绕底部偏下轴心的最大旋转角。
+const double _kMaxRotationDegrees = 8;
+
+/// 亮色纸堆色阶（当前张 → 后两张）。
+const List<Color> _kPaperColorsLight = <Color>[
+  Color(0xFFFCFBF7),
+  Color(0xFFF4F2EA),
+  Color(0xFFEBE8DD),
+];
+
+/// 深色炭纸色阶（当前张 → 后两张），层级靠表面色 + 发丝边，不用阴影。
+const List<Color> _kPaperColorsDark = <Color>[
+  Color(0xFF222725),
+  Color(0xFF1B201E),
+  Color(0xFF161A18),
+];
+
+/// 卡片顶部的「多久以前」小胶囊。
+///
+/// 与 [formatNoteTimestamp] 同口径：只读 [createdAt] 的字段值，不做
+/// `toLocal()` 偏移（Memos 的伪 UTC 数据按字段值才是发布者的挂钟时间）。
+String formatReviewAgeLabel(DateTime createdAt, {DateTime? now}) {
+  final current = now ?? DateTime.now();
+  final day = DateTime(createdAt.year, createdAt.month, createdAt.day);
+  final today = DateTime(current.year, current.month, current.day);
+  final days = today.difference(day).inDays;
+  if (days <= 0) {
+    // 伪 UTC 的历史数据可能落在「未来」，负值一并按今天处理。
+    return '今天';
+  }
+  if (days < 30) {
+    return '$days 天前';
+  }
+  if (days < 365) {
+    final months = (current.year - createdAt.year) * 12 +
+        current.month -
+        createdAt.month -
+        (current.day < createdAt.day ? 1 : 0);
+    return '${math.max(1, months)} 个月前';
+  }
+  return '${days ~/ 365} 年前';
+}
+
+/// 牌堆的外部控制器：底部按钮与手势共用同一条飞出 / 回退动画。
+///
+/// 控制器只持有「当前是第几张」，具体的飞出动画由牌堆播放，动画播完才
+/// 递增下标——这样按钮触发的切卡与手势切卡在视觉上完全一致。
+class RandomReviewDeckController extends ChangeNotifier {
+  int _index = 0;
+  int _length = 0;
+  _RandomReviewCardDeckState? _deck;
+
+  /// 当前顶层的卡片下标；等于本批条数时表示已翻完。
+  int get index => _index;
+
+  /// 本批条数。
+  int get length => _length;
+
+  /// 是否已翻完本批（完成态）。
+  bool get isFinished => _index >= _length;
+
+  /// 是否还有上一张可回退。
+  bool get canGoPrevious => _index > 0;
+
+  /// 翻到下一张；[toRight] 与手势方向一致，决定往哪边飞出。
+  Future<void> swipeNext({bool toRight = true}) async {
+    final deck = _deck;
+    if (deck == null) {
+      _setIndex(_index + 1);
+      return;
+    }
+    await deck.playNext(toRight: toRight);
+  }
+
+  /// 回到上一张（反向滑入）。
+  Future<void> previous() async {
+    final deck = _deck;
+    if (deck == null) {
+      _setIndex(_index - 1);
+      return;
+    }
+    await deck.playPrevious();
+  }
+
+  /// 回到本批第一张，并清掉未播完的动画。
+  void reset() {
+    _deck?.resetDeck();
+    _setIndex(0);
+  }
+
+  /// 页面换了新一批（重新抽签 / 删除掉一张）之后同步条数与下标。
+  ///
+  /// 由页面的 `setState` 内调用：页面自身马上会重建，这里不
+  /// `notifyListeners()`——构建期间通知会触发「setState during build」。下标
+  /// 会被夹到 `0..length`，删掉最后一张时正好等于新条数，即完成态。
+  void syncBatch({required int length, int? index}) {
+    _length = length;
+    if (index != null) {
+      _index = index;
+    }
+    _clampIndex();
+  }
+
+  void _attach(_RandomReviewCardDeckState deck) {
+    _deck = deck;
+    _length = deck.widget.notes.length;
+    _clampIndex();
+  }
+
+  void _detach(_RandomReviewCardDeckState deck) {
+    if (identical(_deck, deck)) {
+      _deck = null;
+    }
+  }
+
+  void _updateLength(int length) {
+    if (_length == length) {
+      return;
+    }
+    _length = length;
+    _clampIndex();
+  }
+
+  void _clampIndex() {
+    if (_index < 0) {
+      _index = 0;
+    } else if (_index > _length) {
+      _index = _length;
+    }
+  }
+
+  void _setIndex(int value) {
+    final next = value < 0 ? 0 : (value > _length ? _length : value);
+    if (next == _index) {
+      return;
+    }
+    _index = next;
+    notifyListeners();
+  }
+}
+
+/// 堆叠卡片牌堆。
+///
+/// 只渲染 [notes] 里从 [RandomReviewDeckController.index] 开始的 3 张，
+/// 翻完本批后切换成完成态卡片。
+class RandomReviewCardDeck extends StatefulWidget {
+  const RandomReviewCardDeck({
+    required this.notes,
+    required this.controller,
+    required this.onOpenNote,
+    required this.onDeleteNote,
+    required this.onNoteUpdated,
+    required this.onRestart,
+    required this.onShuffle,
+    this.onToggleTodo,
+    this.onTagTap,
+    super.key,
+  });
+
+  /// 本批笔记（抽签顺序）。
+  final List<Note> notes;
+
+  /// 当前下标与切卡动画的控制器。
+  final RandomReviewDeckController controller;
+
+  /// 轻触正文 / 「详情 ›」打开笔记详情。
+  final ValueChanged<Note> onOpenNote;
+
+  /// 更多菜单里的删除（由页面负责二次确认与落库）。
+  final ValueChanged<Note> onDeleteNote;
+
+  /// 菜单里改完笔记后的回调，参数是笔记 id。
+  final ValueChanged<String> onNoteUpdated;
+
+  /// 完成态的「重看本批」。
+  final VoidCallback onRestart;
+
+  /// 完成态的「换一批」。
+  final VoidCallback onShuffle;
+
+  /// 勾选待办：参数是原始笔记与勾选后的新正文。
+  final void Function(Note note, String newContent)? onToggleTodo;
+
+  /// 点标签；为空时走 `tag-notes` 路由。
+  final ValueChanged<String>? onTagTap;
+
+  @override
+  State<RandomReviewCardDeck> createState() => _RandomReviewCardDeckState();
+}
+
+class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
+    with TickerProviderStateMixin {
+  late final AnimationController _swipeController = AnimationController(
+    vsync: this,
+    duration: AppTheme.motionNormal,
+  )..addListener(_handleSwipeTick);
+
+  late final AnimationController _enterController = AnimationController(
+    vsync: this,
+    duration: AppTheme.motionNormal,
+    value: 1,
+  )..addListener(_handleEnterTick);
+
+  /// 当前卡片相对原位的水平位移；拖拽与动画都写这一个值。
+  double _dragDx = 0;
+  double _animationFromDx = 0;
+  double _animationToDx = 0;
+  double _enterFromDx = 0;
+  double _cardWidth = 320;
+  bool _busy = false;
+  bool _dragging = false;
+
+  double get _effectiveWidth => _cardWidth > 0 ? _cardWidth : 320;
+
+  /// 上一张滑入时的位移（从侧边回到原位）。
+  double get _enterOffset {
+    if (_enterFromDx == 0 || _enterController.value >= 1) {
+      return 0;
+    }
+    final progress = AppTheme.motionCurve.transform(_enterController.value);
+    return _enterFromDx * (1 - progress);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller
+      .._attach(this)
+      ..addListener(_handleControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant RandomReviewCardDeck oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller
+        ..removeListener(_handleControllerChanged)
+        .._detach(this);
+      widget.controller
+        .._attach(this)
+        ..addListener(_handleControllerChanged);
+    } else {
+      widget.controller._updateLength(widget.notes.length);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller
+      ..removeListener(_handleControllerChanged)
+      .._detach(this);
+    _swipeController.dispose();
+    _enterController.dispose();
+    super.dispose();
+  }
+
+  void _handleControllerChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _handleSwipeTick() {
+    if (!mounted) {
+      return;
+    }
+    final progress = AppTheme.motionCurve.transform(_swipeController.value);
+    setState(() {
+      _dragDx =
+          _animationFromDx + (_animationToDx - _animationFromDx) * progress;
+    });
+  }
+
+  void _handleEnterTick() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<bool> _runAnimation(AnimationController controller) async {
+    try {
+      await controller.forward().orCancel;
+      return true;
+    } on TickerCanceled {
+      return false;
+    }
+  }
+
+  /// 把当前位移平滑推到 [to]，并返回是否播完（销毁时返回 `false`）。
+  Future<bool> _animateOffset(double to) {
+    _animationFromDx = _dragDx;
+    _animationToDx = to;
+    _swipeController.value = 0;
+    return _runAnimation(_swipeController);
+  }
+
+  /// 翻到下一张：飞出 → 下标 +1 → 归位。动画期间防重入。
+  Future<void> playNext({bool toRight = true}) async {
+    if (_busy || widget.notes.isEmpty) {
+      return;
+    }
+    if (widget.controller.index >= widget.notes.length) {
+      return;
+    }
+    _busy = true;
+    unawaited(HapticFeedback.lightImpact());
+    final completed = await _animateOffset(
+      (toRight ? 1 : -1) * _effectiveWidth * 1.25,
+    );
+    if (!mounted || !completed) {
+      return;
+    }
+    widget.controller._setIndex(widget.controller.index + 1);
+    _animationFromDx = 0;
+    _animationToDx = 0;
+    _swipeController.value = 0;
+    setState(() {
+      _dragDx = 0;
+      _busy = false;
+    });
+  }
+
+  /// 回到上一张：下标先退，再让新顶层从侧边滑回原位。
+  Future<void> playPrevious() async {
+    if (_busy) {
+      return;
+    }
+    final index = widget.controller.index;
+    if (index <= 0) {
+      return;
+    }
+    _busy = true;
+    widget.controller._setIndex(index - 1);
+    _dragDx = 0;
+    _enterFromDx = -_effectiveWidth * 0.6;
+    _enterController.value = 0;
+    final completed = await _runAnimation(_enterController);
+    if (!mounted || !completed) {
+      return;
+    }
+    setState(() {
+      _enterFromDx = 0;
+      _busy = false;
+    });
+  }
+
+  /// 清空所有中间态（换批 / 重看本批）。
+  void resetDeck() {
+    _swipeController.stop();
+    _enterController.stop();
+    _animationFromDx = 0;
+    _animationToDx = 0;
+    _enterFromDx = 0;
+    _dragDx = 0;
+    _busy = false;
+    _dragging = false;
+    _swipeController.value = 0;
+    _enterController.value = 1;
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _handleDragStart(DragStartDetails details) {
+    if (_busy) {
+      return;
+    }
+    setState(() {
+      _dragging = true;
+      _dragDx = 0;
+    });
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    if (_busy || !_dragging) {
+      return;
+    }
+    setState(() {
+      _dragDx += details.delta.dx;
+    });
+  }
+
+  void _handleDragEnd(DragEndDetails details) {
+    if (_busy || !_dragging) {
+      return;
+    }
+    _dragging = false;
+    final velocity = details.velocity.pixelsPerSecond.dx;
+    final passedDistance =
+        _dragDx.abs() >= _effectiveWidth * _kDismissDistanceRatio;
+    final passedVelocity = velocity.abs() > _kDismissVelocity;
+    if (!passedDistance && !passedVelocity) {
+      unawaited(_snapBack());
+      return;
+    }
+    final toRight = passedVelocity ? velocity > 0 : _dragDx > 0;
+    unawaited(playNext(toRight: toRight));
+  }
+
+  void _handleDragCancel() {
+    if (_busy || !_dragging) {
+      return;
+    }
+    _dragging = false;
+    unawaited(_snapBack());
+  }
+
+  Future<void> _snapBack() async {
+    if (_busy) {
+      return;
+    }
+    _busy = true;
+    final completed = await _animateOffset(0);
+    if (!mounted || !completed) {
+      return;
+    }
+    _animationFromDx = 0;
+    _animationToDx = 0;
+    _swipeController.value = 0;
+    setState(() {
+      _dragDx = 0;
+      _busy = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = widget.notes;
+    final index = widget.controller.index;
+    if (notes.isEmpty || index >= notes.length) {
+      return _buildFinishedCard(context);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _cardWidth = constraints.maxWidth;
+        final topOffset = _dragDx + _enterOffset;
+        final progress = math.min(topOffset.abs() / _effectiveWidth, 1.0);
+        final layers = <Widget>[];
+        for (var depth = _kVisibleLayers - 1; depth >= 0; depth--) {
+          final noteIndex = index + depth;
+          if (noteIndex >= notes.length) {
+            continue;
+          }
+          layers.add(
+            _buildLayer(
+              context: context,
+              note: notes[noteIndex],
+              depth: depth,
+              progress: progress,
+              topOffset: topOffset,
+            ),
+          );
+        }
+        return Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: layers,
+        );
+      },
+    );
+  }
+
+  Widget _buildLayer({
+    required BuildContext context,
+    required Note note,
+    required int depth,
+    required double progress,
+    required double topOffset,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = isDark ? _kPaperColorsDark : _kPaperColorsLight;
+    final color = palette[depth < palette.length ? depth : palette.length - 1];
+
+    final card = _ReviewCard(
+      key: ValueKey<String>('random_review_card_${note.id}'),
+      note: note,
+      paperColor: color,
+      onOpen: widget.onOpenNote,
+      onDelete: widget.onDeleteNote,
+      onNoteUpdated: widget.onNoteUpdated,
+      onToggleTodo: widget.onToggleTodo,
+      onTagTap: widget.onTagTap,
+    );
+
+    if (depth > 0) {
+      // 顶层卡片被拖走时，下层随进度平滑抬升放大。
+      final layer =
+          depth < _kStackOffsets.length ? depth : _kStackOffsets.length - 1;
+      final remaining = 1 - progress;
+      final dy = _kStackOffsets[layer] * remaining;
+      final scale = 1 - (1 - _kStackScales[layer]) * remaining;
+      return Positioned.fill(
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: Transform.translate(
+              offset: Offset(0, dy),
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.topCenter,
+                child: card,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final ratio = math.min(math.max(topOffset / _effectiveWidth, -1.0), 1.0);
+    final angle = ratio * _kMaxRotationDegrees * math.pi / 180;
+    final showHint = _dragging && progress > _kDismissDistanceRatio;
+
+    return Positioned.fill(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: _handleDragStart,
+        onHorizontalDragUpdate: _handleDragUpdate,
+        onHorizontalDragEnd: _handleDragEnd,
+        onHorizontalDragCancel: _handleDragCancel,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: Transform.translate(
+                offset: Offset(topOffset, 0),
+                child: Transform.rotate(
+                  angle: angle,
+                  alignment: const Alignment(0, 1.35),
+                  child: card,
+                ),
+              ),
+            ),
+            if (showHint)
+              Positioned(
+                left: 18,
+                bottom: 56,
+                child: _buildSwipeHint(context, toRight: topOffset >= 0),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSwipeHint(BuildContext context, {required bool toRight}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.22 : 0.13),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        child: Text(
+          toRight ? '松手切下一张 →' : '← 松手切下一张',
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+            color: accent,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFinishedCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final paper = isDark ? _kPaperColorsDark[0] : _kPaperColorsLight[0];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: paper,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+          boxShadow: isDark
+              ? const <BoxShadow>[]
+              : <BoxShadow>[
+                  BoxShadow(
+                    color: const Color(0xFF6B5B3E).withValues(alpha: 0.10),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const GlassIconBadge(
+                    icon: Icons.auto_awesome_rounded,
+                    size: 44,
+                    iconSize: 22,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '这 ${widget.notes.length} 张卡片都翻完啦',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '歇一会儿，或者换一批继续翻。',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OutlinedButton(
+                        onPressed: widget.onRestart,
+                        child: const Text('重看本批'),
+                      ),
+                      const SizedBox(width: 10),
+                      GlassPrimaryButton(
+                        label: '换一批',
+                        icon: Icons.shuffle_rounded,
+                        onPressed: widget.onShuffle,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 单张回顾卡片：顶栏元信息 + 可滚动正文 + 底栏标签。
+class _ReviewCard extends StatefulWidget {
+  const _ReviewCard({
+    required this.note,
+    required this.paperColor,
+    required this.onOpen,
+    required this.onDelete,
+    required this.onNoteUpdated,
+    required this.onTagTap,
+    this.onToggleTodo,
+    super.key,
+  });
+
+  final Note note;
+  final Color paperColor;
+  final ValueChanged<Note> onOpen;
+  final ValueChanged<Note> onDelete;
+  final ValueChanged<String> onNoteUpdated;
+  final ValueChanged<String>? onTagTap;
+  final void Function(Note note, String newContent)? onToggleTodo;
+
+  @override
+  State<_ReviewCard> createState() => _ReviewCardState();
+}
+
+class _ReviewCardState extends State<_ReviewCard> {
+  /// 勾选待办后的乐观副本：等 provider 落库回来之前先让复选框动起来。
+  Note? _optimisticNote;
+
+  Note get _note => _optimisticNote ?? widget.note;
+
+  @override
+  void didUpdateWidget(covariant _ReviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final optimistic = _optimisticNote;
+    if (optimistic == null) {
+      return;
+    }
+    // 父级已经把新正文传回来，或换成了另一条笔记：丢掉乐观副本。
+    if (widget.note.id != oldWidget.note.id ||
+        widget.note.content == optimistic.content) {
+      _optimisticNote = null;
+    }
+  }
+
+  void _toggleTodo(int index) {
+    final note = _note;
+    final todos = TodoParser.parseTodos(note.content);
+    if (index < 0 || index >= todos.length) {
+      return;
+    }
+    final newContent = TodoParser.toggleTodoAtLine(
+      note.content,
+      todos[index].lineNumber,
+    );
+    setState(() {
+      _optimisticNote = note.copyWith(
+        content: newContent,
+        updatedAt: DateTime.now(),
+        tags: extractTagsFromContent(newContent),
+        isSynced: false,
+      );
+    });
+    widget.onToggleTodo?.call(widget.note, newContent);
+  }
+
+  void _openTag(String tag) {
+    final handler = widget.onTagTap;
+    if (handler != null) {
+      handler(tag);
+      return;
+    }
+    context.pushNamed(
+      'tag-notes',
+      queryParameters: <String, String>{'tag': tag},
+    );
+  }
+
+  void _openLink(String href) {
+    final id = NoteReference.targetFromHref(href);
+    if (id != null && id.isNotEmpty) {
+      context.push('/note/${Uri.encodeComponent(id)}');
+      return;
+    }
+    widget.onOpen(_note);
+  }
+
+  void _showMoreOptions(BuildContext buttonContext) {
+    NoteMoreOptionsMenu.show(
+      context: buttonContext,
+      note: _note,
+      onNoteUpdated: () => widget.onNoteUpdated(widget.note.id),
+      onDeleteOverride: () => widget.onDelete(widget.note),
+    );
+  }
+
+  List<String> _collectTags(Note note) {
+    final tags = <String>[];
+    void add(String tag) {
+      if (tag.isEmpty || tags.contains(tag)) {
+        return;
+      }
+      tags.add(tag);
+    }
+
+    for (final tag in note.tags) {
+      add(tag);
+    }
+    for (final tag in extractTagsFromContent(note.content)) {
+      add(tag);
+    }
+    return tags;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final note = _note;
+    final media = MemosContentHelper.extractNoteMediaPaths(note);
+    final tags = _collectTags(note);
+    final radius = BorderRadius.circular(20);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.paperColor,
+        borderRadius: radius,
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+        boxShadow: isDark
+            ? const <BoxShadow>[]
+            : <BoxShadow>[
+                BoxShadow(
+                  color: const Color(0xFF6B5B3E).withValues(alpha: 0.10),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(
+          color: Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(context, note, isDark: isDark),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => widget.onOpen(note),
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          NotePreviewText(
+                            content: note.content,
+                            style: AppTextStyles.bodyLarge(
+                              context,
+                              height: 1.65,
+                              color: isDark
+                                  ? AppTheme.darkTextPrimaryColor
+                                  : AppTheme.textPrimaryColor,
+                            ),
+                            parseLimit: note.content.length,
+                            accentColor: accent,
+                            trimTrailingWhitespace: media.images.isNotEmpty ||
+                                media.videos.isNotEmpty,
+                            onCheckboxTap: _toggleTodo,
+                            onTagTap: _openTag,
+                            onLinkTap: _openLink,
+                          ),
+                          if (media.videos.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: NoteVideoCard(
+                                videoPath: media.videos.first,
+                                height: 180,
+                              ),
+                            )
+                          else if (media.images.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: NoteImageGrid(imagePaths: media.images),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildFooter(context, note, tags, isDark: isDark),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context, Note note, {required bool isDark}) {
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return Row(
+      children: [
+        Text(
+          formatNoteTimestamp(note.createdAt),
+          style: AppTextStyles.tabular(
+            TextStyle(
+              fontSize: 11.5,
+              height: 1.1,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0,
+              color: isDark
+                  ? AppTheme.darkTimestampColor
+                  : AppTheme.timestampColor,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        _buildAgeChip(isDark: isDark),
+        if (note.isPinned) ...[
+          const SizedBox(width: 6),
+          _buildPinnedBadge(accent),
+        ],
+        const Spacer(),
+        Builder(
+          builder: (buttonContext) => SizedBox(
+            width: 30,
+            height: 30,
+            child: IconButton(
+              tooltip: '更多',
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 17,
+                color: isDark
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
+              ),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(),
+              onPressed: () => _showMoreOptions(buttonContext),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAgeChip({required bool isDark}) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppTheme.darkSurfaceRaisedColor
+            : AppTheme.surfaceSubtleColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+        child: Text(
+          formatReviewAgeLabel(_note.createdAt),
+          style: TextStyle(
+            fontSize: 10.5,
+            height: 1.2,
+            fontWeight: FontWeight.w500,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinnedBadge(Color accent) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.push_pin_rounded, size: 10, color: accent),
+            const SizedBox(width: 3),
+            Text(
+              '置顶',
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: accent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFooter(
+    BuildContext context,
+    Note note,
+    List<String> tags, {
+    required bool isDark,
+  }) {
+    final theme = Theme.of(context);
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final visibleTags = tags.take(3).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 0.75,
+          child: ColoredBox(color: AppTheme.hairlineColor(isDark)),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final tag in visibleTags)
+                    _TagPill(tag: tag, onTap: () => _openTag(tag)),
+                  if (tags.length > visibleTags.length)
+                    Text(
+                      '+${tags.length - visibleTags.length}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () => widget.onOpen(note),
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                child: Text(
+                  '详情 ›',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 底栏的 `#标签` 小胶囊。
+class _TagPill extends StatelessWidget {
+  const _TagPill({required this.tag, required this.onTap});
+
+  final String tag;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: isDark ? 0.14 : 0.09),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+          child: Text(
+            '#$tag',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.25,
+              fontWeight: FontWeight.w500,
+              color: accent,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
