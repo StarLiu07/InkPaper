@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.166] - 2026-12-11
+
+### Improved
+
+- **Random Review**: The deck now rests tilted, showing the lower cards' edges and corners.
+- **Random Review gestures**: Swipe left for the next note and right for the previous one.
+- **Tags**: Long lists scroll smoothly, and deep tag trees expand without lag.
+- **App icon**: A new indigo-ink icon makes InkPaper easier to spot on the home screen.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
 ## [1.1.165] - 2026-12-11
 
 ### Improved
