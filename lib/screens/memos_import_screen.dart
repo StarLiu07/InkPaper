@@ -4,6 +4,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/memos_import_runner.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 
 /// 「从 Memos 导入」页面。
@@ -125,26 +126,32 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          AppLocalizationsSimple.of(context)?.memosImport ?? '从 Memos 导入',
-        ),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: AppLocalizationsSimple.of(context)?.memosImport ?? '从 Memos 导入',
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _buildIntroCard(isDarkMode),
-          const SizedBox(height: 16),
-          _buildFormCard(isDarkMode),
-          const SizedBox(height: 20),
-          _buildRunButton(),
-          if (_summary != null) ...[
-            const SizedBox(height: 20),
-            _buildResultCard(isDarkMode, _summary!),
-          ],
-          const SizedBox(height: 24),
-        ],
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              children: [
+                _buildIntroCard(isDarkMode),
+                const SizedBox(height: 20),
+                _buildFormCard(isDarkMode),
+                const SizedBox(height: 20),
+                _buildRunButton(),
+                if (_summary != null) ...[
+                  const SizedBox(height: 20),
+                  _buildResultCard(isDarkMode, _summary!),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -152,21 +159,11 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
   /// 一句「这东西只读、凭据不留」的说明。放在最前面，省得用户去猜。
   Widget _buildIntroCard(bool isDarkMode) {
     final l10n = AppLocalizationsSimple.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color:
-            AppTheme.primaryColor.withValues(alpha: isDarkMode ? 0.16 : 0.08),
-        borderRadius: BorderRadius.circular(12),
-      ),
+    return GlassPanel(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.info_outline_rounded,
-            color: AppTheme.primaryColor,
-            size: 20,
-          ),
+          const GlassIconBadge(icon: Icons.info_outline_rounded),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -189,89 +186,86 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
 
   Widget _buildFormCard(bool isDarkMode) {
     final l10n = AppLocalizationsSimple.of(context);
-    return Card(
-      elevation: 0,
-      color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _serverController,
-              enabled: !_isRunning,
-              onChanged: (_) => _clearFailedResult(),
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: InputDecoration(
-                labelText: l10n?.memosServerAddress ?? '服务器地址',
-                hintText: 'https://memos.example.com',
-                prefixIcon: const Icon(Icons.dns_outlined),
-                border: const OutlineInputBorder(),
-              ),
+    return PaperSurfaceCard(
+      borderRadius: 18,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _serverController,
+            enabled: !_isRunning,
+            onChanged: (_) => _clearFailedResult(),
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: l10n?.memosServerAddress ?? '服务器地址',
+              hintText: 'https://memos.example.com',
+              prefixIcon: const Icon(Icons.dns_outlined),
+              border: const OutlineInputBorder(),
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _tokenController,
-              enabled: !_isRunning,
-              onChanged: (_) => _clearFailedResult(),
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: l10n?.memosAccessToken ?? '访问令牌',
-                hintText:
-                    l10n?.memosAccessTokenHint ?? '在 Memos 的「设置 → 访问令牌」里生成',
-                prefixIcon: const Icon(Icons.key_outlined),
-                border: const OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _tokenController,
+            enabled: !_isRunning,
+            onChanged: (_) => _clearFailedResult(),
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: l10n?.memosAccessToken ?? '访问令牌',
+              hintText: l10n?.memosAccessTokenHint ?? '在 Memos 的「设置 → 访问令牌」里生成',
+              prefixIcon: const Icon(Icons.key_outlined),
+              border: const OutlineInputBorder(),
             ),
-            const SizedBox(height: 20),
-            Text(
-              l10n?.memosReadScope ?? '读取上限',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            l10n?.memosReadScope ?? '读取上限',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l10n?.memosReadScopeHint ?? '这是本次要读取的完整清单上限。清单没读全就整次不写库，可以调大上限后重试。',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: isDarkMode
+                  ? AppTheme.darkTextTertiaryColor
+                  : AppTheme.textTertiaryColor,
             ),
-            const SizedBox(height: 4),
-            Text(
-              l10n?.memosReadScopeHint ??
-                  '这是本次要读取的完整清单上限。清单没读全就整次不写库，可以调大上限后重试。',
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: isDarkMode
-                    ? AppTheme.darkTextTertiaryColor
-                    : AppTheme.textTertiaryColor,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: MemosImportScopePreset.values.map((preset) {
-                final selected = _scope == preset;
-                return ChoiceChip(
-                  label: Text(_scopeLabel(l10n, preset)),
-                  selected: selected,
-                  onSelected: _isRunning
-                      ? null
-                      : (value) {
-                          if (value) {
-                            setState(() => _scope = preset);
-                          }
-                        },
-                  selectedColor: AppTheme.primaryColor.withValues(alpha: 0.2),
-                  labelStyle: TextStyle(
-                    color: selected
-                        ? AppTheme.primaryColor
-                        : Theme.of(context).colorScheme.onSurface,
-                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: MemosImportScopePreset.values.map((preset) {
+              final selected = _scope == preset;
+              final accent = isDarkMode
+                  ? AppTheme.primaryLightColor
+                  : AppTheme.primaryColor;
+              return ChoiceChip(
+                label: Text(_scopeLabel(l10n, preset)),
+                selected: selected,
+                onSelected: _isRunning
+                    ? null
+                    : (value) {
+                        if (value) {
+                          setState(() => _scope = preset);
+                        }
+                      },
+                selectedColor: accent.withValues(alpha: 0.18),
+                labelStyle: TextStyle(
+                  color: selected
+                      ? accent
+                      : Theme.of(context).colorScheme.onSurface,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              );
+            }).toList(),
+          ),
+        ],
       ),
     );
   }
@@ -293,22 +287,14 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
   Widget _buildRunButton() {
     final l10n = AppLocalizationsSimple.of(context);
     return SizedBox(
-      height: 50,
-      child: FilledButton.icon(
+      width: double.infinity,
+      child: GlassPrimaryButton(
+        label: _isRunning
+            ? (l10n?.memosImportRunning ?? '正在导入…')
+            : (l10n?.memosImportStart ?? '开始导入'),
+        icon: _isRunning ? null : Icons.download_rounded,
         onPressed: _isRunning ? null : _runImport,
-        icon: _isRunning
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.download_rounded),
-        label: Text(
-          _isRunning
-              ? (l10n?.memosImportRunning ?? '正在导入…')
-              : (l10n?.memosImportStart ?? '开始导入'),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
+        minimumSize: const Size(0, 46),
       ),
     );
   }
@@ -322,149 +308,144 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
 
-    return Card(
-      elevation: 0,
-      color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
+    return PaperSurfaceCard(
+      borderRadius: 18,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlassIconBadge(
+                icon: summary.isSuccess
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.error_outline_rounded,
+                color: summary.isSuccess
+                    ? AppTheme.successColor
+                    : AppTheme.errorColor,
+                size: 26,
+                iconSize: 16,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
                   summary.isSuccess
-                      ? Icons.check_circle_outline_rounded
-                      : Icons.error_outline_rounded,
-                  color: summary.isSuccess
-                      ? AppTheme.successColor
-                      : AppTheme.errorColor,
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    summary.isSuccess
-                        ? (l10n?.memosImportResultTitle ?? '导入结果')
-                        : (l10n?.memosImportFailedTitle ?? '导入未完成'),
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                    ),
+                      ? (l10n?.memosImportResultTitle ?? '导入结果')
+                      : (l10n?.memosImportFailedTitle ?? '导入未完成'),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
                   ),
                 ),
-                if (!summary.isSuccess)
-                  IconButton(
-                    tooltip:
-                        MaterialLocalizations.of(context).closeButtonTooltip,
-                    onPressed: _clearFailedResult,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-              ],
+              ),
+              if (!summary.isSuccess)
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: _clearFailedResult,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _headline(l10n, summary),
+            style: TextStyle(fontSize: 14, height: 1.5, color: secondaryColor),
+          ),
+          if (summary.isSuccess) ...[
+            const SizedBox(height: 16),
+            _buildStatRow(
+              l10n?.memosStatInserted ?? '新增',
+              '${stats.inserted}',
+              textColor: textColor,
+              secondaryColor: secondaryColor,
             ),
-            const SizedBox(height: 8),
-            Text(
-              _headline(l10n, summary),
-              style:
-                  TextStyle(fontSize: 14, height: 1.5, color: secondaryColor),
-            ),
-            if (summary.isSuccess) ...[
-              const SizedBox(height: 16),
+            if (stats.repairedAttachmentNotes > 0)
               _buildStatRow(
-                l10n?.memosStatInserted ?? '新增',
-                '${stats.inserted}',
+                l10n?.memosStatRepairedAttachments ?? '已补回附件的笔记',
+                '${stats.repairedAttachmentNotes}',
                 textColor: textColor,
                 secondaryColor: secondaryColor,
               ),
-              if (stats.repairedAttachmentNotes > 0)
-                _buildStatRow(
-                  l10n?.memosStatRepairedAttachments ?? '已补回附件的笔记',
-                  '${stats.repairedAttachmentNotes}',
-                  textColor: textColor,
-                  secondaryColor: secondaryColor,
-                ),
-              if (summary.skippedTotal > 0)
-                _buildStatRow(
-                  l10n?.memosStatSkipped ?? '跳过（已导入或已在回收站）',
-                  '${summary.skippedTotal}',
-                  textColor: textColor,
-                  secondaryColor: secondaryColor,
-                ),
-              if (stats.savedAttachments > 0)
-                _buildStatRow(
-                  l10n?.memosStatAttachments ?? '已保存附件',
-                  '${stats.savedAttachments}',
-                  textColor: textColor,
-                  secondaryColor: secondaryColor,
-                ),
-              if (stats.rewrittenReferences > 0)
-                _buildStatRow(
-                  l10n?.memosStatReferences ?? '已改写引用',
-                  '${stats.rewrittenReferences}',
-                  textColor: textColor,
-                  secondaryColor: secondaryColor,
-                ),
-              if (stats.unresolvedReferences > 0)
-                _buildStatRow(
-                  l10n?.memosStatUnresolvedRefs ?? '未找到目标的引用',
-                  '${stats.unresolvedReferences}',
-                  textColor: textColor,
-                  secondaryColor: secondaryColor,
-                ),
-              if (summary.failedAttachmentNotes > 0)
-                _buildStatRow(
-                  l10n?.memosStatFailedAttachments ?? '附件不齐而整条跳过',
-                  '${summary.failedAttachmentNotes}',
-                  textColor: textColor,
-                  secondaryColor: secondaryColor,
-                ),
-            ],
-            if (summary.errorDetail != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                summary.errorDetail!,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.5,
-                  color: isDarkMode
-                      ? AppTheme.darkTextTertiaryColor
-                      : AppTheme.textTertiaryColor,
-                ),
+            if (summary.skippedTotal > 0)
+              _buildStatRow(
+                l10n?.memosStatSkipped ?? '跳过（已导入或已在回收站）',
+                '${summary.skippedTotal}',
+                textColor: textColor,
+                secondaryColor: secondaryColor,
               ),
-            ],
-            if (stats.attachmentFailures.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              ...stats.attachmentFailures.take(5).map(
-                    (failure) => Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        '· $failure',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isDarkMode
-                              ? AppTheme.darkTextTertiaryColor
-                              : AppTheme.textTertiaryColor,
-                        ),
+            if (stats.savedAttachments > 0)
+              _buildStatRow(
+                l10n?.memosStatAttachments ?? '已保存附件',
+                '${stats.savedAttachments}',
+                textColor: textColor,
+                secondaryColor: secondaryColor,
+              ),
+            if (stats.rewrittenReferences > 0)
+              _buildStatRow(
+                l10n?.memosStatReferences ?? '已改写引用',
+                '${stats.rewrittenReferences}',
+                textColor: textColor,
+                secondaryColor: secondaryColor,
+              ),
+            if (stats.unresolvedReferences > 0)
+              _buildStatRow(
+                l10n?.memosStatUnresolvedRefs ?? '未找到目标的引用',
+                '${stats.unresolvedReferences}',
+                textColor: textColor,
+                secondaryColor: secondaryColor,
+              ),
+            if (summary.failedAttachmentNotes > 0)
+              _buildStatRow(
+                l10n?.memosStatFailedAttachments ?? '附件不齐而整条跳过',
+                '${summary.failedAttachmentNotes}',
+                textColor: textColor,
+                secondaryColor: secondaryColor,
+              ),
+          ],
+          if (summary.errorDetail != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              summary.errorDetail!,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: isDarkMode
+                    ? AppTheme.darkTextTertiaryColor
+                    : AppTheme.textTertiaryColor,
+              ),
+            ),
+          ],
+          if (stats.attachmentFailures.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...stats.attachmentFailures.take(5).map(
+                  (failure) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '· $failure',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDarkMode
+                            ? AppTheme.darkTextTertiaryColor
+                            : AppTheme.textTertiaryColor,
                       ),
                     ),
                   ),
-            ],
-            if (summary.needsRetry) ...[
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const ValueKey<String>('memosImportRetryButton'),
-                  onPressed: _isRunning ? null : _runImport,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: Text(l10n?.retry ?? '重试'),
                 ),
-              ),
-            ],
           ],
-        ),
+          if (summary.needsRetry) ...[
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey<String>('memosImportRetryButton'),
+                onPressed: _isRunning ? null : _runImport,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(l10n?.retry ?? '重试'),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

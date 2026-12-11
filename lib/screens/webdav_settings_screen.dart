@@ -9,6 +9,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 
 class WebDavSettingsScreen extends StatefulWidget {
@@ -130,75 +131,47 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = Theme.of(context).colorScheme.surface;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final l10n = AppLocalizationsSimple.of(context);
 
     final isDesktop = ResponsiveUtils.isDesktop(context);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: isDesktop
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => context.pop(),
-              ),
-        title: Text(
-          l10n?.webdavSync ?? 'WebDAV Sync',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w500,
-            color: textColor,
-          ),
-        ),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: backgroundColor,
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.webdavSync ?? 'WebDAV Sync',
+        // 桌面端没有可返回的上一页，不凭空给一枚返回键。
+        implyBack: !isDesktop,
         actions: [
           // 帮助按钮
           IconButton(
-            icon: Icon(
-              Icons.help_outline,
-              color: isDarkMode
-                  ? AppTheme.primaryLightColor
-                  : AppTheme.primaryColor,
-            ),
+            icon: const Icon(Icons.help_outline),
             onPressed: _showFAQDialog,
           ),
           // 保存按钮
           TextButton(
             onPressed: _saveConfig,
-            child: Text(
-              l10n?.save ?? '保存',
-              style: TextStyle(
-                color: isDarkMode
-                    ? AppTheme.primaryLightColor
-                    : AppTheme.primaryColor,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            child: Text(l10n?.save ?? '保存'),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
             // 启用开关
             _buildEnableSwitch(isDarkMode),
 
             // 只有启用WebDAV后才显示配置项
             if (_enabled) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // 服务器预设
-              _buildPresetSelector(isDarkMode, textColor),
-              const SizedBox(height: 16),
+              _buildPresetSelector(textColor),
+              const SizedBox(height: 12),
 
               // 只有选择“自定义”时才显示 URL 输入框
               if (_selectedPreset == '自定义') ...[
@@ -220,30 +193,14 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
               ] else ...[
                 // 显示当前选择的服务商信息（只读）
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? AppTheme.primaryLightColor.withValues(alpha: 0.1)
-                        : AppTheme.primaryColor.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDarkMode
-                          ? AppTheme.primaryLightColor.withValues(alpha: 0.3)
-                          : AppTheme.primaryColor.withValues(alpha: 0.2),
-                    ),
-                  ),
+                PaperSurfaceCard(
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.check_circle,
-                        color: isDarkMode
-                            ? AppTheme.primaryLightColor
-                            : AppTheme.primaryColor,
-                        size: 20,
+                      const GlassIconBadge(
+                        icon: Icons.check_circle_rounded,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -272,7 +229,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
               ],
 
               // 用户名
@@ -288,11 +245,11 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                   return null;
                 },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
               // 密码
               _buildPasswordField(isDarkMode),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
               // 同步路径
               _buildTextField(
@@ -308,28 +265,28 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                   return null;
                 },
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // 立即测试按钮
-              _buildTestButton(isDarkMode),
-              const SizedBox(height: 12),
+              _buildTestButton(),
+              const SizedBox(height: 10),
 
               // 立即备份按钮
-              _buildBackupButton(isDarkMode),
-              const SizedBox(height: 12),
+              _buildBackupButton(),
+              const SizedBox(height: 10),
 
               // 从 WebDAV 恢复按钮
               _buildRestoreButton(isDarkMode),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               // 上次备份/恢复结果：常驻展示，不靠 SnackBar 一闪而过
               _buildLastResultCard(isDarkMode),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // 高级设置
-              _buildAdvancedSettings(isDarkMode, textColor),
+              _buildAdvancedSettings(textColor),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // 说明文本
               _buildHelpText(textColor),
@@ -342,21 +299,11 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
 
   Widget _buildEnableSwitch(bool isDarkMode) {
     final l10n = AppLocalizationsSimple.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-        boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
-      ),
+    return PaperSurfaceCard(
+      borderRadius: 18,
       child: Row(
         children: [
-          Icon(
-            Icons.sync,
-            color:
-                isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
-          ),
+          const GlassIconBadge(icon: Icons.sync_rounded),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -373,22 +320,16 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
           Switch(
             value: _enabled,
             onChanged: (value) => setState(() => _enabled = value),
-            activeThumbColor: AppTheme.primaryColor,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPresetSelector(bool isDarkMode, Color textColor) {
+  Widget _buildPresetSelector(Color textColor) {
     final l10n = AppLocalizationsSimple.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-      ),
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: _selectedPreset,
@@ -497,79 +438,33 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     );
   }
 
-  Widget _buildTestButton(bool isDarkMode) {
+  Widget _buildTestButton() {
     final l10n = AppLocalizationsSimple.of(context);
     return SizedBox(
       width: double.infinity,
-      height: 48,
-      child: ElevatedButton.icon(
+      child: GlassPrimaryButton(
+        label: _isTesting
+            ? (l10n?.testing ?? 'Testing...')
+            : (l10n?.testNow ?? 'Test Now'),
+        icon: _isTesting ? null : Icons.link_rounded,
         onPressed: _isTesting ? null : _testConnection,
-        icon: _isTesting
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : const Icon(Icons.link),
-        label: Text(
-          _isTesting
-              ? (l10n?.testing ?? 'Testing...')
-              : (l10n?.testNow ?? 'Test Now'),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor:
-              isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+        minimumSize: const Size(0, 46),
       ),
     );
   }
 
-  Widget _buildBackupButton(bool isDarkMode) {
+  Widget _buildBackupButton() {
     final l10n = AppLocalizationsSimple.of(context);
+    final disabled = _isBackingUp || _isRestoring || !_enabled;
     return SizedBox(
       width: double.infinity,
-      height: 48,
-      child: ElevatedButton.icon(
-        onPressed:
-            (_isBackingUp || _isRestoring || !_enabled) ? null : _backupNow,
-        icon: _isBackingUp
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : const Icon(
-                Icons.backup,
-                color: Colors.white,
-              ),
-        label: Text(
-          _isBackingUp
-              ? (l10n?.backingUp ?? 'Backing up...')
-              : (l10n?.backupNow ?? 'Backup Now'),
-          style: const TextStyle(
-            color: Colors.white,
-          ),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: _enabled
-              ? (isDarkMode
-                  ? AppTheme.primaryLightColor
-                  : AppTheme.primaryColor)
-              : AppTheme.textTertiaryColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+      child: GlassPrimaryButton(
+        label: _isBackingUp
+            ? (l10n?.backingUp ?? 'Backing up...')
+            : (l10n?.backupNow ?? 'Backup Now'),
+        icon: _isBackingUp ? null : Icons.backup_rounded,
+        onPressed: disabled ? null : _backupNow,
+        minimumSize: const Size(0, 46),
       ),
     );
   }
@@ -581,40 +476,26 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     final disabled = isDarkMode
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
+    final blocked = _isBackingUp || _isRestoring || !_enabled;
     return SizedBox(
       width: double.infinity,
-      height: 48,
+      height: 46,
       child: OutlinedButton.icon(
-        onPressed:
-            (_isBackingUp || _isRestoring || !_enabled) ? null : _restoreNow,
-        icon: _isRestoring
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: accent,
-                ),
-              )
-            : Icon(
-                Icons.cloud_download_outlined,
-                color: _enabled ? accent : disabled,
-              ),
+        onPressed: blocked ? null : _restoreNow,
+        icon: Icon(
+          Icons.cloud_download_outlined,
+          color: blocked ? disabled : accent,
+        ),
         label: Text(
           _isRestoring
               ? (l10n?.restoring ?? 'Restoring...')
               : (l10n?.restoreFromWebdav ?? 'Restore from WebDAV'),
-          style: TextStyle(
-            color: _enabled ? accent : disabled,
-          ),
         ),
         style: OutlinedButton.styleFrom(
-          side: BorderSide(
-            color: _enabled ? accent : disabled,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          foregroundColor: accent,
+          disabledForegroundColor: disabled,
+          side: BorderSide(color: blocked ? disabled : accent),
+          shape: const StadiumBorder(),
         ),
       ),
     );
@@ -665,29 +546,21 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
       detail.write(' · 错误 ${result.errors}');
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode
-            ? AppTheme.darkSurfaceRaisedColor
-            : AppTheme.surfaceSubtleColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: statusColor.withValues(alpha: 0.4)),
-      ),
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                result.success
+              GlassIconBadge(
+                icon: result.success
                     ? Icons.check_circle_outline
                     : Icons.error_outline,
-                size: 18,
                 color: statusColor,
+                size: 26,
+                iconSize: 16,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Text(
                 '$title · ${_formatResultTime(result.finishedAt)}',
                 style: TextStyle(
@@ -778,91 +651,88 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
         '${two(time.hour)}:${two(time.minute)}';
   }
 
-  Widget _buildAdvancedSettings(bool isDarkMode, Color textColor) {
+  Widget _buildAdvancedSettings(Color textColor) {
     final l10n = AppLocalizationsSimple.of(context);
-    return ExpansionTile(
-      title: Text(
-        l10n?.timedBackupSettings ?? '定时备份设置',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: textColor,
-        ),
-      ),
-      children: [
-        SwitchListTile(
-          title: Text(l10n?.backupImageAttachments ?? '备份图片附件'),
-          subtitle: Text(
-            l10n?.backupImageAttachmentsDesc ?? '开启后会把笔记里的本地图片和视频一起备份到 WebDAV',
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text(
+          l10n?.timedBackupSettings ?? '定时备份设置',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: textColor,
           ),
-          value: _backupImages,
-          onChanged: (value) => setState(() => _backupImages = value),
         ),
-        SwitchListTile(
-          title: Text(l10n?.enableTimedBackup ?? '启用自动备份'),
-          subtitle: Text(
-            l10n?.autoBackupToWebdav ?? '按所选时机自动备份到 WebDAV',
-          ),
-          value: _autoBackup,
-          onChanged: (value) {
-            setState(() => _autoBackup = value);
-            unawaited(_persistBackupPolicy());
-          },
-        ),
-        if (_autoBackup)
-          ListTile(
-            title: Text(l10n?.backupTiming ?? 'Backup Timing'),
-            subtitle: Text(_getLocalizedTiming(_autoBackupTiming, l10n)),
-            trailing: DropdownButton<String>(
-              value: _autoBackupTiming,
-              items: [
-                DropdownMenuItem(
-                  value: '每次启动',
-                  child: Text(l10n?.everyStartup ?? 'Every Startup'),
-                ),
-                DropdownMenuItem(
-                  value: '15分钟',
-                  child: Text(l10n?.every15Minutes ?? '15 Minutes'),
-                ),
-                DropdownMenuItem(
-                  value: '30分钟',
-                  child: Text(l10n?.every30Minutes ?? '30 Minutes'),
-                ),
-                DropdownMenuItem(
-                  value: '1小时',
-                  child: Text(l10n?.every1Hour ?? '1 Hour'),
-                ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _autoBackupTiming = value);
-                  unawaited(_persistBackupPolicy());
-                }
-              },
+        children: [
+          SwitchListTile(
+            title: Text(l10n?.backupImageAttachments ?? '备份图片附件'),
+            subtitle: Text(
+              l10n?.backupImageAttachmentsDesc ??
+                  '开启后会把笔记里的本地图片和视频一起备份到 WebDAV',
             ),
+            value: _backupImages,
+            onChanged: (value) => setState(() => _backupImages = value),
           ),
-      ],
+          SwitchListTile(
+            title: Text(l10n?.enableTimedBackup ?? '启用自动备份'),
+            subtitle: Text(
+              l10n?.autoBackupToWebdav ?? '按所选时机自动备份到 WebDAV',
+            ),
+            value: _autoBackup,
+            onChanged: (value) {
+              setState(() => _autoBackup = value);
+              unawaited(_persistBackupPolicy());
+            },
+          ),
+          if (_autoBackup)
+            ListTile(
+              title: Text(l10n?.backupTiming ?? 'Backup Timing'),
+              subtitle: Text(_getLocalizedTiming(_autoBackupTiming, l10n)),
+              trailing: DropdownButton<String>(
+                value: _autoBackupTiming,
+                items: [
+                  DropdownMenuItem(
+                    value: '每次启动',
+                    child: Text(l10n?.everyStartup ?? 'Every Startup'),
+                  ),
+                  DropdownMenuItem(
+                    value: '15分钟',
+                    child: Text(l10n?.every15Minutes ?? '15 Minutes'),
+                  ),
+                  DropdownMenuItem(
+                    value: '30分钟',
+                    child: Text(l10n?.every30Minutes ?? '30 Minutes'),
+                  ),
+                  DropdownMenuItem(
+                    value: '1小时',
+                    child: Text(l10n?.every1Hour ?? '1 Hour'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _autoBackupTiming = value);
+                    unawaited(_persistBackupPolicy());
+                  }
+                },
+              ),
+            ),
+        ],
+      ),
     );
   }
 
   Widget _buildHelpText(Color textColor) {
     final l10n = AppLocalizationsSimple.of(context);
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final accent =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: isDarkMode ? 0.12 : 0.06),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.hairlineColor(isDarkMode)),
-      ),
+    return PaperSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.info_outline, color: accent, size: 20),
+              const GlassIconBadge(icon: Icons.info_outline),
               const SizedBox(width: 8),
               Text(
                 l10n?.help ?? '使用说明',
@@ -1095,7 +965,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
       if (!mounted) {
         return;
       }
-      final progressError = await showDialog<Object>(
+      final progressError = await showGlassDialog<Object>(
         context: context,
         barrierDismissible: false,
         builder: (context) => _ProgressDialog(
@@ -1173,8 +1043,6 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
   // 显示常见问题对话框
   void _showFAQDialog() {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryColor = isDarkMode
@@ -1183,12 +1051,12 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     final primaryColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
-    showDialog(
+    showGlassDialog(
       context: context,
       builder: (context) => Dialog(
-        backgroundColor: backgroundColor,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
+          side: AppTheme.hairlineBorder(isDarkMode),
         ),
         child: Container(
           constraints: BoxConstraints(
@@ -1462,7 +1330,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
     // 显示确认对话框。视频体积大，默认恢复但允许当场关掉：
     // 换机时先拿回笔记和图片、视频再说的用法很常见。
     var restoreVideos = true;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -1500,11 +1368,9 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
                 backgroundColor: Theme.of(context).brightness == Brightness.dark
                     ? AppTheme.primaryLightColor
                     : AppTheme.primaryColor,
+                shape: const StadiumBorder(),
               ),
-              child: Text(
-                l10n?.confirmRestore ?? '确认恢复',
-                style: const TextStyle(color: Colors.white),
-              ),
+              child: Text(l10n?.confirmRestore ?? '确认恢复'),
             ),
           ],
         ),
@@ -1542,7 +1408,7 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
       if (!mounted) {
         return;
       }
-      final progressError = await showDialog<Object>(
+      final progressError = await showGlassDialog<Object>(
         context: context,
         barrierDismissible: false,
         builder: (context) => _ProgressDialog(
@@ -1675,8 +1541,6 @@ class _ProgressDialogState extends State<_ProgressDialog> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final primaryColor =
@@ -1690,9 +1554,9 @@ class _ProgressDialogState extends State<_ProgressDialog> {
     return PopScope(
       canPop: hasError,
       child: Dialog(
-        backgroundColor: backgroundColor,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
+          side: AppTheme.hairlineBorder(isDarkMode),
         ),
         child: Padding(
           padding: const EdgeInsets.all(28),

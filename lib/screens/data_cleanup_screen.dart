@@ -13,6 +13,7 @@ import 'package:inkpaper/utils/attachment_maintenance.dart';
 import 'package:inkpaper/utils/live_photo_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -559,7 +560,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
   // 确认对话框
   Future<bool?> _showConfirmDialog(String title, String message) =>
-      showDialog<bool>(
+      showGlassDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(title),
@@ -569,10 +570,12 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(AppLocalizationsSimple.of(context)?.cancel ?? '取消'),
             ),
-            ElevatedButton(
+            FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              style: ElevatedButton.styleFrom(
+              style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.errorColor,
+                foregroundColor: AppTheme.surfaceColor,
+                shape: const StadiumBorder(),
               ),
               child: Text(AppLocalizationsSimple.of(context)?.confirm ?? '确认'),
             ),
@@ -592,44 +595,36 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDarkMode = theme.brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final l10n = AppLocalizationsSimple.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(AppLocalizationsSimple.of(context)?.dataCleanup ?? '数据清理'),
-        elevation: 0,
-        backgroundColor: cardColor,
-        foregroundColor: textColor,
-        centerTitle: true,
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.dataCleanup ?? '数据清理',
       ),
-      backgroundColor: backgroundColor,
       // 加载/清理期间内容保持可见，只在上面叠加半透明遮罩 + 转圈：
       // 之前是整页换成空转圈页，刷新时整页黑一下再弹回来，观感很差
       body: Stack(
         children: [
           SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildStatisticsCard(cardColor, textColor),
-
-                const SizedBox(height: 16),
-
-                // 清理操作卡片
-                _buildCleanupActionsCard(cardColor, textColor),
-
-                const SizedBox(height: 16),
-
-                // 高级操作卡片
-                _buildAdvancedActionsCard(cardColor, textColor),
+                GlassSectionHeader(
+                  title: l10n?.dataStatistics ?? '数据统计',
+                ),
+                _buildStatisticsCard(),
+                const SizedBox(height: 20),
+                GlassSectionHeader(
+                  title: l10n?.cleanupOperations ?? '清理操作',
+                ),
+                _buildCleanupActionsCard(),
+                const SizedBox(height: 20),
+                GlassSectionHeader(
+                  title: l10n?.advancedOperations ?? '高级操作',
+                ),
+                _buildAdvancedActionsCard(),
               ],
             ),
           ),
@@ -637,7 +632,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
             Positioned.fill(
               child: AbsorbPointer(
                 child: ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.08),
+                  color: AppTheme.textPrimaryColor.withValues(alpha: 0.10),
                   child: const Center(
                     child: CircularProgressIndicator(),
                   ),
@@ -649,118 +644,89 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     );
   }
 
-  ShapeBorder _cardShape() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: AppTheme.hairlineColor(isDark)),
-    );
-  }
-
   // 数据统计卡片
-  Widget _buildStatisticsCard(Color cardColor, Color textColor) => Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppLocalizationsSimple.of(context)?.dataStatistics ?? '数据统计',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildStatItem(
-                Icons.note,
-                AppLocalizationsSimple.of(context)?.notesCount ?? '笔记数量',
-                '$_notesCount ${AppLocalizationsSimple.of(context)?.notesItem ?? '条笔记'}',
-              ),
+  Widget _buildStatisticsCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildStatItem(
+              Icons.note,
+              AppLocalizationsSimple.of(context)?.notesCount ?? '笔记数量',
+              '$_notesCount ${AppLocalizationsSimple.of(context)?.notesItem ?? '条笔记'}',
+            ),
+            const SizedBox(height: 8),
+            _buildStatItem(
+              Icons.storage,
+              AppLocalizationsSimple.of(context)?.databaseSize ?? '数据库大小',
+              '${_databaseSize.toStringAsFixed(2)} MB',
+            ),
+            const SizedBox(height: 8),
+            _buildStatItem(
+              Icons.cached,
+              AppLocalizationsSimple.of(context)?.cacheSize ?? '缓存大小',
+              '${_cacheSize.toStringAsFixed(2)} MB',
+            ),
+            const SizedBox(height: 8),
+            _buildStatItem(
+              Icons.image,
+              AppLocalizationsSimple.of(context)?.imagesCount ?? '图片数量',
+              '$_imagesCount ${AppLocalizationsSimple.of(context)?.imagesItem ?? '张图片'}',
+            ),
+            const SizedBox(height: 8),
+            _buildStatItem(
+              Icons.photo_size_select_actual_outlined,
+              '图片占用',
+              '${_imagesSize.toStringAsFixed(2)} MB',
+            ),
+            const SizedBox(height: 8),
+            _buildStatItem(
+              Icons.picture_in_picture_alt_outlined,
+              '缩略图占用',
+              '${_thumbsSize.toStringAsFixed(2)} MB · $_thumbsCount 个',
+            ),
+            if (_gifCount > 0) ...[
               const SizedBox(height: 8),
               _buildStatItem(
-                Icons.storage,
-                AppLocalizationsSimple.of(context)?.databaseSize ?? '数据库大小',
-                '${_databaseSize.toStringAsFixed(2)} MB',
-              ),
-              const SizedBox(height: 8),
-              _buildStatItem(
-                Icons.cached,
-                AppLocalizationsSimple.of(context)?.cacheSize ?? '缓存大小',
-                '${_cacheSize.toStringAsFixed(2)} MB',
-              ),
-              const SizedBox(height: 8),
-              _buildStatItem(
-                Icons.image,
-                AppLocalizationsSimple.of(context)?.imagesCount ?? '图片数量',
-                '$_imagesCount ${AppLocalizationsSimple.of(context)?.imagesItem ?? '张图片'}',
-              ),
-              const SizedBox(height: 8),
-              _buildStatItem(
-                Icons.photo_size_select_actual_outlined,
-                '图片占用',
-                '${_imagesSize.toStringAsFixed(2)} MB',
-              ),
-              const SizedBox(height: 8),
-              _buildStatItem(
-                Icons.picture_in_picture_alt_outlined,
-                '缩略图占用',
-                '${_thumbsSize.toStringAsFixed(2)} MB · $_thumbsCount 个',
-              ),
-              if (_gifCount > 0) ...[
-                const SizedBox(height: 8),
-                _buildStatItem(
-                  Icons.gif_box_outlined,
-                  '动图 · 取首帧',
-                  '$_gifCount 个',
-                ),
-              ],
-              if (_heicCount > 0) ...[
-                const SizedBox(height: 8),
-                _buildStatItem(
-                  Icons.photo_camera_back_outlined,
-                  'HEIC · 原生解码',
-                  '$_heicCount 个',
-                ),
-              ],
-              if (_videoCount > 0) ...[
-                const SizedBox(height: 8),
-                _buildStatItem(
-                  Icons.movie_outlined,
-                  '视频 · 首帧封面',
-                  '$_videoCount 个',
-                ),
-              ],
-              const SizedBox(height: 8),
-              _buildStatItem(
-                Icons.speed_outlined,
-                '缩略图命中',
-                '${ThumbCache.instance.lookupHits} 命中 / '
-                    '${ThumbCache.instance.lookupMisses} 未命中',
-              ),
-              const SizedBox(height: 12),
-              Center(
-                child: ElevatedButton.icon(
-                  onPressed: _loadDataInfo,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(
-                    AppLocalizationsSimple.of(context)?.refreshData ?? '刷新数据',
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
+                Icons.gif_box_outlined,
+                '动图 · 取首帧',
+                '$_gifCount 个',
               ),
             ],
-          ),
+            if (_heicCount > 0) ...[
+              const SizedBox(height: 8),
+              _buildStatItem(
+                Icons.photo_camera_back_outlined,
+                'HEIC · 原生解码',
+                '$_heicCount 个',
+              ),
+            ],
+            if (_videoCount > 0) ...[
+              const SizedBox(height: 8),
+              _buildStatItem(
+                Icons.movie_outlined,
+                '视频 · 首帧封面',
+                '$_videoCount 个',
+              ),
+            ],
+            const SizedBox(height: 8),
+            _buildStatItem(
+              Icons.speed_outlined,
+              '缩略图命中',
+              '${ThumbCache.instance.lookupHits} 命中 / '
+                  '${ThumbCache.instance.lookupMisses} 未命中',
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: GlassPrimaryButton(
+                label:
+                    AppLocalizationsSimple.of(context)?.refreshData ?? '刷新数据',
+                icon: Icons.refresh_rounded,
+                onPressed: _loadDataInfo,
+                minimumSize: const Size(0, 38),
+              ),
+            ),
+          ],
         ),
       );
 
@@ -798,126 +764,83 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   }
 
   // 清理操作卡片
-  Widget _buildCleanupActionsCard(Color cardColor, Color textColor) {
+  Widget _buildCleanupActionsCard() {
     final l10n = AppLocalizationsSimple.of(context);
     final retentionDays = RecentlyDeletedScreen.retention.inDays;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return Card(
-      elevation: 0,
-      color: cardColor,
-      shape: _cardShape(),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n?.cleanupOperations ?? '清理操作',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: textColor,
-              ),
-            ),
-            const SizedBox(height: 16),
-            _buildActionItem(
-              icon: Icons.restore_from_trash_outlined,
-              title: l10n?.recentlyDeleted ?? '最近删除',
-              subtitle: _deletedNotesCount == 0
-                  ? (l10n?.recentlyDeletedNoDeleted ?? '没有已删除的笔记')
-                  : (l10n?.recentlyDeletedWithCount(
-                        _deletedNotesCount,
-                        retentionDays,
-                      ) ??
-                      '$_deletedNotesCount 条已删除笔记，可恢复或彻底删除'
-                          '（保留 $retentionDays 天）'),
-              iconColor: accent,
-              onTap: _openRecentlyDeleted,
-            ),
-            const Divider(),
-            _buildActionItem(
-              icon: Icons.delete_outline,
-              title: AppLocalizationsSimple.of(context)?.cleanCache ?? '清理缓存',
-              subtitle:
-                  AppLocalizationsSimple.of(context)?.cleanCacheDescription ??
-                      '删除临时文件和缓存，不会影响笔记数据',
-              iconColor: accent,
-              onTap: _clearCache,
-            ),
-            const Divider(),
-            _buildActionItem(
-              icon: Icons.image_not_supported_outlined,
-              title: AppLocalizationsSimple.of(context)?.cleanUnusedImages ??
-                  '清理未使用图片',
-              subtitle: AppLocalizationsSimple.of(context)
-                      ?.cleanUnusedImagesDescription ??
-                  '删除未被笔记引用的图片文件',
-              iconColor: accent,
-              onTap: _clearImages,
-            ),
-            const Divider(),
-            _buildActionItem(
-              icon: Icons.history,
-              title: AppLocalizationsSimple.of(context)
-                      ?.cleanImportExportHistory ??
-                  '清理导入导出历史',
-              subtitle: AppLocalizationsSimple.of(context)
-                      ?.deleteAllHistorySubtitle ??
-                  '删除所有导入导出的历史记录',
-              iconColor: accent,
-              onTap: _clearImportExportHistory,
-            ),
-          ],
+    return PaperGroupContainer(
+      children: [
+        _buildActionItem(
+          icon: Icons.restore_from_trash_outlined,
+          title: l10n?.recentlyDeleted ?? '最近删除',
+          subtitle: _deletedNotesCount == 0
+              ? (l10n?.recentlyDeletedNoDeleted ?? '没有已删除的笔记')
+              : (l10n?.recentlyDeletedWithCount(
+                    _deletedNotesCount,
+                    retentionDays,
+                  ) ??
+                  '$_deletedNotesCount 条已删除笔记，可恢复或彻底删除'
+                      '（保留 $retentionDays 天）'),
+          iconColor: accent,
+          onTap: _openRecentlyDeleted,
         ),
-      ),
+        _buildActionItem(
+          icon: Icons.delete_outline,
+          title: AppLocalizationsSimple.of(context)?.cleanCache ?? '清理缓存',
+          subtitle: AppLocalizationsSimple.of(context)?.cleanCacheDescription ??
+              '删除临时文件和缓存，不会影响笔记数据',
+          iconColor: accent,
+          onTap: _clearCache,
+        ),
+        _buildActionItem(
+          icon: Icons.image_not_supported_outlined,
+          title: AppLocalizationsSimple.of(context)?.cleanUnusedImages ??
+              '清理未使用图片',
+          subtitle: AppLocalizationsSimple.of(context)
+                  ?.cleanUnusedImagesDescription ??
+              '删除未被笔记引用的图片文件',
+          iconColor: accent,
+          onTap: _clearImages,
+        ),
+        _buildActionItem(
+          icon: Icons.history,
+          title: AppLocalizationsSimple.of(context)?.cleanImportExportHistory ??
+              '清理导入导出历史',
+          subtitle:
+              AppLocalizationsSimple.of(context)?.deleteAllHistorySubtitle ??
+                  '删除所有导入导出的历史记录',
+          iconColor: accent,
+          onTap: _clearImportExportHistory,
+        ),
+      ],
     );
   }
 
   // 高级操作卡片
-  Widget _buildAdvancedActionsCard(Color cardColor, Color textColor) => Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppLocalizationsSimple.of(context)?.advancedOperations ??
-                    '高级操作',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildActionItem(
-                icon: Icons.settings_backup_restore,
-                title: AppLocalizationsSimple.of(context)?.resetAppSettings ??
-                    '重置应用设置',
-                subtitle: AppLocalizationsSimple.of(context)
-                        ?.resetSettingsDescription ??
+  Widget _buildAdvancedActionsCard() => PaperGroupContainer(
+        children: [
+          _buildActionItem(
+            icon: Icons.settings_backup_restore,
+            title: AppLocalizationsSimple.of(context)?.resetAppSettings ??
+                '重置应用设置',
+            subtitle:
+                AppLocalizationsSimple.of(context)?.resetSettingsDescription ??
                     '将所有应用设置恢复到默认状态，不会删除笔记数据',
-                iconColor: AppTheme.warningColor,
-                onTap: _resetAppSettings,
-              ),
-              const Divider(),
-              _buildActionItem(
-                icon: Icons.delete_forever,
-                title: AppLocalizationsSimple.of(context)?.deleteAllNotes ??
-                    '清理所有笔记',
-                subtitle: AppLocalizationsSimple.of(context)
-                        ?.dangerOperationSubtitle ??
-                    '危险操作：删除所有本地笔记数据，此操作不可恢复',
-                iconColor: AppTheme.errorColor,
-                onTap: _clearAllNotes,
-              ),
-            ],
+            iconColor: AppTheme.warningColor,
+            onTap: _resetAppSettings,
           ),
-        ),
+          _buildActionItem(
+            icon: Icons.delete_forever,
+            title:
+                AppLocalizationsSimple.of(context)?.deleteAllNotes ?? '清理所有笔记',
+            subtitle:
+                AppLocalizationsSimple.of(context)?.dangerOperationSubtitle ??
+                    '危险操作：删除所有本地笔记数据，此操作不可恢复',
+            iconColor: AppTheme.errorColor,
+            onTap: _clearAllNotes,
+          ),
+        ],
       );
 
   // 操作项
@@ -928,51 +851,27 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     required Color iconColor,
     required VoidCallback onTap,
   }) =>
-      InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: iconColor.withValues(alpha: 0.1),
-                child: Icon(icon, color: iconColor),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withValues(alpha: 0.68),
-                      ),
-                    ),
-                  ],
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        leading: GlassIconBadge(icon: icon, color: iconColor),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: Theme.of(context).colorScheme.onSurface.withValues(
+                  alpha: 0.68,
                 ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                color: Theme.of(context).colorScheme.onSurface.withValues(
-                      alpha: 0.4,
-                    ),
-              ),
-            ],
           ),
         ),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4),
+        ),
+        onTap: onTap,
       );
 }

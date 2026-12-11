@@ -9,6 +9,7 @@ import 'package:inkpaper/services/notion_sync_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/logger.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 
 /// Notion 设置页面
@@ -260,7 +261,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
     // 显示进度对话框
     if (mounted) {
       unawaited(
-        showDialog(
+        showGlassDialog<void>(
           context: context,
           barrierDismissible: false,
           builder: (context) => _buildSyncProgressDialog(),
@@ -369,9 +370,6 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = Theme.of(context).colorScheme.surface;
-    final cardColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
@@ -380,73 +378,53 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
 
-    if (_isLoading) {
-      return Scaffold(
-        backgroundColor: backgroundColor,
-        appBar: AppBar(
-          title: Text(
-            l10n?.notionSync ?? 'Notion 同步',
-            style: TextStyle(color: textColor),
+    final appBar = GlassScaffold.buildGlassAppBar(
+      context,
+      title: l10n?.notionSync ?? 'Notion 同步',
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.help_outline),
+          onPressed: () => _showHelpDialog(
+            context,
+            textColor,
+            secondaryTextColor,
+            iconColor,
           ),
-          backgroundColor: backgroundColor,
-          elevation: 0,
-          iconTheme: IconThemeData(color: iconColor),
+          tooltip: l10n?.commonQuestions ?? '常见问题',
         ),
+        TextButton(
+          onPressed: _saveSettings,
+          child: Text(l10n?.notionSave ?? '保存'),
+        ),
+        const SizedBox(width: 4),
+      ],
+    );
+
+    if (_isLoading) {
+      return GlassScaffold(
+        appBar: appBar,
         body: Center(
           child: CircularProgressIndicator(color: iconColor),
         ),
       );
     }
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        title: Text(
-          AppLocalizationsSimple.of(context)?.notionSync ?? 'Notion 同步',
-          style: TextStyle(color: textColor),
-        ),
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        iconTheme: IconThemeData(color: iconColor),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.help_outline, color: iconColor),
-            onPressed: () => _showHelpDialog(
-              context,
-              textColor,
-              secondaryTextColor,
-              iconColor,
-            ),
-            tooltip:
-                AppLocalizationsSimple.of(context)?.commonQuestions ?? '常见问题',
-          ),
-          TextButton(
-            onPressed: _saveSettings,
-            child: Text(
-              l10n?.notionSave ?? '保存',
-              style: TextStyle(color: iconColor, fontSize: 16),
-            ),
-          ),
-        ],
-      ),
+    return GlassScaffold(
+      appBar: appBar,
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 说明卡片
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
+            PaperSurfaceCard(
+              borderRadius: 18,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.info_outline, color: iconColor, size: 20),
+                      const GlassIconBadge(icon: Icons.info_outline),
                       const SizedBox(width: 8),
                       Text(
                         l10n?.notionHowToGetToken ?? '如何获取 Notion 访问令牌？',
@@ -479,18 +457,14 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
               ),
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
             // 启用开关
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
+            PaperSurfaceCard(
+              borderRadius: 18,
               child: Row(
                 children: [
-                  Icon(Icons.sync, color: iconColor),
+                  const GlassIconBadge(icon: Icons.sync_rounded),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -517,99 +491,62 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                   Switch(
                     value: _isEnabled,
                     onChanged: (value) => setState(() => _isEnabled = value),
-                    activeThumbColor: iconColor,
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
 
             // 访问令牌
-            Text(
-              l10n?.notionAccessToken ?? '访问令牌',
-              style: TextStyle(
-                color: textColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+            GlassSectionHeader(
+              title: l10n?.notionAccessToken ?? '访问令牌',
+            ),
+            PaperSurfaceCard(
+              borderRadius: 18,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _tokenController,
+                      obscureText: true,
+                      style: TextStyle(color: textColor),
+                      decoration: InputDecoration(
+                        hintText: l10n?.notionTokenHint ??
+                            '输入 Notion Integration Token',
+                        hintStyle: TextStyle(
+                          color: secondaryTextColor.withValues(alpha: 0.5),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: AppTheme.hairlineBorder(isDarkMode),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GlassPrimaryButton(
+                    label: l10n?.notionTest ?? '测试',
+                    onPressed: _isTesting ? null : _testConnection,
+                    minimumSize: const Size(0, 44),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _tokenController,
-                    obscureText: true,
-                    style: TextStyle(color: textColor),
-                    decoration: InputDecoration(
-                      hintText:
-                          AppLocalizationsSimple.of(context)?.notionTokenHint ??
-                              '输入 Notion Integration Token',
-                      hintStyle: TextStyle(
-                        color: secondaryTextColor.withValues(alpha: 0.5),
-                      ),
-                      filled: true,
-                      fillColor: cardColor,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: _isTesting ? null : _testConnection,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: iconColor,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: _isTesting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : Text(
-                          l10n?.notionTest ?? '测试',
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                ),
-              ],
-            ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
             // 选择数据库
-            Text(
-              l10n?.notionSelectDatabase ?? '选择数据库',
-              style: TextStyle(
-                color: textColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
+            GlassSectionHeader(
+              title: l10n?.notionSelectDatabase ?? '选择数据库',
             ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
+            PaperSurfaceCard(
+              borderRadius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: DropdownButton<String>(
                 value: _selectedDatabaseId,
                 isExpanded: true,
@@ -635,24 +572,15 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
               ),
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
             // 同步方向
-            Text(
-              l10n?.notionSyncDirection ?? '同步方向',
-              style: TextStyle(
-                color: textColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
+            GlassSectionHeader(
+              title: l10n?.notionSyncDirection ?? '同步方向',
             ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
+            PaperSurfaceCard(
+              borderRadius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: RadioGroup<String>(
                 groupValue: _syncDirection,
                 onChanged: (value) {
@@ -679,9 +607,14 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                       activeColor: iconColor,
                       contentPadding: EdgeInsets.zero,
                     ),
-                    Divider(
-                      height: 1,
-                      color: secondaryTextColor.withValues(alpha: 0.1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: SizedBox(
+                        height: 0.75,
+                        child: ColoredBox(
+                          color: AppTheme.hairlineColor(isDarkMode),
+                        ),
+                      ),
                     ),
                     RadioListTile<String>(
                       title: Text(
@@ -699,9 +632,14 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                       activeColor: iconColor,
                       contentPadding: EdgeInsets.zero,
                     ),
-                    Divider(
-                      height: 1,
-                      color: secondaryTextColor.withValues(alpha: 0.1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: SizedBox(
+                        height: 0.75,
+                        child: ColoredBox(
+                          color: AppTheme.hairlineColor(isDarkMode),
+                        ),
+                      ),
                     ),
                     RadioListTile<String>(
                       title: Text(
@@ -726,7 +664,6 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
 
             // 字段映射配置
             _buildFieldMappingSection(
-              cardColor,
               textColor,
               secondaryTextColor,
               iconColor,
@@ -735,15 +672,11 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
             const SizedBox(height: 16),
 
             // 自动同步
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
+            PaperSurfaceCard(
+              borderRadius: 18,
               child: Row(
                 children: [
-                  Icon(Icons.autorenew, color: iconColor),
+                  const GlassIconBadge(icon: Icons.autorenew_rounded),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -770,43 +703,22 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
                   Switch(
                     value: _isAutoSync,
                     onChanged: (value) => setState(() => _isAutoSync = value),
-                    activeThumbColor: iconColor,
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
             // 立即同步按钮
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
+              child: GlassPrimaryButton(
+                label: _isSyncing
+                    ? (l10n?.notionSyncingProgress ?? '正在同步')
+                    : (l10n?.notionSyncNowButton ?? '立即同步'),
                 onPressed: _isSyncing ? null : _syncNow,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: iconColor,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: _isSyncing
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : Text(
-                        l10n?.notionSyncNowButton ?? '立即同步',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                minimumSize: const Size(0, 46),
               ),
             ),
 
@@ -829,7 +741,6 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
 
   /// 构建字段映射配置 UI
   Widget _buildFieldMappingSection(
-    Color cardColor,
     Color textColor,
     Color secondaryTextColor,
     Color iconColor,
@@ -840,183 +751,194 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
       return const SizedBox.shrink();
     }
 
-    return Container(
-      margin: const EdgeInsets.only(top: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 标题和展开按钮
-          InkWell(
-            onTap: () => setState(() => _showFieldMapping = !_showFieldMapping),
-            child: Row(
-              children: [
-                Icon(Icons.settings_suggest, color: iconColor),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n?.notionFieldMapping ?? '字段映射',
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: PaperSurfaceCard(
+        borderRadius: 18,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 标题和展开按钮
+            InkWell(
+              onTap: () =>
+                  setState(() => _showFieldMapping = !_showFieldMapping),
+              borderRadius: BorderRadius.circular(12),
+              child: Row(
+                children: [
+                  const GlassIconBadge(icon: Icons.settings_suggest_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n?.notionFieldMapping ?? '字段映射',
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      Text(
-                        l10n?.notionFieldMappingDescription ??
-                            '配置笔记字段如何映射到 Notion 属性',
-                        style:
-                            TextStyle(color: secondaryTextColor, fontSize: 12),
-                      ),
-                    ],
+                        Text(
+                          l10n?.notionFieldMappingDescription ??
+                              '配置笔记字段如何映射到 Notion 属性',
+                          style: TextStyle(
+                            color: secondaryTextColor,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Icon(
-                  _showFieldMapping ? Icons.expand_less : Icons.expand_more,
-                  color: secondaryTextColor,
-                ),
-              ],
-            ),
-          ),
-
-          // 展开的映射配置
-          if (_showFieldMapping) ...[
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 16),
-
-            // 标题映射（必需）
-            _buildMappingRow(
-              label: l10n?.notionNoteTitle ?? '笔记标题',
-              required: true,
-              currentValue: _fieldMapping!.titleProperty,
-              availableProperties:
-                  _selectedDatabase!.getPropertiesByType('title'),
-              onChanged: (value) {
-                setState(() {
-                  _fieldMapping = _fieldMapping!.copyWith(titleProperty: value);
-                });
-              },
-              textColor: textColor,
-              secondaryTextColor: secondaryTextColor,
-              iconColor: iconColor,
-            ),
-
-            const SizedBox(height: 12),
-
-            // 内容映射（可选）
-            _buildMappingRow(
-              label: l10n?.notionNoteContent ?? '笔记内容',
-              required: false,
-              currentValue: _fieldMapping!.contentProperty,
-              availableProperties:
-                  _selectedDatabase!.getPropertiesByType('rich_text'),
-              onChanged: (value) {
-                setState(() {
-                  _fieldMapping =
-                      _fieldMapping!.copyWith(contentProperty: value);
-                });
-              },
-              textColor: textColor,
-              secondaryTextColor: secondaryTextColor,
-              iconColor: iconColor,
-              hint: l10n?.notionContentMappingHint ?? '不映射则写入页面正文',
-            ),
-
-            const SizedBox(height: 12),
-
-            // 标签映射（可选）- 支持 select 和 multi_select
-            _buildMappingRow(
-              label: l10n?.notionNoteTags ?? '笔记标签',
-              required: false,
-              currentValue: _fieldMapping!.tagsProperty,
-              availableProperties: _getUniqueProperties([
-                ..._selectedDatabase!.getPropertiesByType('multi_select'),
-                ..._selectedDatabase!.getPropertiesByType('select'),
-              ]),
-              onChanged: (value) {
-                setState(() {
-                  _fieldMapping = _fieldMapping!.copyWith(tagsProperty: value);
-                });
-              },
-              textColor: textColor,
-              secondaryTextColor: secondaryTextColor,
-              iconColor: iconColor,
-            ),
-
-            const SizedBox(height: 12),
-
-            // 创建时间映射（可选）- 支持 date 和 created_time 类型
-            _buildMappingRow(
-              label: l10n?.notionNoteCreated ?? '创建时间',
-              required: false,
-              currentValue: _fieldMapping!.createdProperty,
-              availableProperties: _getUniqueProperties([
-                ..._selectedDatabase!.getPropertiesByType('date'),
-                ..._selectedDatabase!.getPropertiesByType('created_time'),
-              ]),
-              onChanged: (value) {
-                setState(() {
-                  _fieldMapping =
-                      _fieldMapping!.copyWith(createdProperty: value);
-                });
-              },
-              textColor: textColor,
-              secondaryTextColor: secondaryTextColor,
-              iconColor: iconColor,
-            ),
-
-            const SizedBox(height: 12),
-
-            // 更新时间映射（可选）- 支持 date 和 last_edited_time 类型
-            _buildMappingRow(
-              label: l10n?.notionNoteUpdated ?? '更新时间',
-              required: false,
-              currentValue: _fieldMapping!.updatedProperty,
-              availableProperties: _getUniqueProperties([
-                ..._selectedDatabase!.getPropertiesByType('date'),
-                ..._selectedDatabase!.getPropertiesByType('last_edited_time'),
-              ]),
-              onChanged: (value) {
-                setState(() {
-                  _fieldMapping =
-                      _fieldMapping!.copyWith(updatedProperty: value);
-                });
-              },
-              textColor: textColor,
-              secondaryTextColor: secondaryTextColor,
-              iconColor: iconColor,
-            ),
-
-            const SizedBox(height: 16),
-
-            // 重置为默认映射按钮
-            Center(
-              child: TextButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _fieldMapping = NotionFieldMapping.createDefault(
-                      _selectedDatabase!.propertyList,
-                    );
-                  });
-                  SnackBarUtils.showSuccess(context, '已重置为智能默认映射');
-                },
-                icon: Icon(Icons.refresh, size: 18, color: iconColor),
-                label: Text(
-                  l10n?.notionUseDefaultMapping ?? '使用默认映射',
-                  style: TextStyle(color: iconColor),
-                ),
+                  Icon(
+                    _showFieldMapping ? Icons.expand_less : Icons.expand_more,
+                    color: secondaryTextColor,
+                  ),
+                ],
               ),
             ),
+
+            // 展开的映射配置
+            if (_showFieldMapping) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 0.75,
+                child: ColoredBox(
+                  color: AppTheme.hairlineColor(
+                    Theme.of(context).brightness == Brightness.dark,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 标题映射（必需）
+              _buildMappingRow(
+                label: l10n?.notionNoteTitle ?? '笔记标题',
+                required: true,
+                currentValue: _fieldMapping!.titleProperty,
+                availableProperties:
+                    _selectedDatabase!.getPropertiesByType('title'),
+                onChanged: (value) {
+                  setState(() {
+                    _fieldMapping =
+                        _fieldMapping!.copyWith(titleProperty: value);
+                  });
+                },
+                textColor: textColor,
+                secondaryTextColor: secondaryTextColor,
+                iconColor: iconColor,
+              ),
+
+              const SizedBox(height: 12),
+
+              // 内容映射（可选）
+              _buildMappingRow(
+                label: l10n?.notionNoteContent ?? '笔记内容',
+                required: false,
+                currentValue: _fieldMapping!.contentProperty,
+                availableProperties:
+                    _selectedDatabase!.getPropertiesByType('rich_text'),
+                onChanged: (value) {
+                  setState(() {
+                    _fieldMapping =
+                        _fieldMapping!.copyWith(contentProperty: value);
+                  });
+                },
+                textColor: textColor,
+                secondaryTextColor: secondaryTextColor,
+                iconColor: iconColor,
+                hint: l10n?.notionContentMappingHint ?? '不映射则写入页面正文',
+              ),
+
+              const SizedBox(height: 12),
+
+              // 标签映射（可选）- 支持 select 和 multi_select
+              _buildMappingRow(
+                label: l10n?.notionNoteTags ?? '笔记标签',
+                required: false,
+                currentValue: _fieldMapping!.tagsProperty,
+                availableProperties: _getUniqueProperties([
+                  ..._selectedDatabase!.getPropertiesByType('multi_select'),
+                  ..._selectedDatabase!.getPropertiesByType('select'),
+                ]),
+                onChanged: (value) {
+                  setState(() {
+                    _fieldMapping =
+                        _fieldMapping!.copyWith(tagsProperty: value);
+                  });
+                },
+                textColor: textColor,
+                secondaryTextColor: secondaryTextColor,
+                iconColor: iconColor,
+              ),
+
+              const SizedBox(height: 12),
+
+              // 创建时间映射（可选）- 支持 date 和 created_time 类型
+              _buildMappingRow(
+                label: l10n?.notionNoteCreated ?? '创建时间',
+                required: false,
+                currentValue: _fieldMapping!.createdProperty,
+                availableProperties: _getUniqueProperties([
+                  ..._selectedDatabase!.getPropertiesByType('date'),
+                  ..._selectedDatabase!.getPropertiesByType('created_time'),
+                ]),
+                onChanged: (value) {
+                  setState(() {
+                    _fieldMapping =
+                        _fieldMapping!.copyWith(createdProperty: value);
+                  });
+                },
+                textColor: textColor,
+                secondaryTextColor: secondaryTextColor,
+                iconColor: iconColor,
+              ),
+
+              const SizedBox(height: 12),
+
+              // 更新时间映射（可选）- 支持 date 和 last_edited_time 类型
+              _buildMappingRow(
+                label: l10n?.notionNoteUpdated ?? '更新时间',
+                required: false,
+                currentValue: _fieldMapping!.updatedProperty,
+                availableProperties: _getUniqueProperties([
+                  ..._selectedDatabase!.getPropertiesByType('date'),
+                  ..._selectedDatabase!.getPropertiesByType('last_edited_time'),
+                ]),
+                onChanged: (value) {
+                  setState(() {
+                    _fieldMapping =
+                        _fieldMapping!.copyWith(updatedProperty: value);
+                  });
+                },
+                textColor: textColor,
+                secondaryTextColor: secondaryTextColor,
+                iconColor: iconColor,
+              ),
+
+              const SizedBox(height: 16),
+
+              // 重置为默认映射按钮
+              Center(
+                child: TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _fieldMapping = NotionFieldMapping.createDefault(
+                        _selectedDatabase!.propertyList,
+                      );
+                    });
+                    SnackBarUtils.showSuccess(context, '已重置为智能默认映射');
+                  },
+                  icon: Icon(Icons.refresh, size: 18, color: iconColor),
+                  label: Text(
+                    l10n?.notionUseDefaultMapping ?? '使用默认映射',
+                    style: TextStyle(color: iconColor),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1082,8 +1004,11 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            border:
-                Border.all(color: secondaryTextColor.withValues(alpha: 0.3)),
+            border: Border.fromBorderSide(
+              AppTheme.hairlineBorder(
+                Theme.of(context).brightness == Brightness.dark,
+              ),
+            ),
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonHideUnderline(
@@ -1239,7 +1164,7 @@ class _NotionSettingsScreenState extends State<NotionSettingsScreen> {
   ) {
     final l10n = AppLocalizationsSimple.of(context);
 
-    showDialog(
+    showGlassDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Row(
