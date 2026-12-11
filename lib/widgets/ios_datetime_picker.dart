@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// iOS风格的日期时间选择器
 /// 符合中国人使用习惯和应用主题风格
@@ -20,14 +21,10 @@ class IOSDateTimePicker {
     // 用于强制重建 DatePicker 的 key
     var pickerKey = 0;
 
-    return showModalBottomSheet<DateTime>(
+    return showGlassBottomSheet<DateTime>(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
       builder: (BuildContext context) {
         final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-        final backgroundColor =
-            isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
         final textColor = isDarkMode
             ? AppTheme.darkTextPrimaryColor
             : AppTheme.textPrimaryColor;
@@ -36,169 +33,144 @@ class IOSDateTimePicker {
             : AppTheme.textSecondaryColor;
         final primaryColor =
             isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-        final dividerColor =
-            isDarkMode ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+        final hairline = AppTheme.hairlineColor(isDarkMode);
 
         return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setState) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              border: Border.fromBorderSide(
-                AppTheme.hairlineBorder(isDarkMode),
-              ),
-            ),
-            child: SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 🎯 顶部拖动指示器
-                  Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: secondaryColor.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
+          builder: (BuildContext context, StateSetter setState) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 头部标题栏
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: hairline, width: 0.75),
                     ),
                   ),
-
-                  // 头部标题栏
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: dividerColor,
-                          width: 0.5,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: Text(
-                            '取消',
-                            style: AppTextStyles.custom(
-                              context,
-                              17,
-                              color: secondaryColor,
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '设置提醒时间',
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      CupertinoButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(
+                          '取消',
                           style: AppTextStyles.custom(
                             context,
                             17,
-                            color: textColor,
+                            color: secondaryColor,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '设置提醒时间',
+                        style: AppTextStyles.custom(
+                          context,
+                          17,
+                          color: textColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      CupertinoButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: () =>
+                            Navigator.of(context).pop(selectedDateTime),
+                        child: Text(
+                          '确定',
+                          style: AppTextStyles.custom(
+                            context,
+                            17,
+                            color: primaryColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          onPressed: () =>
-                              Navigator.of(context).pop(selectedDateTime),
-                          child: Text(
-                            '确定',
-                            style: AppTextStyles.custom(
-                              context,
-                              17,
-                              color: primaryColor,
-                              fontWeight: FontWeight.w600,
-                            ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // 快捷选项（可选）
+                if (showQuickOptions)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '快捷选择',
+                          style: AppTextStyles.custom(
+                            context,
+                            13,
+                            color: secondaryColor,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: _buildQuickOptions(
+                            context,
+                            (DateTime newTime) {
+                              setState(() {
+                                selectedDateTime = newTime;
+                                pickerKey++; // 改变 key 以触发滚轮动画
+                              });
+                            },
+                            isDarkMode,
+                            primaryColor,
+                            selectedDateTime,
                           ),
                         ),
                       ],
                     ),
                   ),
 
-                  // 快捷选项（可选）
-                  if (showQuickOptions)
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '快捷选择',
-                            style: AppTextStyles.custom(
-                              context,
-                              13,
-                              color: secondaryColor,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0,
-                            ),
+                // iOS风格的滚轮选择器（中文）
+                SizedBox(
+                  height: 216,
+                  child: Localizations.override(
+                    context: context,
+                    locale: const Locale('zh', 'CN'),
+                    child: CupertinoTheme(
+                      data: CupertinoThemeData(
+                        brightness:
+                            isDarkMode ? Brightness.dark : Brightness.light,
+                        primaryColor: primaryColor,
+                        textTheme: CupertinoTextThemeData(
+                          dateTimePickerTextStyle: AppTextStyles.custom(
+                            context,
+                            21,
+                            color: textColor,
+                            fontWeight: FontWeight.w400,
                           ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _buildQuickOptions(
-                              context,
-                              (DateTime newTime) {
-                                setState(() {
-                                  selectedDateTime = newTime;
-                                  pickerKey++; // 改变 key 以触发滚轮动画
-                                });
-                              },
-                              isDarkMode,
-                              primaryColor,
-                              selectedDateTime,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-
-                  // iOS风格的滚轮选择器（中文）
-                  SizedBox(
-                    height: 216,
-                    child: Localizations.override(
-                      context: context,
-                      locale: const Locale('zh', 'CN'),
-                      child: CupertinoTheme(
-                        data: CupertinoThemeData(
-                          brightness:
-                              isDarkMode ? Brightness.dark : Brightness.light,
-                          primaryColor: primaryColor,
-                          textTheme: CupertinoTextThemeData(
-                            dateTimePickerTextStyle: AppTextStyles.custom(
-                              context,
-                              21,
-                              color: textColor,
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
-                        ),
-                        child: CupertinoDatePicker(
-                          key: ValueKey(pickerKey), // 🎯 添加 key 以触发重建和动画
-                          use24hFormat: true,
-                          minimumDate: minimumDateTime ?? DateTime.now(),
-                          maximumDate: maximumDateTime ??
-                              DateTime.now().add(const Duration(days: 365)),
-                          initialDateTime: selectedDateTime,
-                          onDateTimeChanged: (DateTime newDateTime) {
-                            setState(() {
-                              selectedDateTime = newDateTime;
-                            });
-                          },
-                        ),
+                      child: CupertinoDatePicker(
+                        key: ValueKey(pickerKey), // 🎯 添加 key 以触发重建和动画
+                        use24hFormat: true,
+                        minimumDate: minimumDateTime ?? DateTime.now(),
+                        maximumDate: maximumDateTime ??
+                            DateTime.now().add(const Duration(days: 365)),
+                        initialDateTime: selectedDateTime,
+                        onDateTimeChanged: (DateTime newDateTime) {
+                          setState(() {
+                            selectedDateTime = newDateTime;
+                          });
+                        },
                       ),
                     ),
                   ),
+                ),
 
-                  const SizedBox(height: 20),
-                ],
-              ),
+                const SizedBox(height: 20),
+              ],
             ),
           ),
         );
@@ -316,12 +288,14 @@ class _QuickOptionChipState extends State<_QuickOptionChip> {
             : AppTheme.surfaceSubtleColor);
 
     final textColor = widget.isSelected
-        ? Colors.white
+        ? AppTheme.buttonForegroundColor(isDark: widget.isDarkMode)
         : (widget.isDarkMode
             ? AppTheme.darkTextPrimaryColor
             : AppTheme.textPrimaryColor);
 
-    final iconColor = widget.isSelected ? Colors.white : widget.primaryColor;
+    final iconColor = widget.isSelected
+        ? AppTheme.buttonForegroundColor(isDark: widget.isDarkMode)
+        : widget.primaryColor;
 
     return GestureDetector(
       onTapDown: (_) => setState(() => _isPressed = true),

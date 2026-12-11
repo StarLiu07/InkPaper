@@ -3,6 +3,7 @@ import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:provider/provider.dart';
 
@@ -97,26 +98,24 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
     final screenWidth = MediaQuery.of(context).size.width;
 
-    return Container(
+    return SizedBox(
       width: _getResponsiveWidth(screenWidth),
-      decoration: BoxDecoration(
-        color: isDarkMode ? const Color(0xFF1C1C1E) : Colors.white,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
+      // 引用面板本身就是弹窗内容：外壳（纸面 + 发丝描边 + 顶部圆角）由它自带，
+      // 调用方只需给一个透明底的 modal，否则会叠两层玻璃把纸面压成实心。
+      child: GlassSheetSurface(
+        showHandle: false,
+        child: Column(
+          children: [
+            _buildHeader(theme),
+            _buildFilterBar(theme),
+            Expanded(
+              child: _buildReferencesList(theme),
+            ),
+          ],
         ),
-      ),
-      child: Column(
-        children: [
-          _buildHeader(isDarkMode),
-          _buildFilterBar(isDarkMode),
-          Expanded(
-            child: _buildReferencesList(isDarkMode),
-          ),
-        ],
       ),
     );
   }
@@ -136,27 +135,30 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
   }
 
   /// 构建头部
-  Widget _buildHeader(bool isDarkMode) {
+  Widget _buildHeader(ThemeData theme) {
+    final isDark = theme.brightness == Brightness.dark;
     final localizations = AppLocalizationsSimple.of(context);
-    final textColor = isDarkMode ? Colors.white : Colors.black87;
+    final secondary =
+        theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.72);
     final appProvider = Provider.of<AppProvider>(context, listen: false);
     final allReferences = _getAllReferences(appProvider);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: isDarkMode ? Colors.grey[800]! : Colors.grey[200]!,
+            color: AppTheme.hairlineColor(isDark),
+            width: 0.75,
           ),
         ),
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.account_tree_outlined,
-            color: AppTheme.primaryColor,
-            size: 24,
+          const GlassIconBadge(
+            icon: Icons.account_tree_outlined,
+            size: 32,
+            iconSize: 17,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -165,26 +167,20 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
               children: [
                 Text(
                   localizations?.referenceRelations ?? '引用关系',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
-                  ),
+                  style: theme.textTheme.titleMedium?.copyWith(fontSize: 17),
                 ),
                 Text(
                   '${allReferences.length} ${localizations?.referencesCount ?? '个引用'}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey[600],
-                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(color: secondary),
                 ),
               ],
             ),
           ),
           // 关闭按钮
           IconButton(
-            icon: const Icon(Icons.close),
-            color: Colors.grey[600],
+            icon: const Icon(Icons.close_rounded),
+            color: secondary,
+            visualDensity: VisualDensity.compact,
             onPressed: () => Navigator.pop(context),
             tooltip: localizations?.cancel ?? '关闭',
           ),
@@ -194,15 +190,17 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
   }
 
   /// 构建筛选栏
-  Widget _buildFilterBar(bool isDarkMode) {
+  Widget _buildFilterBar(ThemeData theme) {
     final localizations = AppLocalizationsSimple.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: isDarkMode ? Colors.grey[800]! : Colors.grey[200]!,
+            color: AppTheme.hairlineColor(isDark),
+            width: 0.75,
           ),
         ),
       ),
@@ -211,23 +209,23 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
         child: Row(
           children: [
             _buildFilterChip(
+              theme: theme,
               label: localizations?.all ?? '全部',
               value: 'all',
-              isDarkMode: isDarkMode,
             ),
             const SizedBox(width: 8),
             _buildFilterChip(
+              theme: theme,
               label: localizations?.referencedNotes ?? '引用的笔记',
               value: 'outgoing',
-              icon: Icons.arrow_forward,
-              isDarkMode: isDarkMode,
+              icon: Icons.arrow_forward_rounded,
             ),
             const SizedBox(width: 8),
             _buildFilterChip(
+              theme: theme,
               label: localizations?.referencedByNotes ?? '被引用',
               value: 'incoming',
-              icon: Icons.arrow_back,
-              isDarkMode: isDarkMode,
+              icon: Icons.arrow_back_rounded,
             ),
           ],
         ),
@@ -237,25 +235,24 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
 
   /// 构建筛选芯片
   Widget _buildFilterChip({
+    required ThemeData theme,
     required String label,
     required String value,
-    required bool isDarkMode,
     IconData? icon,
   }) {
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final isSelected = _filterType == value;
+    final foreground = isSelected
+        ? accent
+        : theme.colorScheme.onSurface.withValues(alpha: 0.72);
 
     return ChoiceChip(
       label: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(
-              icon,
-              size: 16,
-              color: isSelected
-                  ? AppTheme.primaryColor
-                  : (isDarkMode ? Colors.white70 : Colors.black87),
-            ),
+            Icon(icon, size: 15, color: foreground),
             const SizedBox(width: 4),
           ],
           Text(label),
@@ -265,20 +262,28 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
       onSelected: (selected) {
         setState(() => _filterType = value);
       },
-      selectedColor: AppTheme.primaryColor.withValues(alpha: 0.2),
-      backgroundColor: isDarkMode ? Colors.grey[800] : Colors.grey[100],
-      labelStyle: TextStyle(
+      selectedColor: accent.withValues(alpha: 0.14),
+      backgroundColor: isDark
+          ? AppTheme.darkSurfaceRaisedColor.withValues(alpha: 0.7)
+          : AppTheme.surfaceSubtleColor,
+      side: BorderSide(
         color: isSelected
-            ? AppTheme.primaryColor
-            : (isDarkMode ? Colors.white70 : Colors.black87),
-        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+            ? accent.withValues(alpha: 0.45)
+            : AppTheme.hairlineColor(isDark),
+        width: 0.75,
+      ),
+      showCheckmark: false,
+      labelStyle: TextStyle(
+        color: foreground,
+        fontSize: 12.5,
+        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     );
   }
 
   /// 构建引用列表
-  Widget _buildReferencesList(bool isDarkMode) {
+  Widget _buildReferencesList(ThemeData theme) {
     final appProvider = Provider.of<AppProvider>(context);
 
     final outgoingRefs = _getOutgoingReferences(appProvider);
@@ -294,7 +299,7 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
     }
 
     if (displayRefs.isEmpty) {
-      return _buildEmptyState(isDarkMode);
+      return _buildEmptyState(theme);
     }
 
     // 关系里记的只是 id：窗口外的对端按 id 补查，补完再让卡片显示真实标题
@@ -310,23 +315,27 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
       itemBuilder: (context, index) {
         final ref = displayRefs[index];
         final isOutgoing = outgoingRefs.contains(ref);
-        return _buildReferenceCard(ref, isOutgoing, isDarkMode, appProvider);
+        return _buildReferenceCard(theme, ref, isOutgoing, appProvider);
       },
     );
   }
 
   /// 构建空状态
-  Widget _buildEmptyState(bool isDarkMode) {
+  Widget _buildEmptyState(ThemeData theme) {
     final localizations = AppLocalizationsSimple.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.link_off,
+          GlassIconBadge(
+            icon: Icons.link_off_rounded,
             size: 64,
-            color: Colors.grey[400],
+            iconSize: 26,
+            color: isDark
+                ? AppTheme.darkTextTertiaryColor
+                : AppTheme.textTertiaryColor,
           ),
           const SizedBox(height: 16),
           Text(
@@ -335,9 +344,8 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
                 : _filterType == 'outgoing'
                     ? (localizations?.noOutgoingReferences ?? '没有引用其他笔记')
                     : (localizations?.noIncomingReferences ?? '没有被其他笔记引用'),
-            style: TextStyle(
-              fontSize: 16,
-              color: Colors.grey[600],
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
             ),
           ),
         ],
@@ -347,13 +355,16 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
 
   /// 构建引用卡片
   Widget _buildReferenceCard(
+    ThemeData theme,
     Map<String, dynamic> ref,
     bool isOutgoing,
-    bool isDarkMode,
     AppProvider appProvider,
   ) {
     final localizations = AppLocalizationsSimple.of(context);
-    final textColor = isDarkMode ? Colors.white : Colors.black87;
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final secondary =
+        theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.72);
 
     // 获取关联笔记ID
     final relatedNoteId = _targetIdOf(ref, isOutgoing: isOutgoing);
@@ -370,100 +381,73 @@ class _ReferencesSidebarState extends State<ReferencesSidebar> {
           updatedAt: DateTime.now(),
         );
 
-    return InkWell(
+    return PaperSurfaceCard(
+      borderRadius: 14,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       onTap: () => widget.onNoteTap(relatedNoteId),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDarkMode ? Colors.grey[850] : Colors.grey[50],
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isOutgoing
-                ? Colors.blue.withValues(alpha: 0.3)
-                : Colors.green.withValues(alpha: 0.3),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 类型标签
-            Row(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isOutgoing
-                        ? Colors.blue.withValues(alpha: 0.1)
-                        : Colors.green.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isOutgoing ? Icons.arrow_forward : Icons.arrow_back,
-                        size: 14,
-                        color: isOutgoing ? Colors.blue : Colors.green,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        isOutgoing
-                            ? (localizations?.referenced ?? '引用')
-                            : (localizations?.referencedBy ?? '被引用'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: isOutgoing ? Colors.blue : Colors.green,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 类型标签：方向靠箭头区分，强调色统一走青瓷
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+              borderRadius: BorderRadius.circular(10),
             ),
-            const SizedBox(height: 8),
-
-            // 笔记内容预览
-            NotePreviewText(
-              content: relatedNote.content,
-              style: TextStyle(
-                fontSize: 14,
-                color: textColor,
-                height: 1.4,
-              ),
-              maxLines: 3,
-            ),
-
-            const SizedBox(height: 8),
-
-            // 底部信息
-            Row(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  Icons.access_time,
-                  size: 12,
-                  color: Colors.grey[600],
+                  isOutgoing
+                      ? Icons.arrow_forward_rounded
+                      : Icons.arrow_back_rounded,
+                  size: 13,
+                  color: accent,
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  _formatDate(relatedNote.createdAt),
+                  isOutgoing
+                      ? (localizations?.referenced ?? '引用')
+                      : (localizations?.referencedBy ?? '被引用'),
                   style: TextStyle(
                     fontSize: 11,
-                    color: Colors.grey[600],
+                    fontWeight: FontWeight.w600,
+                    color: accent,
                   ),
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.arrow_forward_ios,
-                  size: 12,
-                  color: Colors.grey[600],
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 8),
+
+          // 笔记内容预览
+          NotePreviewText(
+            content: relatedNote.content,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.4,
+              color: theme.colorScheme.onSurface,
+            ),
+            maxLines: 3,
+          ),
+
+          const SizedBox(height: 8),
+
+          // 底部信息
+          Row(
+            children: [
+              Icon(Icons.schedule_rounded, size: 12, color: secondary),
+              const SizedBox(width: 4),
+              Text(
+                _formatDate(relatedNote.createdAt),
+                style: theme.textTheme.labelSmall?.copyWith(color: secondary),
+              ),
+              const Spacer(),
+              Icon(Icons.chevron_right_rounded, size: 16, color: secondary),
+            ],
+          ),
+        ],
       ),
     );
   }

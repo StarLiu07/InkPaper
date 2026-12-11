@@ -8,9 +8,11 @@ import 'package:inkpaper/config/app_config.dart' as Config;
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_action_card.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/principle_editor_sheet.dart';
@@ -253,8 +255,8 @@ class NoteMoreOptionsMenu {
     AppLocalizationsSimple? localizations, {
     bool showAiSummary = false,
   }) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final secondaryText = isDarkMode ? Colors.grey[500] : Colors.grey[600];
+    final theme = Theme.of(context);
+    final secondaryText = theme.colorScheme.onSurface.withValues(alpha: 0.62);
     // 原则笔记自己不能再「提炼为原则」（避免自我引用的套娃）。
     final isPrinciple = PrincipleDecisionHelper.isPrincipleNote(note);
 
@@ -272,19 +274,19 @@ class NoteMoreOptionsMenu {
                 _buildQuickAction(
                   icon: Icons.ios_share_rounded,
                   label: localizations?.share ?? '分享',
-                  isDarkMode: isDarkMode,
+                  labelColor: theme.colorScheme.onSurface,
                   onTap: () => select('share'),
                 ),
                 _buildQuickAction(
                   icon: Icons.edit_rounded,
                   label: localizations?.edit ?? '编辑',
-                  isDarkMode: isDarkMode,
+                  labelColor: theme.colorScheme.onSurface,
                   onTap: () => select('edit'),
                 ),
                 _buildQuickAction(
                   icon: Icons.copy_rounded,
                   label: localizations?.copyNote ?? '复制',
-                  isDarkMode: isDarkMode,
+                  labelColor: theme.colorScheme.onSurface,
                   onTap: () => select('copy'),
                 ),
               ],
@@ -304,34 +306,29 @@ class NoteMoreOptionsMenu {
                     label: note.isPinned
                         ? (localizations?.unpinNote ?? '取消置顶')
                         : (localizations?.pinNote ?? '置顶'),
-                    isDarkMode: isDarkMode,
                     onTap: () => select('pin'),
                   ),
                   if (showAiSummary)
                     _buildSheetAction(
                       icon: Icons.article_outlined,
                       label: localizations?.aiSummary ?? 'AI摘要',
-                      isDarkMode: isDarkMode,
                       onTap: () => select('ai_summary'),
                     ),
                   _buildSheetAction(
                     icon: Icons.account_tree_outlined,
                     label: localizations?.referenceDetails ?? '引用详情',
-                    isDarkMode: isDarkMode,
                     onTap: () => select('reference'),
                   ),
                   if (!isPrinciple)
                     _buildSheetAction(
                       icon: Icons.lightbulb_outline_rounded,
                       label: localizations?.principleDistillFromNote ?? '提炼为原则',
-                      isDarkMode: isDarkMode,
                       onTap: () => select('distill_principle'),
                     ),
                   if (Config.AppConfig.enableReminders)
                     _buildSheetAction(
                       icon: Icons.alarm_add,
                       label: localizations?.setReminder ?? '提醒设置',
-                      isDarkMode: isDarkMode,
                       onTap: () => select('reminder'),
                       trailing: note.reminderTime != null
                           ? Text(
@@ -346,19 +343,16 @@ class NoteMoreOptionsMenu {
                   _buildSheetAction(
                     icon: Icons.access_time_rounded,
                     label: localizations?.changeTime ?? '修改时间',
-                    isDarkMode: isDarkMode,
                     onTap: () => select('change_time'),
                   ),
                   _buildSheetAction(
                     icon: Icons.history_rounded,
                     label: localizations?.noteHistory ?? '历史版本',
-                    isDarkMode: isDarkMode,
                     onTap: () => select('history'),
                   ),
                   _buildSheetAction(
                     icon: Icons.delete_rounded,
                     label: localizations?.delete ?? '删除',
-                    isDarkMode: isDarkMode,
                     isDanger: true,
                     onTap: () => select('delete'),
                   ),
@@ -400,7 +394,7 @@ class NoteMoreOptionsMenu {
   static Widget _buildQuickAction({
     required IconData icon,
     required String label,
-    required bool isDarkMode,
+    required Color labelColor,
     required VoidCallback onTap,
   }) =>
       Expanded(
@@ -411,28 +405,11 @@ class NoteMoreOptionsMenu {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : Colors.black.withValues(alpha: 0.04),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 19,
-                    color: isDarkMode ? Colors.grey[300] : Colors.black87,
-                  ),
-                ),
+                GlassIconBadge(icon: icon, size: 40, iconSize: 19),
                 const SizedBox(height: 4),
                 Text(
                   label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDarkMode ? Colors.grey[300] : Colors.black87,
-                  ),
+                  style: TextStyle(fontSize: 12, color: labelColor),
                 ),
               ],
             ),
@@ -440,7 +417,7 @@ class NoteMoreOptionsMenu {
         ),
       );
 
-  /// 元信息行（灰色小字，左侧标签右侧值）。
+  /// 元信息行（次要墨色小字，左侧标签右侧值）。
   static Widget _buildMetaRow(String label, String value, Color? color) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 2),
@@ -467,23 +444,16 @@ class NoteMoreOptionsMenu {
   static Widget _buildSheetAction({
     required IconData icon,
     required String label,
-    required bool isDarkMode,
     required VoidCallback onTap,
     bool isDanger = false,
     Widget? trailing,
   }) =>
-      InkWell(
+      NoteActionCardRow(
+        icon: icon,
+        label: label,
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-          child: _buildMenuItem(
-            icon: icon,
-            label: label,
-            isDarkMode: isDarkMode,
-            isDanger: isDanger,
-            trailing: trailing,
-          ),
-        ),
+        isDanger: isDanger,
+        trailing: trailing,
       );
 
   static String _formatMenuTime(DateTime time) {
@@ -523,11 +493,13 @@ class NoteMoreOptionsMenu {
       confirmText: localizations?.confirm ?? '确定',
       builder: (context, child) {
         // 修复宽度溢出问题
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Theme(
           data: Theme.of(context).copyWith(
-            dialogTheme: const DialogThemeData(
+            dialogTheme: DialogThemeData(
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(16)),
+                borderRadius: BorderRadius.circular(22),
+                side: AppTheme.hairlineBorder(isDark),
               ),
             ),
           ),
@@ -552,9 +524,12 @@ class NoteMoreOptionsMenu {
       confirmText: localizations?.confirm ?? '确定',
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
-          dialogTheme: const DialogThemeData(
+          dialogTheme: DialogThemeData(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(16)),
+              borderRadius: BorderRadius.circular(22),
+              side: AppTheme.hairlineBorder(
+                Theme.of(context).brightness == Brightness.dark,
+              ),
             ),
           ),
         ),
@@ -618,39 +593,6 @@ class NoteMoreOptionsMenu {
         );
       }
     }
-  }
-
-  /// 构建菜单项
-  static Widget _buildMenuItem({
-    required IconData icon,
-    required String label,
-    required bool isDarkMode,
-    bool isDanger = false,
-    Widget? trailing,
-  }) {
-    final iconColor = isDanger
-        ? const Color(0xFFFF3B30)
-        : (isDarkMode ? Colors.grey[400]! : Colors.grey[700]!);
-    final textColor = isDanger
-        ? const Color(0xFFFF3B30)
-        : (isDarkMode ? Colors.white : Colors.black);
-
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: iconColor),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 15,
-              color: textColor,
-            ),
-          ),
-        ),
-        if (trailing != null) trailing,
-      ],
-    );
   }
 }
 

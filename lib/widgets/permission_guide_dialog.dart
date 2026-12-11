@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:inkpaper/config/app_config.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 class PermissionGuideDialog extends StatefulWidget {
   const PermissionGuideDialog({super.key});
@@ -99,17 +100,11 @@ class _PermissionGuideDialogState extends State<PermissionGuideDialog> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: statusColor.withValues(alpha: 0.16),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              color: statusColor,
-              size: 24,
-            ),
+          GlassIconBadge(
+            icon: icon,
+            color: statusColor,
+            size: 40,
+            iconSize: 20,
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -161,7 +156,14 @@ class _PermissionGuideDialogState extends State<PermissionGuideDialog> {
     final headerColor = allPermissionsGranted ? AppTheme.successColor : accent;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      backgroundColor:
+          isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: AppTheme.hairlineBorder(isDarkMode),
+      ),
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400),
         child: Column(
@@ -172,19 +174,19 @@ class _PermissionGuideDialogState extends State<PermissionGuideDialog> {
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: headerColor.withValues(alpha: isDarkMode ? 0.16 : 0.1),
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(22),
                 ),
               ),
               child: Row(
                 children: [
-                  Icon(
-                    allPermissionsGranted
+                  GlassIconBadge(
+                    icon: allPermissionsGranted
                         ? Icons.check_circle_outline
                         : Icons.notifications_active_outlined,
                     color: headerColor,
-                    size: 32,
+                    size: 40,
+                    iconSize: 20,
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -320,23 +322,12 @@ class _PermissionGuideDialogState extends State<PermissionGuideDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (!allPermissionsGranted) ...[
-                    ElevatedButton.icon(
+                    GlassPrimaryButton(
+                      label: AppLocalizationsSimple.of(context)?.openSettings ??
+                          '打开设置',
+                      icon: Icons.settings_outlined,
+                      minimumSize: const Size(0, 44),
                       onPressed: _openAppSettings,
-                      icon: const Icon(Icons.settings_outlined, size: 20),
-                      label: Text(
-                        AppLocalizationsSimple.of(context)?.openSettings ??
-                            '打开设置',
-                        style: const TextStyle(fontSize: 16),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: accent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
@@ -344,18 +335,10 @@ class _PermissionGuideDialogState extends State<PermissionGuideDialog> {
                       icon: const Icon(Icons.refresh, size: 20),
                       label: Text(
                         AppLocalizationsSimple.of(context)?.recheck ?? '重新检查',
-                        style: const TextStyle(fontSize: 16),
+                        style: const TextStyle(fontSize: 15),
                       ),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: accent,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        side: BorderSide(
-                          color: accent,
-                          width: 0.75,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                        minimumSize: const Size(0, 44),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -382,22 +365,12 @@ class _PermissionGuideDialogState extends State<PermissionGuideDialog> {
                         ),
                       if (allPermissionsGranted)
                         Expanded(
-                          child: ElevatedButton(
+                          child: GlassPrimaryButton(
+                            label:
+                                AppLocalizationsSimple.of(context)?.confirm ??
+                                    '确定',
+                            minimumSize: const Size(0, 44),
                             onPressed: () => Navigator.of(context).pop(),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: accent,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              elevation: 0,
-                            ),
-                            child: Text(
-                              AppLocalizationsSimple.of(context)?.confirm ??
-                                  '确定',
-                              style: const TextStyle(fontSize: 16),
-                            ),
                           ),
                         ),
                     ],

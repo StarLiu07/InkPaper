@@ -10,6 +10,7 @@ import 'package:inkpaper/services/update_download_service.dart';
 import 'package:inkpaper/services/update_installer.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/release_notes_formatter.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -637,8 +638,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final subtle = theme.textTheme.bodySmall?.color?.withValues(alpha: 0.62) ??
-        const Color(0xFF888888);
+    final isDark = theme.brightness == Brightness.dark;
+    final subtle = theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.68);
     return PopScope(
       canPop: _phase != _UpdatePhase.downloading &&
           _phase != _UpdatePhase.installing &&
@@ -650,7 +651,13 @@ class _UpdateDialogState extends State<_UpdateDialog>
       },
       child: Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor:
+            isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: AppTheme.hairlineBorder(isDark),
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Padding(
@@ -661,7 +668,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
               children: [
                 _buildHeader(subtle),
                 const SizedBox(height: 16),
-                ..._buildBody(theme, subtle),
+                ..._buildBody(subtle),
                 const SizedBox(height: 16),
                 _buildActions(theme),
               ],
@@ -672,37 +679,30 @@ class _UpdateDialogState extends State<_UpdateDialog>
     );
   }
 
-  /// 弹窗主色：跟随首页浅灰风格，不再使用品牌绿。
+  /// 弹窗强调色：青瓷印泥。
   Color get _accentColor {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return isDark
-        ? AppTheme.darkTextSecondaryColor
-        : AppTheme.textSecondaryColor;
+    return isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
   }
 
-  /// 主色的浅底：深浅色模式分别用白 6% / 黑 4%。
+  /// 青瓷淡底：更新说明块与进度槽共用。
   Color get _accentFill {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.04);
+    return _accentColor.withValues(alpha: isDark ? 0.16 : 0.10);
   }
 
-  /// 主色上的文字：浅色模式白字，深色模式深底字保证对比。
-  Color get _onAccentColor => Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF1C1C1E)
-      : Colors.white;
+  /// 标题图标色：失败态用印泥红，其余跟随青瓷。
+  Color get _headerAccent =>
+      _phase == _UpdatePhase.blocked ? AppTheme.errorColor : _accentColor;
 
   Widget _buildHeader(Color subtle) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: _accentFill,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(_headerIcon, color: _accentColor, size: 22),
+          GlassIconBadge(
+            icon: _headerIcon,
+            color: _headerAccent,
+            size: 40,
+            iconSize: 20,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -833,7 +833,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
     );
   }
 
-  List<Widget> _buildBody(ThemeData theme, Color subtle) {
+  List<Widget> _buildBody(Color subtle) {
     switch (_phase) {
       case _UpdatePhase.prompt || _UpdatePhase.downloaded:
         final notes = compactReleaseNotes(widget.result.releaseNotes);
@@ -875,7 +875,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
                 _error ?? '在网盘下载对应版本的 APK 后手动安装。',
                 style: TextStyle(
                   fontSize: 12,
-                  color: _error == null ? subtle : theme.colorScheme.error,
+                  color: _error == null ? subtle : AppTheme.errorColor,
                 ),
               ),
             ],
@@ -900,15 +900,15 @@ class _UpdateDialogState extends State<_UpdateDialog>
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: theme.colorScheme.error.withValues(alpha: 0.08),
+              color: AppTheme.errorColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
               _error ?? '更新没能完成，请重试。',
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 13,
                 height: 1.5,
-                color: theme.colorScheme.error,
+                color: AppTheme.errorColor,
               ),
             ),
           ),
@@ -985,7 +985,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
               ),
               child: const Text('稍后再说', style: TextStyle(fontSize: 14)),
             ),
-            FilledButton(
+            GlassPrimaryButton(
+              label: isQuark ? '打开网盘下载' : (hasApk ? '立即更新' : '前往发布页'),
+              minimumSize: const Size(0, 38),
               onPressed: isQuark
                   ? _openQuarkDownload
                   : hasApk
@@ -996,14 +998,6 @@ class _UpdateDialogState extends State<_UpdateDialog>
                                     : UpdateSource.github)
                                 .releasePageFor('v$_version'),
                           ),
-              style: FilledButton.styleFrom(
-                backgroundColor: isQuark ? AppTheme.primaryColor : _accentColor,
-                foregroundColor: isQuark ? Colors.white : _onAccentColor,
-              ),
-              child: Text(
-                isQuark ? '打开网盘下载' : (hasApk ? '立即更新' : '前往发布页'),
-                style: const TextStyle(fontSize: 14),
-              ),
             ),
           ],
         );
@@ -1031,14 +1025,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
               onPressed: _close,
               child: const Text('稍后安装', style: TextStyle(fontSize: 14)),
             ),
-            FilledButton(
+            GlassPrimaryButton(
+              label: '安装更新',
+              minimumSize: const Size(0, 38),
               onPressed:
                   apk != null ? () => _installPackage(apk) : _startDownload,
-              style: FilledButton.styleFrom(
-                backgroundColor: _accentColor,
-                foregroundColor: _onAccentColor,
-              ),
-              child: const Text('安装更新', style: TextStyle(fontSize: 14)),
             ),
           ],
         );
@@ -1056,7 +1047,9 @@ class _UpdateDialogState extends State<_UpdateDialog>
               onPressed: _openInBrowser,
               child: const Text('改用浏览器', style: TextStyle(fontSize: 14)),
             ),
-            FilledButton(
+            GlassPrimaryButton(
+              label: '重新唤起安装器',
+              minimumSize: const Size(0, 38),
               onPressed: () {
                 final apk = _apk;
                 if (apk != null) {
@@ -1065,11 +1058,6 @@ class _UpdateDialogState extends State<_UpdateDialog>
                   _startDownload();
                 }
               },
-              style: FilledButton.styleFrom(
-                backgroundColor: _accentColor,
-                foregroundColor: _onAccentColor,
-              ),
-              child: const Text('重新唤起安装器', style: TextStyle(fontSize: 14)),
             ),
           ],
         );
@@ -1088,17 +1076,11 @@ class _UpdateDialogState extends State<_UpdateDialog>
               onPressed: _openInBrowser,
               child: const Text('浏览器下载', style: TextStyle(fontSize: 14)),
             ),
-            FilledButton(
+            GlassPrimaryButton(
+              label: apk != null ? '再试一次' : '重新下载',
+              minimumSize: const Size(0, 38),
               onPressed:
                   apk != null ? () => _installPackage(apk) : _startDownload,
-              style: FilledButton.styleFrom(
-                backgroundColor: _accentColor,
-                foregroundColor: _onAccentColor,
-              ),
-              child: Text(
-                apk != null ? '再试一次' : '重新下载',
-                style: const TextStyle(fontSize: 14),
-              ),
             ),
           ],
         );
