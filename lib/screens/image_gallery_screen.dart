@@ -2,17 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_media_filter.dart';
-import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/attachment_cache.dart';
 import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
-import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 
@@ -32,16 +31,28 @@ class ImageGalleryScreen extends StatefulWidget {
 }
 
 /// 一张瓦片：哪条笔记的哪张图。
-typedef _GalleryTileEntry = ({Note note, String imagePath});
+///
+/// 画册只需要笔记 id（点击进详情）与图片路径，不保留整条 Note。
+typedef _GalleryTileEntry = ({String noteId, String imagePath});
 
 class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   late Future<List<_GalleryTileEntry>> _tilesFuture = _loadTiles();
 
   Future<List<_GalleryTileEntry>> _loadTiles() async {
-    final notes = await DatabaseService().getNotesByMedia(
+    // SQL 只做粗筛并返回窄列；精确的图片/视频分流、图片路径提取和按
+    // displayTime 排序都在后台 isolate 一次完成，UI isolate 不再构造整库
+    // Note，也不再对同一批笔记重新扫一遍正文。
+    final rows = await DatabaseService().getMediaGalleryRows(
       NoteMediaFilter.images,
     );
-    return _collectTiles(notes);
+    final tiles = await compute(buildGalleryMediaTiles, rows);
+    return <_GalleryTileEntry>[
+      for (final tile in tiles)
+        (
+          noteId: tile['noteId'] ?? '',
+          imagePath: tile['imagePath'] ?? '',
+        ),
+    ];
   }
 
   Future<void> _reload() async {
@@ -54,20 +65,8 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
 
   /// 收集所有带图笔记的（笔记 × 图片）瓦片，按展示时间倒序。
   ///
-  /// 直接解析正文 markdown 提取图片路径（与卡片九宫格同一入口），
-  /// 不往数据库加图片索引。
-  static List<_GalleryTileEntry> _collectTiles(List<Note> notes) {
-    final sorted = notes.toList()
-      ..sort((a, b) => b.displayTime.compareTo(a.displayTime));
-    final tiles = <_GalleryTileEntry>[];
-    for (final note in sorted) {
-      for (final path in MemosContentHelper.extractNoteImagePaths(note)) {
-        tiles.add((note: note, imagePath: path));
-      }
-    }
-    return tiles;
-  }
-
+  /// 已由 `buildGalleryMediaTiles` 在后台 isolate 完成；保留说明是为了让
+  /// 后来人不要又把这段搬回 build / UI isolate。
   @override
   Widget build(BuildContext context) {
     // 底纹由 GlassScaffold 负责：顶栏透明，宫格从状态栏下面直接铺在纸面上。
@@ -103,10 +102,10 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
               itemBuilder: (context, index) {
                 final tile = tiles[index];
                 return _GalleryTile(
-                  key: ValueKey('${tile.note.id}-${tile.imagePath}'),
-                  noteId: tile.note.id,
+                  key: ValueKey('${tile.noteId}-${tile.imagePath}'),
+                  noteId: tile.noteId,
                   imagePath: tile.imagePath,
-                  onTap: () => context.push('/note/${tile.note.id}'),
+                  onTap: () => context.push('/note/${tile.noteId}'),
                 );
               },
             ),

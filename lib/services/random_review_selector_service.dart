@@ -20,33 +20,71 @@ abstract final class RandomReviewSelectorService {
     Set<String> excludeIds = const {},
     Random? random,
     bool requireVisibleText = false,
+  }) =>
+      selectWhere<Note>(
+        notes: notes,
+        idOf: (note) => note.id,
+        displayTimeOf: (note) => note.displayTime,
+        contentOf: (note) => note.content,
+        tagsOf: (note) => note.tags,
+        reviewDays: reviewDays,
+        customStart: customStart,
+        customEnd: customEnd,
+        reviewCount: reviewCount,
+        selectedTags: selectedTags,
+        excludeIds: excludeIds,
+        random: random,
+        requireVisibleText: requireVisibleText,
+      );
+
+  /// [select] 的窄列版本：候选不必是完整 [Note]。
+  ///
+  /// 随机回顾从库里只读「id / displayTime（+ 标签筛选时的正文与 tags）」，
+  /// 抽中后再回库还原完整笔记。[contentOf] 与 [tagsOf] 只在
+  /// [requireVisibleText] 或 [selectedTags] 生效时被调用——没开标签筛选时
+  /// 调用方传的候选可以没有正文。
+  static List<T> selectWhere<T>({
+    required List<T> notes,
+    required String Function(T note) idOf,
+    required DateTime Function(T note) displayTimeOf,
+    required String Function(T note) contentOf,
+    required Iterable<String> Function(T note) tagsOf,
+    int reviewDays = allDays,
+    DateTime? customStart,
+    DateTime? customEnd,
+    int reviewCount = 1,
+    Set<String> selectedTags = const {},
+    Set<String> excludeIds = const {},
+    Random? random,
+    bool requireVisibleText = false,
   }) {
     if (notes.isEmpty || reviewCount <= 0) {
-      return <Note>[];
+      return <T>[];
     }
 
     final sourceNotes = requireVisibleText
         ? notes
             .where(
-              (note) => MemosContentHelper.previewVisibleText(note.content)
+              (note) => MemosContentHelper.previewVisibleText(contentOf(note))
                   .trim()
                   .isNotEmpty,
             )
             .toList()
         : notes;
     if (sourceNotes.isEmpty) {
-      return <Note>[];
+      return <T>[];
     }
 
     final normalizedDays = reviewDays <= 0 ? allDays : reviewDays;
     final cutoffDate = DateTime.now().subtract(Duration(days: normalizedDays));
     final hasCustomWindow = customStart != null && customEnd != null;
     var filteredNotes = sourceNotes.where((note) {
+      final displayTime = displayTimeOf(note);
       if (hasCustomWindow) {
-        return !note.displayTime.isBefore(customStart) &&
-            note.displayTime.isBefore(customEnd);
+        return !displayTime.isBefore(customStart) &&
+            displayTime.isBefore(customEnd);
       }
-      return note.displayTime.isAfter(cutoffDate);
+      return displayTime.isAfter(cutoffDate);
     }).toList();
 
     if (selectedTags.isNotEmpty) {
@@ -54,8 +92,8 @@ abstract final class RandomReviewSelectorService {
         // 标签既可能在库里的 tags 字段，也可能只写在正文的 # 后面，
         // 只看正文的话，靠 tags 字段存标签的笔记会被整批筛掉。
         final noteTags = <String>{
-          ...note.tags,
-          ...tag_utils.extractTagsFromContent(note.content),
+          ...tagsOf(note),
+          ...tag_utils.extractTagsFromContent(contentOf(note)),
         };
         return selectedTags.every(noteTags.contains);
       }).toList();
@@ -68,14 +106,14 @@ abstract final class RandomReviewSelectorService {
     var pool = availableNotes;
     if (excludeIds.isNotEmpty) {
       final remaining = availableNotes
-          .where((note) => !excludeIds.contains(note.id))
+          .where((note) => !excludeIds.contains(idOf(note)))
           .toList();
       if (remaining.isNotEmpty) {
         pool = remaining;
       }
     }
 
-    final shuffled = List<Note>.from(pool)..shuffle(random ?? Random());
+    final shuffled = List<T>.from(pool)..shuffle(random ?? Random());
     return shuffled.take(reviewCount).toList();
   }
 

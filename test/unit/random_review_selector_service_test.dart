@@ -6,6 +6,21 @@ import 'package:inkpaper/models/widget_stat_note.dart';
 import 'package:inkpaper/services/random_review_selector_service.dart';
 import 'package:inkpaper/services/widget_snapshot_service.dart';
 
+/// 模拟数据库里只带选择字段的候选行。
+class _Candidate {
+  const _Candidate({
+    required this.id,
+    required this.displayTime,
+    this.content = '',
+    this.tags = const <String>[],
+  });
+
+  final String id;
+  final DateTime displayTime;
+  final String content;
+  final List<String> tags;
+}
+
 void main() {
   Note note({
     required String id,
@@ -25,6 +40,166 @@ void main() {
       );
 
   group('RandomReviewSelectorService', () {
+    test('窄列候选与完整 Note 的选择结果一致（时间/标签/排除）', () {
+      final now = DateTime.now();
+      final notes = [
+        note(
+          id: 'a',
+          content: '正文 #读书',
+          updatedAt: now.subtract(const Duration(days: 2)),
+        ),
+        note(
+          id: 'b',
+          content: '另一条 #读书',
+          updatedAt: now.subtract(const Duration(days: 3)),
+        ),
+        note(
+          id: 'c',
+          content: '正文 #读书',
+          updatedAt: now.subtract(const Duration(days: 1)),
+        ),
+      ];
+      final candidates = [
+        for (final n in notes)
+          _Candidate(
+            id: n.id,
+            displayTime: n.displayTime,
+            content: n.content,
+            tags: n.tags,
+          ),
+      ];
+
+      List<String> ids<T>(List<T> picked, String Function(T) idOf) =>
+          picked.map(idOf).toList();
+
+      final fromNotes = RandomReviewSelectorService.select(
+        notes: notes,
+        reviewDays: 365,
+        reviewCount: 3,
+        selectedTags: {'读书'},
+        random: Random(9),
+      );
+      final fromCandidates =
+          RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        reviewDays: 365,
+        reviewCount: 3,
+        selectedTags: {'读书'},
+        random: Random(9),
+      );
+      expect(
+        ids(fromCandidates, (candidate) => candidate.id),
+        ids(fromNotes, (note) => note.id),
+        reason: '同一份数据、同一个随机种子，窄列路径必须抽出同一批',
+      );
+
+      final excluded = RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        reviewDays: 365,
+        reviewCount: 3,
+        selectedTags: {'读书'},
+        excludeIds: {'a', 'c'},
+        random: Random(1),
+      );
+      expect(excluded.map((candidate) => candidate.id), ['b']);
+    });
+
+    test('窄列候选的显式 displayTime 保留微秒边界', () {
+      final anchor = DateTime(2026, 1, 2, 3, 4, 5, 6, 7);
+      final candidates = [
+        _Candidate(id: 'in', displayTime: anchor),
+        _Candidate(
+          id: 'out',
+          displayTime: anchor.subtract(const Duration(microseconds: 1)),
+        ),
+      ];
+
+      final picked = RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        customStart: anchor,
+        customEnd: anchor.add(const Duration(days: 1)),
+        reviewCount: 5,
+        random: Random(0),
+      );
+
+      expect(picked.map((candidate) => candidate.id), ['in']);
+    });
+
+    test('标签筛选同时看库里的 tags 与正文 # 标签', () {
+      final now = DateTime.now();
+      final candidates = [
+        _Candidate(
+          id: 'both',
+          displayTime: now,
+          content: '正文 #正文标签',
+          tags: const ['存储标签'],
+        ),
+        _Candidate(
+          id: 'only-content',
+          displayTime: now,
+          content: '正文 #正文标签',
+        ),
+      ];
+
+      final picked = RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        reviewDays: 30,
+        reviewCount: 5,
+        selectedTags: {'存储标签', '正文标签'},
+        random: Random(0),
+      );
+
+      expect(picked.map((candidate) => candidate.id), ['both']);
+    });
+
+    test('窄列候选无匹配时退回原池，小池排除后也退回', () {
+      final old = DateTime.now().subtract(const Duration(days: 900));
+      final candidates = [
+        _Candidate(id: 'old-1', displayTime: old),
+        _Candidate(id: 'old-2', displayTime: old),
+      ];
+
+      final narrowed = RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        reviewDays: 7,
+        random: Random(2),
+      );
+      expect(narrowed, hasLength(1), reason: '时间窗口无匹配要退回原池');
+
+      final excluded = RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        reviewDays: 7,
+        reviewCount: 2,
+        excludeIds: {'old-1', 'old-2'},
+        random: Random(3),
+      );
+      expect(excluded, hasLength(2), reason: '池子比一批还小要退回全集');
+    });
+
     test('excludes the previous batch when shuffling a new one', () {
       final now = DateTime.now();
       final notes = [

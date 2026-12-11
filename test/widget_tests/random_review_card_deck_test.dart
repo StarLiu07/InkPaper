@@ -144,7 +144,37 @@ class _ReviewDatabase implements DatabaseService {
   final Map<String, Note> _notes = <String, Note>{};
 
   @override
-  Future<List<Note>> getNotes() async => _notes.values.toList();
+  Future<List<Note>> getNotes() async {
+    throw StateError(
+      '随机回顾不应整库构造 Note：走 getRandomReviewCandidates',
+    );
+  }
+
+  @override
+  Future<List<RandomReviewCandidate>> getRandomReviewCandidates({
+    bool includeTagFields = false,
+    DatabaseExecutor? executor,
+  }) async =>
+      [
+        for (final note in _notes.values)
+          if (note.isNormal)
+            RandomReviewCandidate(
+              id: note.id,
+              displayTime: note.displayTime,
+              content: includeTagFields ? note.content : null,
+              tags: includeTagFields ? note.tags : const <String>[],
+            ),
+      ];
+
+  @override
+  Future<List<Note>> getNotesByIds(
+    Iterable<String> ids, {
+    DatabaseExecutor? executor,
+  }) async =>
+      [
+        for (final id in ids)
+          if (_notes[id] != null) _notes[id]!,
+      ];
 
   @override
   Future<Note?> getNoteById(String id) async => _notes[id];

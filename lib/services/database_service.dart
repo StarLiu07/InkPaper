@@ -6,7 +6,9 @@ import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/sort_order.dart';
 import 'package:inkpaper/models/widget_stat_note.dart';
+import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/note_sorting_helper.dart';
+import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -32,6 +34,150 @@ List<Map<String, dynamic>> decodeBackupNotesJson(String rawJson) {
     }
   }
   return notes;
+}
+
+/// 随机回顾抽签用的轻量候选行。
+///
+/// 回顾只需要「谁在时间窗口里、带哪几个标签」，然后在抽中后回库还原完整
+/// [Note]。整库构造 `Note` 会连带解析 resourceList / relations 两段 JSON 和
+/// 三个本地 `DateTime`，而 1500 条里最终只留 1~50 条——这里只搬选择要用的
+/// 列，正文与标签也只在开了标签筛选时才装载。
+class RandomReviewCandidate {
+  const RandomReviewCandidate({
+    required this.id,
+    required this.displayTime,
+    this.content,
+    this.tags = const <String>[],
+  });
+
+  final String id;
+
+  /// 与 [Note.displayTime] 同口径：显式 displayTime 优先，否则取
+  /// `max(createdAt, updatedAt)`（见 `Note._clampUpdatedAt`）。
+  final DateTime displayTime;
+
+  /// 调用方自己带完整正文时可用（例如测试假库）；数据库窄列路径不回传
+  /// 正文——开了标签筛选时，正文里的 `#标签` 已在后台解码时并入 [tags]。
+  final String? content;
+
+  /// 标签筛选用的集合：库里 `tags` 列与正文 `#标签` 的并集。
+  ///
+  /// 只有 [DatabaseService.getRandomReviewCandidates] 的 `includeTagFields`
+  /// 为 true 时才装载，避免不开标签筛选时白搬整库正文。
+  final List<String> tags;
+}
+
+/// 解码随机回顾窄列行（大库交给 [compute]，小库直接调用）。
+///
+/// 每行只解析一次 `displayTime` 所需的本地时间；开启标签筛选时顺带扫描
+/// 正文里的 `#标签` 并与存储标签合并，正文本身不进入返回值，避免 UI
+/// isolate 再为整库跑一遍标签正则。
+List<RandomReviewCandidate> decodeRandomReviewCandidates(
+  (List<Map<String, Object?>>, bool) input,
+) {
+  final (rows, includeTagFields) = input;
+  final candidates = <RandomReviewCandidate>[];
+  for (final row in rows) {
+    final rawDisplayTime = row['displayTime'] as String?;
+    final DateTime displayTime;
+    if (rawDisplayTime != null) {
+      displayTime = DateTime.parse(rawDisplayTime);
+    } else {
+      final createdAt = DateTime.parse(row['createdAt']! as String);
+      final updatedAt = DateTime.parse(row['updatedAt']! as String);
+      displayTime = updatedAt.isBefore(createdAt) ? createdAt : updatedAt;
+    }
+
+    final storedTags = includeTagFields ? row['tags'] as String? : null;
+    final tags = includeTagFields
+        ? <String>{
+            if (storedTags != null && storedTags.isNotEmpty)
+              ...storedTags.split(','),
+            ...tag_utils.extractTagsFromContent(
+              row['content'] as String? ?? '',
+            ),
+          }.toList(growable: false)
+        : const <String>[];
+
+    candidates.add(
+      RandomReviewCandidate(
+        id: row['id']! as String,
+        displayTime: displayTime,
+        tags: tags,
+      ),
+    );
+  }
+  return candidates;
+}
+
+/// 画册瓦片构建（在后台 isolate 里执行）。
+///
+/// 输入是 `getMediaGalleryRows` 的窄列行（id / content / resourceList /
+/// 三个时间字段），输出 [{'noteId': ..., 'imagePath': ...}]。逐行只调用一次
+/// [MemosContentHelper.extractMediaPaths]（与卡片九宫格、详情页同一套），
+/// 不再为每行保留完整 [Note]，也不在 UI isolate 重扫图片路径。
+///
+/// 排序与改造前的 `_collectTiles` 一致：按 `displayTime` 倒序（精确时刻，
+/// 含时区与微秒），同一笔记内保持资源图片在前、正文图片在后的原顺序。
+List<Map<String, String>> buildGalleryMediaTiles(
+  List<Map<String, Object?>> rows,
+) {
+  final entries = <({DateTime displayTime, String id, List<String> images})>[];
+  for (final row in rows) {
+    final id = row['id'];
+    if (id is! String || id.isEmpty) {
+      continue;
+    }
+    final images = MemosContentHelper.extractMediaPaths(
+      content: row['content'] as String? ?? '',
+      resources: _decodeGalleryResources(row['resourceList']),
+    ).images;
+    if (images.isEmpty) {
+      continue;
+    }
+    entries.add(
+      (
+        displayTime: _galleryDisplayTimeOf(row),
+        id: id,
+        images: images,
+      ),
+    );
+  }
+
+  entries.sort((a, b) => b.displayTime.compareTo(a.displayTime));
+
+  final tiles = <Map<String, String>>[];
+  for (final entry in entries) {
+    for (final path in entry.images) {
+      tiles.add(<String, String>{'noteId': entry.id, 'imagePath': path});
+    }
+  }
+  return tiles;
+}
+
+List<Map<String, dynamic>> _decodeGalleryResources(Object? raw) {
+  if (raw is! String || raw.isEmpty) {
+    return const <Map<String, dynamic>>[];
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return decoded.whereType<Map>().map(Map<String, dynamic>.from).toList();
+    }
+  } on Object {
+    // 与 Note.fromMap 一致：坏 JSON 当空资源列表，不让一行坏数据拖垮整册。
+  }
+  return const <Map<String, dynamic>>[];
+}
+
+DateTime _galleryDisplayTimeOf(Map<String, Object?> row) {
+  final rawDisplayTime = row['displayTime'] as String?;
+  if (rawDisplayTime != null) {
+    return DateTime.parse(rawDisplayTime);
+  }
+  final createdAt = DateTime.parse(row['createdAt']! as String);
+  final updatedAt = DateTime.parse(row['updatedAt']! as String);
+  return updatedAt.isBefore(createdAt) ? createdAt : updatedAt;
 }
 
 class DatabaseService {
@@ -81,6 +227,24 @@ class DatabaseService {
   /// 用来证明「保存一条带引用的笔记不再读全库」，生产路径只做一次自增。
   @visibleForTesting
   static int debugFullTableReadCount = 0;
+
+  /// 仅测试用：随机回顾窄列候选的查询次数。
+  ///
+  /// 与 [debugFullTableReadCount] 一起锁住「回顾不再整库构造 Note」：正常
+  /// 路径这里 +1、整表读取保持 0。
+  @visibleForTesting
+  static int debugRandomReviewCandidateQueryCount = 0;
+
+  /// 仅测试用：随机回顾窄列解码的行数（每行只搬选择需要的列）。
+  ///
+  /// 与 [Note.debugDateTimeParseCount] 配合，能区分「候选每行一次时间解
+  /// 析」和「整库 Note.fromMap（每行 3 次解析 + 关系/附件 JSON）」。
+  @visibleForTesting
+  static int debugRandomReviewCandidateRowDecodeCount = 0;
+
+  /// 候选行达到这个规模时，把解码与正文标签扫描放到后台 isolate。
+  /// 几百行以内直接在当前 isolate 做，省掉 isolate 启动与消息拷贝。
+  static const int _randomReviewIsolateRowThreshold = 400;
 
   // 初始化数据库
   Future<Database> _initDatabase() async {
@@ -809,7 +973,43 @@ class DatabaseService {
     return List.generate(maps.length, (i) => Note.fromMap(maps[i]));
   }
 
-  /// 桌面小组件统计用的窄列读取（整库）。
+  /// 随机回顾的窄列候选（整库，不含软删与归档）。
+  ///
+  /// 与 [getNotes] + `where(isNormal)` 的口径一致，但只构造
+  /// [RandomReviewCandidate]：显式 `displayTime` 优先，缺失时按
+  /// `max(createdAt, updatedAt)` 还原，时区与微秒都由 `DateTime.parse`
+  /// 保留（不做墙上时钟截断，回顾的时间窗口是精确时刻比较）。
+  ///
+  /// [includeTagFields] 为 true 时才把正文与 `tags` 列一起搬出来——标签
+  /// 筛选要看「库里的 tags ∪ 正文里的 #标签」，没开筛选时整库正文纯属白搬。
+  /// 正文只在解码时用来抽标签，不进入返回的候选；大库把这段解码与正则
+  /// 扫描交给后台 isolate，避免开屏时卡住 UI。
+  Future<List<RandomReviewCandidate>> getRandomReviewCandidates({
+    bool includeTagFields = false,
+    DatabaseExecutor? executor,
+  }) async {
+    debugRandomReviewCandidateQueryCount++;
+    final db = executor ?? await database;
+    final columns = includeTagFields
+        ? 'id, content, tags, displayTime, createdAt, updatedAt'
+        : 'id, displayTime, createdAt, updatedAt';
+    final rows = await db.rawQuery(
+      'SELECT $columns FROM $viewActiveNotes '
+      "WHERE IFNULL(rowStatus, 'NORMAL') = 'NORMAL'",
+    );
+
+    final input = (rows, includeTagFields);
+    final candidates = rows.length >= _randomReviewIsolateRowThreshold
+        ? await compute(
+            decodeRandomReviewCandidates,
+            input,
+            debugLabel: 'random-review-candidates',
+          )
+        : decodeRandomReviewCandidates(input);
+    debugRandomReviewCandidateRowDecodeCount += candidates.length;
+    return candidates;
+  }
+
   ///
   /// 快照只用到正文、三个时间字段、标签和几个状态位。关系列表是同步写进来的
   /// 一段 JSON，`Note.fromMap` 会对每行 `jsonDecode` 一次，但它不参与任何
@@ -911,6 +1111,36 @@ class DatabaseService {
 
     final notes = maps.map(Note.fromMap);
     return notes.where(filter.matches).toList();
+  }
+
+  /// 画册用的窄列候选：只带生成瓦片需要的字段，不构造 [Note]。
+  ///
+  /// 粗筛条件与 [getNotesByMedia] 完全一致（正文 `![` 或 resourceList
+  /// 非空），排序也沿用同一套 [noteOrderBySql]，所以「哪些行可能带媒体」
+  /// 以及并列项顺序都不变。精确的图片/视频判定交给调用方在后台 isolate
+  /// 用 [MemosContentHelper.extractMediaPaths] 跑一次，避免在这里先构造
+  /// 整库 `Note`、页面再扫一遍图片路径。
+  Future<List<Map<String, Object?>>> getMediaGalleryRows(
+    NoteMediaFilter filter, {
+    SortOrder sortOrder = SortOrder.newest,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await database;
+    final orderBy = noteOrderBySql(sortOrder);
+    const columns =
+        'id, content, resourceList, displayTime, createdAt, updatedAt';
+    if (filter == NoteMediaFilter.all) {
+      return db.rawQuery(
+        'SELECT $columns FROM $viewActiveNotes ORDER BY $orderBy',
+      );
+    }
+    return db.rawQuery(
+      'SELECT $columns FROM $viewActiveNotes '
+      "WHERE (content LIKE '%![%' "
+      "OR (IFNULL(resourceList, '') <> '' "
+      "AND IFNULL(resourceList, '') <> '[]')) "
+      'ORDER BY $orderBy',
+    );
   }
 
   /// 查询「往年同月同日」的笔记，按创建时间倒序（最近的年份在前）。

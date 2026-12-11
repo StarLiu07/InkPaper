@@ -212,7 +212,20 @@ abstract final class MemosContentHelper {
   /// resourceList 只遍历一遍、正文只跑一遍正则；图片与视频各自去重
   /// （同一路径若既是图片资源、又在正文里按视频写法出现，两边都保留，
   /// 这与卡片「图片/视频互斥」的判定无关，是两套独立的分类依据）。
-  static NoteMediaPaths extractNoteMediaPaths(Note note) {
+  static NoteMediaPaths extractNoteMediaPaths(Note note) => extractMediaPaths(
+        content: note.content,
+        resources: note.resourceList,
+      );
+
+  /// 窄列版本：只要正文与资源列表，不要求调用方先构造完整 [Note]。
+  ///
+  /// 画册在后台 isolate 里直接拿库里的窄列行调用它，与卡片九宫格共用同一套
+  /// 「资源在前、正文在后、图片/视频互斥」的提取规则；[extractNoteMediaPaths]
+  /// 只是把 [Note] 的两个字段传进来。
+  static NoteMediaPaths extractMediaPaths({
+    required String content,
+    required List<Map<String, dynamic>> resources,
+  }) {
     debugMarkdownMediaScanCount++;
     final images = <String>[];
     final videos = <String>[];
@@ -226,7 +239,7 @@ abstract final class MemosContentHelper {
       target.add(path);
     }
 
-    for (final resource in note.resourceList) {
+    for (final resource in resources) {
       final path = resourcePathOf(resource);
       if (path == null) {
         continue;
@@ -238,7 +251,7 @@ abstract final class MemosContentHelper {
       }
     }
 
-    for (final match in markdownMediaRegex.allMatches(note.content)) {
+    for (final match in markdownMediaRegex.allMatches(content)) {
       final path = match.group(2) ?? '';
       if (MediaPaths.isVideoMarkdown(
         path: path,
