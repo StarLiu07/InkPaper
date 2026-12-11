@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// 标签树节点
 class TagNode {
@@ -160,123 +161,128 @@ class _TagTreeItemState extends State<TagTreeItem> {
     final hasChildren = widget.node.children.isNotEmpty;
     final isSelected = widget.node.fullPath == widget.selectedTag;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppTheme.buttonBackgroundColor(isDark: isDarkMode);
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final tertiary = isDarkMode
+        ? AppTheme.darkTextTertiaryColor
+        : AppTheme.textTertiaryColor;
+    final radius = BorderRadius.circular(12);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: _openTag,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 2),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? AppTheme.primaryColor
-                        .withValues(alpha: isDarkMode ? 0.2 : 0.08)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-                border: isSelected
-                    ? Border.all(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.3),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: radius,
+            child: InkWell(
+              onTap: _openTag,
+              borderRadius: radius,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? accent.withValues(alpha: isDarkMode ? 0.16 : 0.08)
+                      : Colors.transparent,
+                  borderRadius: radius,
+                  border: isSelected
+                      ? Border.all(
+                          color: accent.withValues(
+                            alpha: isDarkMode ? 0.34 : 0.20,
+                          ),
+                          width: 0.75,
+                        )
+                      : null,
+                ),
+                child: Row(
+                  children: [
+                    if (hasChildren)
+                      InkResponse(
+                        onTap: _toggleExpanded,
+                        radius: 18,
+                        child: SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: Icon(
+                            _isExpanded
+                                ? Icons.keyboard_arrow_down_rounded
+                                : Icons.keyboard_arrow_right_rounded,
+                            size: 22,
+                            color: accent,
+                          ),
+                        ),
                       )
-                    : null,
-              ),
-              child: Row(
-                children: [
-                  if (hasChildren)
-                    InkResponse(
-                      onTap: _toggleExpanded,
-                      radius: 18,
-                      child: SizedBox(
+                    else
+                      const SizedBox(
                         width: 28,
                         height: 28,
-                        child: Icon(
-                          _isExpanded
-                              ? Icons.keyboard_arrow_down_rounded
-                              : Icons.keyboard_arrow_right_rounded,
-                          size: 22,
-                          color: isDarkMode
-                              ? AppTheme.primaryLightColor
-                              : AppTheme.primaryColor,
+                        child: Center(
+                          child: GlassIconBadge(
+                            icon: Icons.tag_rounded,
+                            iconSize: 13,
+                          ),
                         ),
                       ),
-                    )
-                  else
-                    SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: Icon(
-                        Icons.tag_rounded,
-                        size: 16,
-                        color: isDarkMode ? Colors.grey[500] : Colors.grey[400],
-                      ),
-                    ),
-                  const SizedBox(width: 6),
-                  // 标签名称
-                  Expanded(
-                    child: Text(
-                      widget.node.name,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: isSelected
-                            ? AppTheme.primaryColor
-                            : (isDarkMode
-                                ? Colors.grey[300]
-                                : Colors.grey[800]),
-                        fontWeight: isSelected || hasChildren
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppTheme.primaryColor
-                          : (isDarkMode ? Colors.grey[800] : Colors.grey[200]),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${widget.node.noteCount}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isSelected
-                            ? Colors.white
-                            : (isDarkMode
-                                ? Colors.grey[400]
-                                : Colors.grey[600]),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: '查看标签笔记',
-                    child: InkResponse(
-                      onTap: _openTag,
-                      radius: 18,
-                      child: SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                          color: isSelected
-                              ? AppTheme.primaryColor
-                              : (isDarkMode
-                                  ? Colors.grey[500]
-                                  : Colors.grey[400]),
+                    const SizedBox(width: 8),
+                    // 标签名称
+                    Expanded(
+                      child: Text(
+                        widget.node.name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: isSelected ? accent : ink,
+                          fontWeight: isSelected || hasChildren
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          letterSpacing: 0.2,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDarkMode
+                            ? AppTheme.darkSurfaceRaisedColor
+                            : AppTheme.surfaceSubtleColor,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${widget.node.noteCount}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isSelected ? accent : secondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Tooltip(
+                      message: '查看标签笔记',
+                      child: InkResponse(
+                        onTap: _openTag,
+                        radius: 18,
+                        child: SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 17,
+                            color: isSelected ? accent : tertiary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

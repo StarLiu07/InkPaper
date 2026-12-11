@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -12,6 +13,7 @@ import 'package:inkpaper/utils/note_sorting_helper.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/note_card.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
@@ -117,13 +119,14 @@ class _TagNotesScreenState extends State<TagNotesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizationsSimple.of(context);
     // 🛡️ 防御性检查：标签名不能为空
     final tagName = _normalizedTagName;
     if (tagName.isEmpty) {
-      final l10n = AppLocalizationsSimple.of(context);
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(l10n?.routeErrorTitle ?? '错误'),
+      return GlassScaffold(
+        appBar: GlassScaffold.buildGlassAppBar(
+          context,
+          title: l10n?.routeErrorTitle ?? '错误',
         ),
         body: Center(
           child: Text(l10n?.invalidTagName ?? '标签名称无效'),
@@ -131,33 +134,12 @@ class _TagNotesScreenState extends State<TagNotesScreen> {
       );
     }
 
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-
     final appProvider = context.watch<AppProvider>();
     final allVisibleNotes = _allNotes;
     if (allVisibleNotes == null) {
       // 首次全量查询（SQLite <10ms），转圈代替闪空态
-      return Scaffold(
-        backgroundColor: backgroundColor,
-        appBar: AppBar(
-          backgroundColor: backgroundColor,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          leading: IconButton(
-            icon: Icon(
-              Icons.arrow_back_ios_new,
-              size: ResponsiveUtils.responsiveIconSize(context, 20),
-              color: isDarkMode
-                  ? AppTheme.primaryLightColor
-                  : AppTheme.primaryColor,
-            ),
-            onPressed: _handleBack,
-          ),
-          title: Text('#$tagName'),
-        ),
+      return GlassScaffold(
+        appBar: _buildAppBar(context, title: '#$tagName'),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -174,52 +156,15 @@ class _TagNotesScreenState extends State<TagNotesScreen> {
         )
         .length;
     final notesCount = currentNotes.length;
+    final notesLabel = l10n?.notes ?? '条笔记';
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new,
-            size: ResponsiveUtils.responsiveIconSize(context, 20),
-            color:
-                isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
-          ),
-          onPressed: _handleBack,
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '#$tagName',
-              style: AppTypography.getTitleStyle(
-                context,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: isDarkMode
-                    ? AppTheme.darkTextPrimaryColor
-                    : AppTheme.textPrimaryColor,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              childCount > 0
-                  ? '$notesCount ${AppLocalizationsSimple.of(context)?.notes ?? "条笔记"} · 含子标签'
-                  : '$notesCount ${AppLocalizationsSimple.of(context)?.notes ?? "条笔记"}',
-              style: AppTypography.getCaptionStyle(
-                context,
-                color: isDarkMode
-                    ? AppTheme.darkTextSecondaryColor
-                    : AppTheme.textSecondaryColor,
-              ).copyWith(fontSize: 12),
-            ),
-          ],
-        ),
+    return GlassScaffold(
+      appBar: _buildAppBar(
+        context,
+        title: '#$tagName',
+        subtitle: childCount > 0
+            ? '$notesCount $notesLabel · 含子标签'
+            : '$notesCount $notesLabel',
       ),
       body: currentNotes.isEmpty
           ? _buildEmptyState(context)
@@ -239,18 +184,64 @@ class _TagNotesScreenState extends State<TagNotesScreen> {
                 crossAxisCount: 3,
               ),
             ),
-      // 🎯 右下角添加按钮，默认带当前标签
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _showAddNoteDialog(context);
-        },
-        backgroundColor: AppTheme.primaryColor,
-        tooltip: AppLocalizationsSimple.of(context)?.createNote ?? '创建笔记',
-        child: const Icon(
-          Icons.add,
-          color: Colors.white,
-        ),
+      // 🎯 右下角胶囊操作钮（青瓷玻璃），默认带当前标签
+      floatingActionButton: GlassPill(
+        floating: true,
+        icon: Icons.add_rounded,
+        label: l10n?.createNote ?? '创建笔记',
+        onTap: _showAddNoteSheet,
       ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context, {
+    required String title,
+    String? subtitle,
+  }) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final titleStyle = AppTypography.getTitleStyle(
+      context,
+      fontSize: 18,
+      fontWeight: FontWeight.w600,
+      color: ink,
+    );
+
+    return GlassScaffold.buildGlassAppBar(
+      context,
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        onPressed: _handleBack,
+      ),
+      titleWidget: subtitle == null
+          ? Text(
+              title,
+              style: titleStyle,
+              overflow: TextOverflow.ellipsis,
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: titleStyle,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  subtitle,
+                  style: AppTypography.getCaptionStyle(
+                    context,
+                    color: secondary,
+                  ).copyWith(fontSize: 12),
+                ),
+              ],
+            ),
     );
   }
 
@@ -268,39 +259,65 @@ class _TagNotesScreenState extends State<TagNotesScreen> {
       }).toList()
         ..sort(noteComparator(appProvider.sortOrder));
 
-  // 🎯 显示添加笔记对话框，默认带当前标签
-  void _showAddNoteDialog(BuildContext context) {
-    showModalBottomSheet(
+  /// 底部唤起编辑器：与首页同一条路径——模糊遮罩 + 透明圆角玻璃表单。
+  Future<void> _showAddNoteSheet() {
+    final tagName = _normalizedTagName;
+    return showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => NoteEditor(
-        initialContent: '#$_normalizedTagName ', // 🎯 预填充当前标签
-        onSave: (content) async {
-          if (content.trim().isNotEmpty) {
-            try {
-              final appProvider =
-                  Provider.of<AppProvider>(context, listen: false);
-              await appProvider.createNote(content);
+      barrierDismissible: true,
+      barrierLabel: 'tag-note-composer',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogContext, _, __) {
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: ColoredBox(
+                  color: isDark
+                      ? Colors.black.withValues(alpha: 0.28)
+                      : Colors.white.withValues(alpha: 0.18),
+                ),
+              ),
+            ),
+            NoteEditor(
+              initialContent: '#$tagName ', // 🎯 预填充当前标签
+              onSave: (content) async {
+                if (content.trim().isEmpty) {
+                  return;
+                }
+                try {
+                  final appProvider =
+                      Provider.of<AppProvider>(context, listen: false);
+                  await appProvider.createNote(content);
 
-              if (mounted && context.mounted) {
-                Navigator.pop(context); // 关闭编辑器
-                SnackBarUtils.showSuccess(
-                  context,
-                  AppLocalizationsSimple.of(context)?.noteCreatedSuccess ??
-                      '笔记已创建',
-                );
-              }
-            } on Object catch (e) {
-              if (mounted && context.mounted) {
-                SnackBarUtils.showError(
-                  context,
-                  '${AppLocalizationsSimple.of(context)?.createFailed ?? '创建失败'}: $e',
-                );
-              }
-            }
-          }
-        },
+                  if (!mounted || !context.mounted) {
+                    return;
+                  }
+                  SnackBarUtils.showSuccess(
+                    context,
+                    AppLocalizationsSimple.of(context)?.noteCreatedSuccess ??
+                        '笔记已创建',
+                  );
+                } on Object catch (e) {
+                  if (!mounted || !context.mounted) {
+                    return;
+                  }
+                  SnackBarUtils.showError(
+                    context,
+                    '${AppLocalizationsSimple.of(context)?.createFailed ?? '创建失败'}: $e',
+                  );
+                }
+              },
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (context, animation, _, child) => FadeTransition(
+        opacity: animation,
+        child: child,
       ),
     );
   }
@@ -330,68 +347,63 @@ class _TagNotesScreenState extends State<TagNotesScreen> {
     );
   }
 
-  // 空状态（增强引导）
+  // 空状态（轻引导：墨色文字 + 暖纸说明卡 + 青瓷胶囊）
   Widget _buildEmptyState(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final ink =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final secondary = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final tagName = _normalizedTagName;
 
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // 动画图标
-          Container(
-            width: 120,
-            height: 120,
-            decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.05),
-              shape: BoxShape.circle,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const GlassIconBadge(
+              icon: Icons.edit_note_rounded,
+              size: 64,
+              iconSize: 30,
             ),
-            child: Icon(
-              Icons.edit_note,
-              size: 60,
-              color: AppTheme.primaryColor.withValues(alpha: 0.5),
-            ),
-          ),
-          SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 32)),
-          Text(
-            '还没有带 #$_normalizedTagName 的笔记',
-            style: AppTypography.getBodyStyle(
-              context,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
-            ),
-          ),
-          SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 12)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              '创建一条笔记会自动带上 #$_normalizedTagName',
-              textAlign: TextAlign.center,
-              style: AppTypography.getCaptionStyle(
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 24)),
+            Text(
+              '还没有带 #$tagName 的笔记',
+              style: AppTypography.getBodyStyle(
                 context,
-                color: isDarkMode ? Colors.grey[600] : Colors.grey[500],
-              ).copyWith(fontSize: 14, height: 1.5),
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: ink,
+              ),
+              textAlign: TextAlign.center,
             ),
-          ),
-          SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 32)),
-          // CTA按钮
-          ElevatedButton.icon(
-            onPressed: () => _showAddNoteDialog(context),
-            icon: const Icon(Icons.add, size: 20),
-            label: Text(
-              '创建带 #$_normalizedTagName 的笔记',
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 12)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: PaperSurfaceCard(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  '创建一条笔记会自动带上 #$tagName',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.getCaptionStyle(
+                    context,
+                    color: secondary,
+                  ).copyWith(fontSize: 13.5, height: 1.5),
+                ),
               ),
             ),
-          ),
-        ],
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 24)),
+            // CTA按钮
+            GlassPrimaryButton(
+              label: '创建带 #$tagName 的笔记',
+              icon: Icons.add_rounded,
+              minimumSize: const Size(0, 42),
+              onPressed: _showAddNoteSheet,
+            ),
+          ],
+        ),
       ),
     );
   }
