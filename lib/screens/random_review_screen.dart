@@ -1241,7 +1241,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
               ),
               const SizedBox(height: 5),
               Text(
-                '左右滑动翻阅 · 点击卡片查看详情',
+                isFinished ? '右滑回到最后一张' : '左滑下一张 · 右滑上一张 · 点击卡片查看详情',
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontSize: 10.5,
                   color: theme.colorScheme.onSurfaceVariant.withValues(

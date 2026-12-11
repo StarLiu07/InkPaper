@@ -1,10 +1,10 @@
 // ============================================================
 // 🃏 随机回顾 · 堆叠卡片
 //
-// 把「一批笔记」摊成一副纸牌：当前张在最上面，后两张依次下沉缩小；左滑和
-// 右滑都是翻到下一张（纯翻阅，没有「左滑删除」的心理负担）。牌堆只负责
-// 几何与手势，卡片内容全部复用现有组件：NotePreviewText / NoteImageGrid /
-// NoteVideoCard / NoteMoreOptionsMenu。
+// 把「一批笔记」摊成一副纸牌：当前张在最上面，后两张依次下沉缩小；左滑翻到
+// 下一张，右滑撤销回上一张（与「上一张」按钮共用同一条滑入动画）。牌堆只
+// 负责几何与手势，卡片内容全部复用现有组件：NotePreviewText /
+// NoteImageGrid / NoteVideoCard / NoteMoreOptionsMenu。
 // ============================================================
 
 import 'dart:async';
@@ -103,14 +103,14 @@ class RandomReviewDeckController extends ChangeNotifier {
   /// 是否还有上一张可回退。
   bool get canGoPrevious => _index > 0;
 
-  /// 翻到下一张；[toRight] 与手势方向一致，决定往哪边飞出。
-  Future<void> swipeNext({bool toRight = true}) async {
+  /// 翻到下一张（向左飞出）。
+  Future<void> swipeNext() async {
     final deck = _deck;
     if (deck == null) {
       _setIndex(_index + 1);
       return;
     }
-    await deck.playNext(toRight: toRight);
+    await deck.playNext();
   }
 
   /// 回到上一张（反向滑入）。
@@ -344,8 +344,8 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     return _runAnimation(_swipeController);
   }
 
-  /// 翻到下一张：飞出 → 下标 +1 → 归位。动画期间防重入。
-  Future<void> playNext({bool toRight = true}) async {
+  /// 翻到下一张：向左飞出 → 下标 +1 → 归位。动画期间防重入。
+  Future<void> playNext() async {
     if (_busy || widget.notes.isEmpty) {
       return;
     }
@@ -354,9 +354,7 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     }
     _busy = true;
     unawaited(HapticFeedback.lightImpact());
-    final completed = await _animateOffset(
-      (toRight ? 1 : -1) * _effectiveWidth * 1.25,
-    );
+    final completed = await _animateOffset(-_effectiveWidth * 1.25);
     if (!mounted || !completed) {
       return;
     }
@@ -438,7 +436,21 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
       return;
     }
     final toRight = passedVelocity ? velocity > 0 : _dragDx > 0;
-    unawaited(playNext(toRight: toRight));
+    if (toRight) {
+      // 右滑撤销上一页；首张没有历史，只归位。
+      if (widget.controller.canGoPrevious) {
+        unawaited(playPrevious());
+      } else {
+        unawaited(_snapBack());
+      }
+      return;
+    }
+    // 左滑翻到下一张；完成页没有下一张，只归位。
+    if (widget.controller.isFinished) {
+      unawaited(_snapBack());
+      return;
+    }
+    unawaited(playNext());
   }
 
   void _handleDragCancel() {
@@ -471,7 +483,15 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     final notes = widget.notes;
     final index = widget.controller.index;
     if (notes.isEmpty || index >= notes.length) {
-      return _buildFinishedCard(context);
+      // 完成页也接手势：右滑撤销回最后一张，左滑无事发生。
+      return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: _handleDragStart,
+        onHorizontalDragUpdate: _handleDragUpdate,
+        onHorizontalDragEnd: _handleDragEnd,
+        onHorizontalDragCancel: _handleDragCancel,
+        child: _buildFinishedCard(context),
+      );
     }
 
     return LayoutBuilder(
@@ -560,8 +580,11 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
                 offset: _offset,
                 dragging: _dragging,
                 cardWidth: _effectiveWidth,
-                hintBuilder: (toRight) =>
-                    _buildSwipeHint(context, toRight: toRight),
+                hintBuilder: (toRight) => _buildSwipeHint(
+                  context,
+                  toRight: toRight,
+                  canUndo: widget.controller.canGoPrevious,
+                ),
               ),
             ),
           ],
@@ -570,7 +593,15 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
     );
   }
 
-  Widget _buildSwipeHint(BuildContext context, {required bool toRight}) {
+  Widget _buildSwipeHint(
+    BuildContext context, {
+    required bool toRight,
+    required bool canUndo,
+  }) {
+    // 首张没有上一张：右拖不浮出撤销胶囊，避免误导。
+    if (toRight && !canUndo) {
+      return const SizedBox.shrink();
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     return DecoratedBox(
@@ -581,7 +612,7 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         child: Text(
-          toRight ? '松手切下一张 →' : '← 松手切下一张',
+          toRight ? '松手回到上一张 →' : '← 松手切下一张',
           style: TextStyle(
             fontSize: 11.5,
             height: 1.2,
@@ -637,7 +668,7 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '歇一会儿，或者换一批继续翻。',
+                    '右滑回到最后一张，或者换一批继续翻。',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: 12.5,
