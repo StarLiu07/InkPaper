@@ -12,6 +12,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/decision_composer_screen.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -191,10 +192,13 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
         }
         navigator.pop();
       },
-      child: Scaffold(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(
-          title: Text(l10n.decisionChatTitle),
+      child: GlassScaffold(
+        // 顶栏保持 `BackButton`：离开前的未保存草稿拦截挂在 PopScope 上，
+        // 这里只负责把返回入口铺成青瓷色。
+        appBar: GlassScaffold.buildGlassAppBar(
+          context,
+          title: l10n.decisionChatTitle,
+          leading: BackButton(color: theme.colorScheme.primary),
           actions: [
             Tooltip(
               message: _canSummarize
@@ -280,23 +284,16 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
   }
 
   Widget _buildIntro(AppLocalizationsSimple l10n, ThemeData theme) {
+    final isDark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: Icon(
-              Icons.forum_outlined,
-              size: 15,
-              color: theme.colorScheme.primary,
-            ),
+          const GlassIconBadge(
+            icon: Icons.forum_outlined,
+            size: 28,
+            iconSize: 15,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -304,8 +301,10 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
               key: const Key('decision-chat-intro'),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.06),
+                color: pdPaperSurfaceColor(theme),
                 borderRadius: BorderRadius.circular(14),
+                border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+                boxShadow: AppTheme.paperCardShadow(isDark: isDark),
               ),
               child: Text(
                 l10n.decisionChatIntro,
@@ -324,11 +323,9 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
   Widget _buildEntry(ThemeData theme, _ChatEntry entry, int index) {
     final isUser = entry.role == 'user';
     final isDark = theme.brightness == Brightness.dark;
-    final bubbleColor = isUser
-        ? theme.colorScheme.primary
-        : (isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor);
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
+    // 用户气泡是印泥青瓷；AI 气泡是半透暖纸，读作一张递回来的稿纸。
+    final bubbleColor =
+        isUser ? theme.colorScheme.primary : pdPaperSurfaceColor(theme);
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(
       height: 1.65,
       color: isUser ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface,
@@ -356,7 +353,9 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
                   bottomLeft: Radius.circular(isUser ? 14 : 4),
                   bottomRight: Radius.circular(isUser ? 4 : 14),
                 ),
-                border: isUser ? null : Border.all(color: borderColor),
+                border: isUser
+                    ? null
+                    : Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
               ),
               // 用户消息保持纯文本；AI 回复按 Markdown 渲染且可选中复制。
               child: isUser
@@ -453,17 +452,15 @@ class _DecisionChatScreenState extends State<DecisionChatScreen> {
     String? configError,
   ) {
     final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor =
-        isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final borderColor =
-        isDark ? AppTheme.darkDividerColor : AppTheme.dividerColor;
     final busy = _sending || _summarizing;
     final inputEnabled = configError == null && !busy;
 
     return Container(
       decoration: BoxDecoration(
-        color: surfaceColor,
-        border: Border(top: BorderSide(color: borderColor)),
+        // 半透纸面 + 发丝上边：对话滚到输入区时从纸面下穿过，而不是被硬切。
+        color: (isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor)
+            .withValues(alpha: 0.94),
+        border: Border(top: AppTheme.hairlineBorder(isDark)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(

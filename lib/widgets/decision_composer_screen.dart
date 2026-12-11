@@ -11,6 +11,7 @@ import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/decision_audit_panel.dart';
 import 'package:inkpaper/widgets/decision_chat_screen.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -240,11 +241,12 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
         }
         navigator.pop();
       },
-      child: Scaffold(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(
+      child: GlassScaffold(
+        appBar: GlassScaffold.buildGlassAppBar(
+          context,
           // 保存只保留底部唯一主按钮，顶栏不再重复第二颗。
-          title: Text(l10n.decisionCreate),
+          title: l10n.decisionCreate,
+          leading: BackButton(color: theme.colorScheme.primary),
         ),
         body: SafeArea(
           top: false,
@@ -279,24 +281,38 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
             ),
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton.icon(
-                key: const Key('decision-save-button'),
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check, size: 18),
-                label: Text(l10n.save),
+        // 底部提交区：半透纸面 + 发丝上边，表单从纸下滚过。
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            color: (theme.brightness == Brightness.dark
+                    ? AppTheme.darkCardColor
+                    : AppTheme.surfaceColor)
+                .withValues(alpha: 0.94),
+            border: Border(
+              top: AppTheme.hairlineBorder(
+                theme.brightness == Brightness.dark,
+              ),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  key: const Key('decision-save-button'),
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check, size: 18),
+                  label: Text(l10n.save),
+                ),
               ),
             ),
           ),
@@ -373,15 +389,19 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
     AppLocalizationsSimple l10n,
   ) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final toneStyle = PrincipleDecisionPalette.resolve(
+      theme,
+      PrincipleDecisionSemanticTone.primary,
+    );
     return Container(
       key: const Key('decision-audit-summary'),
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.06),
+        color: pdPaperSurfaceColor(theme),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.25),
-        ),
+        border: Border.fromBorderSide(BorderSide(color: toneStyle.border)),
+        boxShadow: AppTheme.paperCardShadow(isDark: isDark),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -389,18 +409,19 @@ class _DecisionComposerScreenState extends State<DecisionComposerScreen> {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.fact_check_outlined,
-                size: 15,
-                color: theme.colorScheme.primary,
+              GlassIconBadge(
+                icon: Icons.fact_check_outlined,
+                color: toneStyle.foreground,
+                size: 22,
+                iconSize: 12,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   l10n.decisionAuditTitle,
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.primary,
+                    color: toneStyle.foreground,
                   ),
                 ),
               ),

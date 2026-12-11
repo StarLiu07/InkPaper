@@ -13,6 +13,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/principle_decision_helper.dart';
 import 'package:inkpaper/widgets/decision_composer_screen.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/principle_decision_ui.dart';
 import 'package:inkpaper/widgets/principle_editor_sheet.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
@@ -387,7 +388,6 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
-    final theme = Theme.of(context);
     final now = _now;
     final pendingCount = _pendingDecisionCount;
     final overdueCount = _decisions.where((data) => data.isOverdue(now)).length;
@@ -395,100 +395,156 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
         ? l10n.decisionsTabWithCount(pendingCount)
         : l10n.decisionsTab;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: theme.scaffoldBackgroundColor,
-      drawer: const Sidebar(),
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          key: const Key('principles-decisions-drawer-button'),
-          icon: const Icon(Icons.menu),
-          tooltip: l10n.drawerOpenTooltip,
-          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+    return GlassPaperBackdrop(
+      child: SizedBox.expand(
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: Colors.transparent,
+          drawer: const Sidebar(),
+          appBar: _buildGlassAppBar(l10n, decisionsLabel, overdueCount),
+          body: _buildBody(l10n, now, overdueCount),
+          floatingActionButton: _buildCreateFab(l10n),
         ),
-        title: Text(
-          l10n.principlesDecisions,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+
+  /// 透明顶栏：零阴影、零 surfaceTint，底纹从状态栏一直透到导航栏。
+  PreferredSizeWidget _buildGlassAppBar(
+    AppLocalizationsSimple l10n,
+    String decisionsLabel,
+    int overdueCount,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    return GlassScaffold.buildGlassAppBar(
+      context,
+      title: l10n.principlesDecisions,
+      leading: IconButton(
+        key: const Key('principles-decisions-drawer-button'),
+        icon: Icon(Icons.menu_rounded, size: 22, color: accent),
+        tooltip: l10n.drawerOpenTooltip,
+        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+      ),
+      actions: [
+        IconButton(
+          key: const Key('principles-decisions-search-toggle'),
+          onPressed: _toggleSearch,
+          tooltip: _searchExpanded ? l10n.close : l10n.search,
+          color: theme.colorScheme.onSurfaceVariant,
+          icon: Icon(
+            _searchExpanded ? Icons.search_off_rounded : Icons.search_rounded,
           ),
         ),
-        actions: [
-          IconButton(
-            key: const Key('principles-decisions-search-toggle'),
-            onPressed: _toggleSearch,
-            tooltip: _searchExpanded ? l10n.close : l10n.search,
-            color: theme.colorScheme.onSurfaceVariant,
-            icon: Icon(_searchExpanded ? Icons.search_off : Icons.search),
+        const SizedBox(width: 8),
+      ],
+      bottom: _buildTabSwitcher(l10n, decisionsLabel, overdueCount),
+    );
+  }
+
+  /// 顶部分栏：两枚青瓷玻璃胶囊，取代带底线指示器的 `TabBar`。
+  PreferredSizeWidget _buildTabSwitcher(
+    AppLocalizationsSimple l10n,
+    String decisionsLabel,
+    int overdueCount,
+  ) {
+    final theme = Theme.of(context);
+    final index = _tabController.index;
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(52),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: GlassLayerScope(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GlassPill(
+                  key: const Key('principles-tab'),
+                  inExistingLayer: true,
+                  minHeight: 36,
+                  label: l10n.principlesTab,
+                  selected: index == 0,
+                  onTap: () => _tabController.animateTo(0),
+                ),
+                const SizedBox(width: 8),
+                GlassPill(
+                  key: const Key('decisions-tab'),
+                  inExistingLayer: true,
+                  minHeight: 36,
+                  label: decisionsLabel,
+                  selected: index == 1,
+                  onTap: () => _tabController.animateTo(1),
+                  trailing: overdueCount > 0
+                      ? Semantics(
+                          label: l10n.decisionStatusOverdue,
+                          child: Icon(
+                            Icons.circle,
+                            key: const Key('decisions-tab-overdue-dot'),
+                            size: 8,
+                            color: PrincipleDecisionPalette.resolve(
+                              theme,
+                              PrincipleDecisionSemanticTone.error,
+                            ).foreground,
+                          ),
+                        )
+                      : null,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 8),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorSize: TabBarIndicatorSize.tab,
-          indicator: UnderlineTabIndicator(
-            borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
-            borderRadius: BorderRadius.circular(2),
-            insets: const EdgeInsets.symmetric(horizontal: 40),
-          ),
-          labelStyle: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-          unselectedLabelStyle: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w500,
-          ),
-          tabs: [
-            Tab(key: const Key('principles-tab'), text: l10n.principlesTab),
-            Tab(
-              key: const Key('decisions-tab'),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(decisionsLabel),
-                  if (overdueCount > 0) ...[
-                    const SizedBox(width: 8),
-                    Semantics(
-                      label: l10n.decisionStatusOverdue,
-                      child: Icon(
-                        Icons.circle,
-                        key: const Key('decisions-tab-overdue-dot'),
-                        size: 8,
-                        color: PrincipleDecisionPalette.resolve(
-                          theme,
-                          PrincipleDecisionSemanticTone.error,
-                        ).foreground,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+        ),
+      ),
+    );
+  }
+
+  /// 青瓷印泥胶囊主按钮：青瓷底 + 胶囊形 + 青瓷淡投影，读作一枚盖在纸上的印。
+  Widget _buildCreateFab(AppLocalizationsSimple l10n) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = AppTheme.buttonBackgroundColor(isDark: isDark);
+    final foreground = AppTheme.buttonForegroundColor(isDark: isDark);
+    final isPrinciple = _tabController.index == 0;
+    return Padding(
+      padding: const EdgeInsets.only(right: 4, bottom: 4),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: [
+            BoxShadow(
+              color: accent.withValues(alpha: isDark ? 0.32 : 0.26),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
-      ),
-      body: _buildBody(l10n, now, overdueCount),
-      floatingActionButton: FloatingActionButton.extended(
-        key: Key(
-          _tabController.index == 0
-              ? 'principle-create-fab'
-              : 'decision-create-fab',
-        ),
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        onPressed: _tabController.index == 0
-            ? () => unawaited(_createPrinciple())
-            : () => unawaited(_createDecision()),
-        icon: const Icon(Icons.add),
-        label: Text(
-          _tabController.index == 0
-              ? l10n.principleCreate
-              : l10n.decisionCreate,
+        child: FilledButton.icon(
+          key: Key(
+            isPrinciple ? 'principle-create-fab' : 'decision-create-fab',
+          ),
+          onPressed: isPrinciple
+              ? () => unawaited(_createPrinciple())
+              : () => unawaited(_createDecision()),
+          style: FilledButton.styleFrom(
+            backgroundColor: accent,
+            foregroundColor: foreground,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            minimumSize: const Size(0, 52),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            elevation: 0,
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.1,
+            ),
+          ),
+          icon: const Icon(Icons.add_rounded, size: 20),
+          label: Text(
+            isPrinciple ? l10n.principleCreate : l10n.decisionCreate,
+          ),
         ),
       ),
     );
@@ -613,19 +669,24 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
   }
 
   /// 单行横向可滚的状态筛选条，避免 Wrap 折出孤儿行。
+  ///
+  /// 整条只有一层 [GlassLayerScope]：多枚胶囊共用一次背景采样，滑动时不再
+  /// 每颗胶囊各读一遍屏幕。
   Widget _buildFilterStrip({required List<Widget> children}) {
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            for (var index = 0; index < children.length; index++) ...[
-              if (index > 0) const SizedBox(width: 8),
-              children[index],
+        child: GlassLayerScope(
+          child: Row(
+            children: [
+              for (var index = 0; index < children.length; index++) ...[
+                if (index > 0) const SizedBox(width: 8),
+                children[index],
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1347,7 +1408,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     }
   }
 
-  /// 无黑框、无对勾的紧凑筛选胶囊：选中用青瓷淡底与淡边，不抢主 CTA。
+  /// 轻盈筛选胶囊：选中用青瓷玻璃高光与青瓷字，不抢主 CTA。
   Widget _filterPill({
     required Key key,
     required String label,
@@ -1357,66 +1418,33 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final selectedTextColor =
-        isDark ? AppTheme.primaryLightColor : AppTheme.primaryDarkColor;
-    final idleTextColor =
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final idle =
         isDark ? AppTheme.darkTextSecondaryColor : AppTheme.textSecondaryColor;
-    final textColor = selected ? selectedTextColor : idleTextColor;
-    final countColor = textColor.withValues(alpha: selected ? 0.72 : 0.6);
+    final countColor =
+        (selected ? accent : idle).withValues(alpha: selected ? 0.85 : 0.62);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: key,
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: AppTheme.motionFast,
-          curve: AppTheme.motionCurve,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.colorScheme.primary
-                    .withValues(alpha: isDark ? 0.18 : 0.10)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? theme.colorScheme.primary
-                      .withValues(alpha: isDark ? 0.42 : 0.30)
-                  : Colors.transparent,
-              width: 0.75,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: textColor,
-                  letterSpacing: 0,
-                ),
+    return GlassPill(
+      key: key,
+      inExistingLayer: true,
+      minHeight: 34,
+      borderRadius: 999,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      label: label,
+      selected: selected,
+      onTap: onTap,
+      trailing: count > 0
+          ? Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: countColor,
+                letterSpacing: 0,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-              if (count > 0) ...[
-                const SizedBox(width: 5),
-                Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: countColor,
-                    letterSpacing: 0,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+            )
+          : null,
     );
   }
 }
