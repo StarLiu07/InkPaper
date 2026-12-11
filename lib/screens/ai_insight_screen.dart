@@ -9,10 +9,10 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/insight_history_screen.dart';
 import 'package:inkpaper/services/ai_insight_service.dart';
 import 'package:inkpaper/services/insight_history_service.dart';
-import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/insight_text_spans.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/glass_accordion.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/insight_live_output.dart';
 import 'package:inkpaper/widgets/insight_reasoning_panel.dart';
 import 'package:inkpaper/widgets/insight_source_sheet.dart';
@@ -43,10 +43,10 @@ enum _InsightRange {
 ///
 /// 和「问笔记」是互补的：问笔记要用户先有问题，洞察不需要——它主动找模式。
 ///
-/// 视觉按 flomo 5.5.5 实测（activity_ai_insight.xml / item_insight_template_card）：
-/// 页面底 #F9F9F9、卡片纯白 12dp 圆角无描边、大标题 21sp、次要文字 #949494、
-/// 模板一行一条（图标 36dp 槽 + 标题描述 + 箭头）、行间距 8、主按钮 48 高。
-/// 唯一不抄的是玻璃——纯色底上真玻璃只会发灰（LESSONS §5.5）。
+/// 视觉走 Glass-Paper：整页铺在 [GlassPaperBackdrop] 的素纸晕染上，顶栏透明
+/// 无 elevation，纸纹从状态栏一路延到结果页；视角胶囊用 [GlassAccordion]，
+/// 范围 / 历史 / 新建视角这类长列表行用轻量纸卡（[PaperSurfaceCard]），只有
+/// 报告顶部的总结卡付得起真玻璃（[GlassPanel]）。
 class AiInsightScreen extends StatefulWidget {
   const AiInsightScreen({super.key});
 
@@ -55,13 +55,10 @@ class AiInsightScreen extends StatefulWidget {
 }
 
 class _AiInsightScreenState extends State<AiInsightScreen> {
-  // ── 视觉 token（对齐 flomo 实测值）────────────────────────────────
+  // ── 视觉 token ────────────────────────────────────────────────
   static const _pagePadding = EdgeInsets.fromLTRB(16, 8, 16, 40);
-  static const _cardRadius = 12.0;
   static const _rowGap = 8.0;
-
-  /// 行首图标占位：对齐 flomo 模板行的 36dp 图标槽。
-  static const _iconSlot = 36.0;
+  static const _rowHeight = 52.0;
   static const _switchDuration = Duration(milliseconds: 240);
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -279,13 +276,6 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final showResult = _result != null || _generating || _error != null;
     // 结果页是「洞察页里的第二层」，不是独立页面：系统返回应该退回视角
     // 列表，而不是一路退到笔记列表。生成中不拦——用户想中断就让他走。
@@ -297,70 +287,61 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
           _backToPicker();
         }
       },
-      child: Scaffold(
-        key: _scaffoldKey,
-        backgroundColor: backgroundColor,
-        drawer: const Sidebar(),
-        drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
-        appBar: AppBar(
-          backgroundColor: backgroundColor,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          automaticallyImplyLeading: false,
-          leading: IconButton(
-            icon: Icon(Icons.menu_rounded, color: iconColor),
-            onPressed: _openDrawer,
-            tooltip: '菜单',
-          ),
-          centerTitle: true,
-          title: Text(
-            l10n?.aiInsight ?? 'AI 洞察',
-            style: TextStyle(
-              color: textColor,
-              fontWeight: FontWeight.w600,
-              fontSize: 18,
+      // 底纹铺在 Scaffold 外面：纸纹从状态栏一直延到结果页 / 生成页 /
+      // 错误页，AppBar 与正文之间不再有硬切缝。
+      child: GlassPaperBackdrop(
+        child: SizedBox.expand(
+          child: Scaffold(
+            key: _scaffoldKey,
+            backgroundColor: Colors.transparent,
+            drawer: const Sidebar(),
+            drawerEdgeDragWidth: MediaQuery.of(context).size.width * 0.2,
+            appBar: GlassScaffold.buildGlassAppBar(
+              context,
+              title: l10n?.aiInsight ?? 'AI 洞察',
+              showMenuButton: true,
+              onMenuPressed: _openDrawer,
+              actions: [
+                if (showResult)
+                  IconButton(
+                    tooltip: '返回',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: _backToPicker,
+                  ),
+                const SizedBox(width: 4),
+              ],
             ),
-          ),
-          actions: [
-            if (showResult)
-              IconButton(
-                tooltip: '返回',
-                icon: Icon(Icons.close_rounded, color: iconColor),
-                onPressed: _backToPicker,
+            body: AnimatedSwitcher(
+              duration: _switchDuration,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              // 进出两页叠在一起做交叉淡入，避免切换瞬间页面高度塌一下
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topCenter,
+                children: [...previous, if (current != null) current],
               ),
-            const SizedBox(width: 4),
-          ],
-        ),
-        body: AnimatedSwitcher(
-          duration: _switchDuration,
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          // 进出两页叠在一起做交叉淡入，避免切换瞬间页面高度塌一下
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.topCenter,
-            children: [...previous, if (current != null) current],
-          ),
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.02),
-                end: Offset.zero,
-              ).animate(animation),
-              child: child,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.02),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: KeyedSubtree(
+                // 生成中 → 结果也算一次切换，重新渐入一遍
+                key: ValueKey(
+                  showResult
+                      ? (_generating
+                          ? 'gen'
+                          : (_error != null ? 'error' : 'result'))
+                      : 'picker',
+                ),
+                child: showResult ? _buildResultArea(l10n) : _buildPicker(l10n),
+              ),
             ),
-          ),
-          child: KeyedSubtree(
-            // 生成中 → 结果也算一次切换，重新渐入一遍
-            key: ValueKey(
-              showResult
-                  ? (_generating
-                      ? 'gen'
-                      : (_error != null ? 'error' : 'result'))
-                  : 'picker',
-            ),
-            child: showResult ? _buildResultArea(l10n) : _buildPicker(l10n),
           ),
         ),
       ),
@@ -371,62 +352,60 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final muted = colorScheme.onSurfaceVariant;
-    // 纯色底上的胶囊玻璃只会发灰：先铺一层素纸底纹（中心渐隐细方格 +
-    // 极淡青瓷晕染），落在背面的折射才有内容可采。
-    return GlassPaperBackdrop(
-      child: ListView(
-        padding: _pagePadding,
-        children: [
-          // 分析范围 + 历史入口并排：历史是「回顾已经发生过的事」，
-          // 和范围选择同属「这次看哪些」的上下文，放在一行里不打断列表。
-          Row(
-            children: [
-              Expanded(child: _buildScopeRow(l10n)),
-              const SizedBox(width: 8),
-              _buildHistoryEntry(),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Text(
-            l10n?.aiInsightPickLens ?? '选择一个视角，开始洞察',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontSize: 21,
-              height: 1.25,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '同一个你，换个视角看，会得出不同的结论。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 12.5,
-              height: 1.5,
-              color: muted.withValues(alpha: 0.85),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (_loadingLenses)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else ...[
-            _buildLensAccordion(l10n),
-            const SizedBox(height: _rowGap),
-            _buildAddLensRow(l10n),
-            const SizedBox(height: 20),
-            Text(
-              '长按视角可以查看或修改它的提示词。',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 11.5,
-                color: muted.withValues(alpha: 0.7),
-              ),
-            ),
+    // 底纹已由外层 [GlassPaperBackdrop] 铺满整页，这里只排内容：胶囊落在
+    // 纸面上，背面才有可折射的纸纹。
+    return ListView(
+      padding: _pagePadding,
+      children: [
+        // 分析范围 + 历史入口并排：历史是「回顾已经发生过的事」，
+        // 和范围选择同属「这次看哪些」的上下文，放在一行里不打断列表。
+        Row(
+          children: [
+            Expanded(child: _buildScopeRow(l10n)),
+            const SizedBox(width: 8),
+            _buildHistoryEntry(),
           ],
+        ),
+        const SizedBox(height: 24),
+        Text(
+          l10n?.aiInsightPickLens ?? '选择一个视角，开始洞察',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontSize: 21,
+            height: 1.25,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '同一个你，换个视角看，会得出不同的结论。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontSize: 12.5,
+            height: 1.5,
+            color: muted.withValues(alpha: 0.85),
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (_loadingLenses)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else ...[
+          _buildLensAccordion(l10n),
+          const SizedBox(height: _rowGap),
+          _buildAddLensRow(l10n),
+          const SizedBox(height: 20),
+          Text(
+            '长按视角可以查看或修改它的提示词。',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 11.5,
+              color: muted.withValues(alpha: 0.7),
+            ),
+          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -461,20 +440,11 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
   }
 
   /// 视角图标：青瓷淡底圆徽章，让图标在玻璃上有自己的落点。
-  Widget _buildLensBadge(InsightLens lens) {
-    final isDark = _isDark;
-    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
-        shape: BoxShape.circle,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Icon(lens.icon.icon, size: 12, color: accent),
-      ),
-    );
-  }
+  Widget _buildLensBadge(InsightLens lens) => GlassIconBadge(
+        icon: lens.icon.icon,
+        size: 20,
+        iconSize: 12,
+      );
 
   /// 展开后的卡片内容：名称、描述、署名与范围，以及「开始洞察」。
   Widget _buildLensCardBody(InsightLens lens, AppLocalizationsSimple? l10n) {
@@ -560,64 +530,30 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
 
   /// 青瓷主色胶囊按钮；生成中禁用，避免重复触发同样的报告。
   Widget _buildStartInsightButton(InsightLens lens) {
-    final isDark = _isDark;
-    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return FilledButton(
+    return GlassPrimaryButton(
+      label: '开始洞察',
       onPressed: _generating ? null : () => _generate(lens),
-      style: FilledButton.styleFrom(
-        backgroundColor: accent,
-        foregroundColor: isDark ? AppTheme.darkBackgroundColor : Colors.white,
-        disabledBackgroundColor: accent.withValues(alpha: 0.35),
-        disabledForegroundColor: Colors.white.withValues(alpha: 0.7),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        minimumSize: const Size(0, 34),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: const StadiumBorder(),
-        textStyle: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.1,
-        ),
-      ),
-      child: const Text('开始洞察'),
     );
   }
 
-  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
-
-  /// 卡片底：浅色用纸面，深色用卡片色。不用 surfaceContainerHighest ——
-  /// 深色下它偏蓝，和纸墨的中性灰不是一回事。
-  Color get _cardFill =>
-      _isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-
-  List<BoxShadow> get _cardShadow => AppTheme.paperCardShadow(isDark: _isDark);
-
-  /// 所有行共用的白卡外壳：12dp 圆角 + 极浅阴影，点按有水波纹。
+  /// 所有行共用的纸卡外壳：16dp 圆角 + 发丝描边，点按有水波纹。
+  ///
+  /// 用 [PaperSurfaceCard] 而不是真玻璃：这几行在长列表里，背景读回会把
+  /// 滚动拖成掉帧。
   Widget _rowCard({
     required Widget child,
     required VoidCallback? onTap,
     VoidCallback? onLongPress,
   }) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _cardFill,
-        borderRadius: BorderRadius.circular(_cardRadius),
-        boxShadow: _cardShadow,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(_cardRadius),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(_cardRadius),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: child,
-        ),
-      ),
+    return PaperSurfaceCard(
+      padding: EdgeInsets.zero,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: child,
     );
   }
 
-  /// 范围选择：flomo 的分组设置行（一行、右侧当前值 + 箭头）。
+  /// 范围选择：一行、右侧当前值 + 箭头。
   /// 不用一排 ChoiceChip —— 四个选项在小屏会折成两排，视觉很碎。
   Widget _buildScopeRow(AppLocalizationsSimple? l10n) {
     final theme = Theme.of(context);
@@ -625,13 +561,17 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     return _rowCard(
       onTap: _generating ? null : () => _showRangePicker(l10n),
       child: SizedBox(
-        height: 52,
+        height: _rowHeight,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Icon(Icons.tune_rounded, size: 16, color: muted),
-              const SizedBox(width: 8),
+              const GlassIconBadge(
+                icon: Icons.tune_rounded,
+                size: 20,
+                iconSize: 12,
+              ),
+              const SizedBox(width: 6),
               Text(
                 l10n?.aiInsightScope ?? '分析范围',
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -639,12 +579,18 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              const Spacer(),
-              Text(
-                _range.label(l10n),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontSize: 14,
-                  color: muted,
+              // 窄屏（320dp）下右侧当前值会比剩余空间长，用 Expanded 右对齐
+              // 并允许省略，而不是让整行溢出。
+              Expanded(
+                child: Text(
+                  _range.label(l10n),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    color: muted,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
@@ -662,10 +608,9 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
   /// 不值得；点进去看就是了。
   Widget _buildHistoryEntry() {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
     return SizedBox(
       width: 88,
-      height: 52,
+      height: _rowHeight,
       child: _rowCard(
         onTap: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
@@ -675,8 +620,12 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.history_rounded, size: 16, color: muted),
-            const SizedBox(width: 8),
+            const GlassIconBadge(
+              icon: Icons.history_rounded,
+              size: 20,
+              iconSize: 12,
+            ),
+            const SizedBox(width: 6),
             Text(
               '历史',
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -691,24 +640,34 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
   }
 
   Future<void> _showRangePicker(AppLocalizationsSimple? l10n) async {
-    final picked = await showModalBottomSheet<_InsightRange>(
+    final picked = await showGlassBottomSheet<_InsightRange>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) {
-        final primaryColor = Theme.of(sheetContext).colorScheme.primary;
+        final theme = Theme.of(sheetContext);
+        final accent = theme.colorScheme.primary;
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final range in _InsightRange.values)
-                ListTile(
-                  title: Text(range.label(l10n)),
-                  trailing: _range == range
-                      ? Icon(Icons.check_rounded, color: primaryColor)
-                      : null,
-                  onTap: () => Navigator.of(sheetContext).pop(range),
+          // GlassSheetSurface 的纸面是 DecoratedBox：ListTile 的水波必须在它之上
+          // 才能看见，所以这里自带一层透明 Material，别删。
+          child: Material(
+            color: Colors.transparent,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GlassSectionHeader(
+                  title: l10n?.aiInsightScope ?? '分析范围',
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                 ),
-            ],
+                for (final range in _InsightRange.values)
+                  ListTile(
+                    title: Text(range.label(l10n)),
+                    trailing: _range == range
+                        ? Icon(Icons.check_rounded, color: accent)
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop(range),
+                  ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         );
       },
@@ -723,35 +682,35 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     final muted = theme.colorScheme.onSurfaceVariant;
     return _rowCard(
       onTap: () => _editLensDialog(l10n),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-        child: Row(
-          children: [
-            SizedBox(
-              width: _iconSlot,
-              child: Icon(
-                Icons.add_rounded,
+      child: SizedBox(
+        height: _rowHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              const GlassIconBadge(
+                icon: Icons.add_rounded,
                 size: 20,
-                color: muted.withValues(alpha: 0.5),
+                iconSize: 12,
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                l10n?.aiInsightNewLens ?? '新建视角',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: muted,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  l10n?.aiInsightNewLens ?? '新建视角',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: muted,
+                  ),
                 ),
               ),
-            ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: muted.withValues(alpha: 0.45),
-            ),
-          ],
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: muted.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -946,30 +905,35 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
 
   Future<void> _showLensMenu(InsightLens lens) async {
     final l10n = AppLocalizationsSimple.of(context);
-    final action = await showModalBottomSheet<String>(
+    final action = await showGlassBottomSheet<String>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.code_rounded),
-              title: Text(l10n?.aiInsightViewPrompt ?? '查看提示词'),
-              onTap: () => Navigator.of(sheetContext).pop('view'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: Text(l10n?.aiInsightEditPrompt ?? '编辑提示词'),
-              onTap: () => Navigator.of(sheetContext).pop('edit'),
-            ),
-            if (!lens.builtIn)
+        // GlassSheetSurface 的纸面是 DecoratedBox：ListTile 的水波必须在它之上
+        // 才能看见，所以这里自带一层透明 Material，别删。
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded),
-                title: const Text('删除这个视角'),
-                onTap: () => Navigator.of(sheetContext).pop('delete'),
+                leading: const Icon(Icons.code_rounded),
+                title: Text(l10n?.aiInsightViewPrompt ?? '查看提示词'),
+                onTap: () => Navigator.of(sheetContext).pop('view'),
               ),
-          ],
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(l10n?.aiInsightEditPrompt ?? '编辑提示词'),
+                onTap: () => Navigator.of(sheetContext).pop('edit'),
+              ),
+              if (!lens.builtIn)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: const Text('删除这个视角'),
+                  onTap: () => Navigator.of(sheetContext).pop('delete'),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -995,7 +959,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
   }
 
   Future<void> _showPromptDialog(InsightLens lens) async {
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('${lens.name} · 提示词'),
@@ -1029,7 +993,7 @@ class _AiInsightScreenState extends State<AiInsightScreen> {
     final promptController = TextEditingController(text: lens?.prompt ?? '');
     var saving = false;
 
-    final saved = await showDialog<bool>(
+    final saved = await showGlassDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(

@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/insight_history_service.dart';
-import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/insight_text_spans.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/note_timestamp_format.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/insight_reasoning_panel.dart';
 import 'package:inkpaper/widgets/insight_source_sheet.dart';
 import 'package:inkpaper/widgets/insight_summary_card.dart';
@@ -59,34 +59,12 @@ class _InsightHistoryScreenState extends State<InsightHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_rounded, color: iconColor),
-          onPressed: () => Navigator.of(context).pop(),
-          tooltip: '返回',
-        ),
-        centerTitle: true,
-        title: Text(
-          '洞察历史',
-          style: TextStyle(
-            color: textColor,
-            fontWeight: FontWeight.w600,
-            fontSize: 18,
-          ),
-        ),
+    // 整页铺在同一张素纸上：底纹由 [GlassScaffold] 负责，顶栏透明，
+    // 列表从状态栏下面直接浮在纸面上。
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: '洞察历史',
       ),
       body: _buildBody(),
     );
@@ -157,87 +135,74 @@ class _HistoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final muted = theme.colorScheme.onSurfaceVariant;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkCardColor : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: isDark
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.035),
-                  blurRadius: 12,
-                  offset: const Offset(0, 2),
+    return PaperSurfaceCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: GlassIconBadge(
+                  icon: Icons.auto_awesome_rounded,
+                  size: 20,
+                  iconSize: 12,
                 ),
-              ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        // 有标题就用标题：六份「逆向思考」堆在一起，光看视角名
-                        // 完全分不出哪份是哪份。
-                        entry.title.isEmpty ? entry.lensName : entry.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontSize: 15,
-                          height: 1.35,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      formatNoteTimestamp(entry.createdAt),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 11.5,
-                        color: muted.withValues(alpha: 0.7),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  entry.preview,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  // 有标题就用标题：六份「逆向思考」堆在一起，光看视角名
+                  // 完全分不出哪份是哪份。
+                  entry.title.isEmpty ? entry.lensName : entry.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    height: 1.65,
-                    color: muted.withValues(alpha: 0.95),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 15,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  [
-                    // 标题就是视角名时不再重复一遍
-                    if (entry.title.isNotEmpty) entry.lensName,
-                    entry.scopeLabel,
-                    '${entry.noteCount} 条笔记',
-                  ].join(' · '),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 11,
-                    color: muted.withValues(alpha: 0.6),
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                formatNoteTimestamp(entry.createdAt),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 11.5,
+                  color: muted.withValues(alpha: 0.7),
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            entry.preview,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              height: 1.65,
+              color: muted.withValues(alpha: 0.95),
             ),
           ),
-        ),
+          const SizedBox(height: 10),
+          Text(
+            [
+              // 标题就是视角名时不再重复一遍
+              if (entry.title.isNotEmpty) entry.lensName,
+              entry.scopeLabel,
+              '${entry.noteCount} 条笔记',
+            ].join(' · '),
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 11,
+              color: muted.withValues(alpha: 0.6),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -285,7 +250,7 @@ class _InsightReportScreenState extends State<InsightReportScreen> {
   }
 
   Future<void> _delete() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('删除这份洞察？'),
@@ -315,45 +280,21 @@ class _InsightReportScreenState extends State<InsightReportScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDarkMode = theme.brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
-    final iconColor =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_rounded, color: iconColor),
-          onPressed: () => Navigator.of(context).pop(),
-          tooltip: '返回',
-        ),
-        centerTitle: true,
-        title: Text(
-          _entry?.lensName ?? '洞察',
-          style: TextStyle(
-            color: textColor,
-            fontWeight: FontWeight.w600,
-            fontSize: 18,
-          ),
-        ),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: _entry?.lensName ?? '洞察',
         actions: [
           if (_entry != null)
             IconButton(
               tooltip: '复制',
-              icon: Icon(Icons.copy_rounded, color: iconColor),
+              icon: const Icon(Icons.copy_rounded),
               onPressed: _copy,
             ),
           if (_entry != null)
             IconButton(
               tooltip: '删除',
-              icon: Icon(Icons.delete_outline_rounded, color: iconColor),
+              icon: const Icon(Icons.delete_outline_rounded),
               onPressed: _delete,
             ),
           const SizedBox(width: 4),
