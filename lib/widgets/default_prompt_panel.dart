@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 
 /// 「查看系统默认提示词」折叠面板。
@@ -33,67 +35,79 @@ class _DefaultPromptPanelState extends State<DefaultPromptPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final textColor = theme.colorScheme.onSurface;
     final secondaryColor = textColor.withValues(alpha: 0.68);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ListTile(
-          visualDensity: menuListDensity,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          leading: Icon(Icons.article_outlined, color: secondaryColor),
-          title: Text(
-            AppLocalizationsSimple.of(context)?.defaultSystemPrompt ??
-                '查看系统默认提示词',
-            style: theme.textTheme.bodyMedium,
-          ),
-          trailing: Icon(
-            _expanded ? Icons.expand_less : Icons.expand_more,
-            color: secondaryColor,
-          ),
-          onTap: () => setState(() => _expanded = !_expanded),
-        ),
-        if (_expanded)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: textColor.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(8),
+    return PaperSurfaceCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            visualDensity: menuListDensity,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            leading: const GlassIconBadge(icon: Icons.article_outlined),
+            title: Text(
+              AppLocalizationsSimple.of(context)?.defaultSystemPrompt ??
+                  '查看系统默认提示词',
+              style: theme.textTheme.bodyMedium,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SelectableText(
-                  widget.prompt.trim(),
-                  style:
-                      TextStyle(fontSize: 12, height: 1.55, color: textColor),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  widget.replacedBy,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.4,
-                    color: secondaryColor,
+            trailing: Icon(
+              _expanded ? Icons.expand_less : Icons.expand_more,
+              color: secondaryColor,
+            ),
+            onTap: () => setState(() => _expanded = !_expanded),
+          ),
+          if (_expanded) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(
+                height: 0.75,
+                child: ColoredBox(color: AppTheme.hairlineColor(isDark)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(
+                    widget.prompt.trim(),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.55,
+                      color: textColor,
+                    ),
                   ),
-                ),
-                if (widget.note != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 10),
                   Text(
-                    widget.note!,
+                    widget.replacedBy,
                     style: TextStyle(
                       fontSize: 11,
                       height: 1.4,
                       color: secondaryColor,
                     ),
                   ),
+                  if (widget.note != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.note!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        color: secondaryColor,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 }

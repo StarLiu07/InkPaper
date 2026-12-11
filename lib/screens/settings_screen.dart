@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -9,16 +10,10 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
-    final theme = Theme.of(context);
-    final surface = theme.colorScheme.surface;
-    return Scaffold(
-      backgroundColor: surface,
-      appBar: AppBar(
-        leading: CloseButton(onPressed: () => context.pop()),
-        title: Text(l10n?.settings ?? '设置'),
-        centerTitle: true,
-        scrolledUnderElevation: 0,
-        backgroundColor: surface,
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.settings ?? '设置',
       ),
       body: SafeArea(
         top: false,
@@ -26,7 +21,7 @@ class SettingsScreen extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
                 MenuSection(
                   title: l10n?.settingsGeneral ?? '通用',

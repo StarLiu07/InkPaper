@@ -13,6 +13,7 @@ import 'package:inkpaper/services/interface_font_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:provider/provider.dart';
 
@@ -25,7 +26,6 @@ class PreferencesScreen extends StatelessWidget {
     final config = provider.appConfig;
     final l10n = AppLocalizationsSimple.of(context);
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final hiddenCount = provider.hiddenHomeTags.length;
     final isEnglish = l10n?.locale.languageCode == 'en';
 
@@ -83,21 +83,12 @@ class PreferencesScreen extends StatelessWidget {
       0: isEnglish ? 'All notes' : '全部',
     };
 
-    return Scaffold(
-      backgroundColor: colors.surface,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: ResponsiveUtils.isDesktop(context)
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => context.pop(),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              ),
-        title: Text(l10n?.preferences ?? '偏好设置'),
-        centerTitle: true,
-        scrolledUnderElevation: 0,
-        backgroundColor: colors.surface,
+    return GlassScaffold(
+      // 桌面端没有可返回的上一页，不凭空给一枚返回键。
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.preferences ?? '偏好设置',
+        implyBack: !ResponsiveUtils.isDesktop(context),
       ),
       body: SafeArea(
         top: false,
@@ -105,7 +96,7 @@ class PreferencesScreen extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
                 MenuSection(
                   title: l10n?.appearance ?? '外观',
@@ -380,7 +371,7 @@ class PreferencesScreen extends StatelessWidget {
         var draft = selected;
         var busy = false;
         // 用结果包裹值，区分取消弹窗和选择「跟随系统」的 null。
-        final choice = await showDialog<({T value})>(
+        final choice = await showGlassDialog<({T value})>(
           context: context,
           builder: (dialogContext) => StatefulBuilder(
             builder: (context, setDialogState) {
@@ -494,15 +485,13 @@ class PreferencesScreen extends StatelessWidget {
                     if (error case final message?)
                       Text(message, style: TextStyle(color: colors.error)),
                     if (preview != null)
-                      Container(
-                        margin: const EdgeInsets.only(top: 12),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest
-                              .withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(12),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: PaperSurfaceCard(
+                          borderRadius: 12,
+                          padding: const EdgeInsets.all(12),
+                          child: preview(draft),
                         ),
-                        child: preview(draft),
                       ),
                   ],
                 ),

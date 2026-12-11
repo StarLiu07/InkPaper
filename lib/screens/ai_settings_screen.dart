@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
@@ -11,6 +10,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/default_prompt_panel.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:provider/provider.dart';
 
@@ -94,24 +94,14 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     final appConfig = appProvider.appConfig;
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
-    final theme = Theme.of(context);
-    final surface = theme.colorScheme.surface;
     final isDesktop = ResponsiveUtils.isDesktop(context);
 
-    return Scaffold(
-      backgroundColor: surface,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: isDesktop
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => context.pop(),
-              ),
-        title: Text(l10n.aiSettings),
-        centerTitle: true,
-        scrolledUnderElevation: 0,
-        backgroundColor: surface,
+    return GlassScaffold(
+      // 桌面端没有可返回的上一页，不凭空给一枚返回键。
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n.aiSettings,
+        implyBack: !isDesktop,
         actions: [
           IconButton(
             icon: const Icon(Icons.help_outline),
@@ -131,7 +121,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
                 MenuSection(
                   title: l10n.aiFeatures,
@@ -352,9 +342,18 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     int minLines = 1,
     int maxLines = 1,
   }) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final hairline = AppTheme.hairlineColor(isDark);
+    final radius = BorderRadius.circular(12);
+    OutlineInputBorder outline(Color color, {double width = 0.75}) =>
+        OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: color, width: width),
+        );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: TextField(
         controller: controller,
         readOnly: readOnly,
@@ -369,7 +368,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
           hintText: hint,
           alignLabelWithHint: maxLines > 1,
           prefixIcon: Icon(icon, size: 20),
-          prefixIconColor: colors.onSurface.withValues(alpha: 0.68),
+          prefixIconColor: theme.colorScheme.onSurface.withValues(alpha: 0.68),
           suffixIcon: toggleVisibility == null
               ? (readOnly
                   ? const Icon(Icons.lock_outline_rounded, size: 18)
@@ -387,21 +386,14 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   onPressed: toggleVisibility,
                 ),
           filled: true,
-          fillColor: colors.onSurface.withValues(alpha: 0.04),
+          fillColor: isDark
+              ? AppTheme.darkSurfaceRaisedColor.withValues(alpha: 0.7)
+              : AppTheme.surfaceSubtleColor.withValues(alpha: 0.7),
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: colors.primary),
-          ),
+          border: outline(hairline),
+          enabledBorder: outline(hairline),
+          focusedBorder: outline(accent, width: 1.2),
         ),
       ),
     );
@@ -414,7 +406,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     String Function(String)? description,
   }) {
     var draft = selected;
-    return showDialog<String>(
+    return showGlassDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -499,7 +491,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 
   // 显示常用模型示例底部对话框
   void _showModelSelector(BuildContext context) {
-    showDialog<void>(
+    showGlassDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(_text('常用模型示例', 'Model examples')),
@@ -808,17 +800,14 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
       (_text('服务端返回', 'Response'), message),
     ];
 
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor:
-            isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         title: Text(
           _text('连接失败', 'Connection failed'),
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w600,
-            color: textColor,
           ),
         ),
         content: SingleChildScrollView(
@@ -912,7 +901,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   }
 
   void _showIflytekSetupGuide() {
-    showDialog(
+    showGlassDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(_text('讯飞语音识别对接教程', 'iFlytek Setup Guide')),
@@ -945,7 +934,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   }
 
   void _showFAQDialog() {
-    showDialog<void>(
+    showGlassDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(_text('AI 配置说明', 'AI setup')),
@@ -1088,7 +1077,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
               keyboardType: TextInputType.multiline,
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: DefaultPromptPanel(
                 prompt: AIInsightEngine.defaultContinuationPrompt,
                 replacedBy: _text(
@@ -1101,7 +1090,6 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
             _settingsField(
               context,
               icon: Icons.event_note_outlined,
@@ -1113,7 +1101,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
               keyboardType: TextInputType.multiline,
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: DefaultPromptPanel(
                 prompt: PeriodicReviewService.defaultSystemPrompt(
                   ReviewPeriod.week,
