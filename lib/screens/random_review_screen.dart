@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/services/random_review_selector_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
@@ -38,6 +39,10 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   final Random _random = Random();
 
   List<Note> _reviewNotes = [];
+
+  /// 每次抽签自增。较慢的旧请求回来后发现编号已经变了，就不能再覆盖新
+  /// 设置/新批次的结果；页面销毁后同样靠 [mounted] 拦住 setState。
+  int _reviewLoadRequestId = 0;
 
   /// 牌堆的下标与切卡动画由控制器统一管理：底部按钮与手势共用一条路径。
   final RandomReviewDeckController _deckController =
@@ -127,58 +132,97 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     Set<String> excludeIds = const <String>{},
   }) async {
     final appProvider = Provider.of<AppProvider>(context, listen: false);
+    final requestId = ++_reviewLoadRequestId;
+
+    // 先把这批抽签用的设置快照下来：加载途中用户在设置面板里改了时间范围
+    // 或标签，新请求会拿到自己的快照并按 requestId 抢占，旧请求回来时不再
+    // 用新设置去解释旧候选。
+    final reviewDays = _reviewDays;
+    final reviewCount = _reviewCount;
+    final selectedTags = Set<String>.of(_selectedTags);
+    final customRange = _customRange;
+    final customStart = customRange == null
+        ? null
+        : DateTime(
+            customRange.start.year,
+            customRange.start.month,
+            customRange.start.day,
+          );
+    // 区间选择器给的是自然日，右边界要挪到次日 0 点，否则最后一天整天被排除
+    final customEnd = customRange == null
+        ? null
+        : DateTime(
+            customRange.end.year,
+            customRange.end.month,
+            customRange.end.day + 1,
+          );
+    final random = _random;
+
+    // 「那年今日」是独立 I/O，和候选抽签并发跑；它有自己的缓存，失败时
+    // 空横条不影响本批。
+    final onThisDayFuture = _loadOnThisDayNotes(appProvider);
 
     // 必须查库拿全量。
     //
     // 首页的 appProvider.notes 是 50 条一页的**分页缓存**，没滑到过的老笔记
     // 根本不在内存里；只从它里面抽，「时间范围 365 天」和「全部」没区别，
     // 抽出来的永远是最近那一批——用户反馈的「怎么看都是最近的」就是这个。
-    // active_notes 视图已排除软删，这里再按 isNormal 去掉归档。
-    List<Note> allNotes;
+    //
+    // 但整库构造 Note 只是为了抽 1~50 张：这里先读窄列候选（id / displayTime，
+    // 标签筛选时再加正文与 tags），抽中后按 id 回库还原完整笔记。
+    List<Note> selectedNotes;
     try {
-      allNotes = (await appProvider.databaseService.getNotes())
-          .where((note) => note.isNormal)
-          .toList();
+      final candidates =
+          await appProvider.databaseService.getRandomReviewCandidates(
+        includeTagFields: selectedTags.isNotEmpty,
+      );
+      final picked =
+          RandomReviewSelectorService.selectWhere<RandomReviewCandidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        // 真库候选已把正文 #标签并入 tags（正文不回传）；假库/旧候选
+        // 若带 content，选择器仍按原来的「存储标签 ∪ 正文标签」口径补扫。
+        contentOf: (candidate) => candidate.content ?? '',
+        tagsOf: (candidate) => candidate.tags,
+        reviewDays: reviewDays,
+        customStart: customStart,
+        customEnd: customEnd,
+        reviewCount: reviewCount,
+        selectedTags: selectedTags,
+        excludeIds: excludeIds,
+        random: random,
+      );
+      final hydrated = await appProvider.databaseService.getNotesByIds(
+        picked.map((candidate) => candidate.id),
+      );
+      final byId = <String, Note>{for (final note in hydrated) note.id: note};
+      selectedNotes = <Note>[];
+      for (final candidate in picked) {
+        final note = byId[candidate.id];
+        if (note != null) {
+          selectedNotes.add(note);
+        }
+      }
     } on Object catch (e) {
-      debugPrint('RandomReview: 全量查询失败，退回已加载的缓存: $e');
-      allNotes = appProvider.notes;
+      debugPrint('RandomReview: 候选查询失败，退回已加载的缓存: $e');
+      // 库挂了时退回首页缓存；口径与改造前一致（这里不再额外筛归档）。
+      selectedNotes = RandomReviewSelectorService.select(
+        notes: appProvider.notes,
+        reviewDays: reviewDays,
+        customStart: customStart,
+        customEnd: customEnd,
+        reviewCount: reviewCount,
+        selectedTags: selectedTags,
+        excludeIds: excludeIds,
+        random: random,
+      );
     }
 
-    // 🕰️ 往年同月同日的笔记：独立成顶部的「那年今日」横条，不占用本批名额
-    var onThisDayNotes = const <Note>[];
-    try {
-      onThisDayNotes = await appProvider.loadNotesOnThisDay();
-    } on Object catch (e) {
-      debugPrint('RandomReview: 加载那年今日失败: $e');
-    }
-    if (!mounted) {
+    final onThisDayNotes = await onThisDayFuture;
+    if (!mounted || requestId != _reviewLoadRequestId) {
       return;
     }
-
-    final customRange = _customRange;
-    final selectedNotes = RandomReviewSelectorService.select(
-      notes: allNotes,
-      reviewDays: _reviewDays,
-      // 区间选择器给的是自然日，右边界要挪到次日 0 点，否则最后一天整天被排除
-      customStart: customRange == null
-          ? null
-          : DateTime(
-              customRange.start.year,
-              customRange.start.month,
-              customRange.start.day,
-            ),
-      customEnd: customRange == null
-          ? null
-          : DateTime(
-              customRange.end.year,
-              customRange.end.month,
-              customRange.end.day + 1,
-            ),
-      reviewCount: _reviewCount,
-      selectedTags: _selectedTags,
-      excludeIds: excludeIds,
-      random: _random,
-    );
 
     setState(() {
       _reviewNotes = selectedNotes;
@@ -189,6 +233,15 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     });
     // 清掉上一批没播完的切卡动画。
     _deckController.reset();
+  }
+
+  Future<List<Note>> _loadOnThisDayNotes(AppProvider appProvider) async {
+    try {
+      return await appProvider.loadNotesOnThisDay();
+    } on Object catch (e) {
+      debugPrint('RandomReview: 加载那年今日失败: $e');
+      return const <Note>[];
+    }
   }
 
   /// 换一批：整批换掉（AppBar 的「换一批」、空态与完成态共用同一条路径）
