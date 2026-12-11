@@ -8,6 +8,8 @@ import 'package:inkpaper/services/app_info_service.dart';
 import 'package:inkpaper/services/update_check_diagnostics.dart';
 import 'package:inkpaper/services/update_check_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/responsive_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/menu_list.dart';
 import 'package:inkpaper/widgets/update_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,82 +32,48 @@ class AboutScreen extends StatelessWidget {
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    return Scaffold(
-      backgroundColor:
-          isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor,
-      appBar: AppBar(
-        backgroundColor: isDarkMode
-            ? AppTheme.darkBackgroundColor
-            : AppTheme.backgroundColor,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          AppLocalizationsSimple.of(context)?.aboutUs ?? '关于 InkPaper',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500),
-        ),
-        centerTitle: true,
+    final l10n = AppLocalizationsSimple.of(context);
+    final bodyStyle = TextStyle(
+      fontSize: 15,
+      height: 1.6,
+      color: secondaryTextColor,
+    );
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.aboutUs ?? '关于 InkPaper',
       ),
       body: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 16),
         child: Column(
           children: [
+            _buildHero(context),
+
             // 应用介绍
             _buildSection(
-              isDarkMode: isDarkMode,
-              margin: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              context,
+              icon: Icons.info_outline,
+              title: l10n?.aboutInkPaper ?? '关于InkPaper',
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        color: secondaryTextColor,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppLocalizationsSimple.of(context)?.aboutInkPaper ??
-                            '关于InkPaper',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: secondaryTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
                   Text(
-                    AppLocalizationsSimple.of(context)?.appIntroduction ??
+                    l10n?.appIntroduction ??
                         'InkPaper 是一款本地优先的 Android 笔记应用。笔记、标签和附件都保存在你自己的手机上，不需要账号，也不会自己联网；需要备份或换设备时，可以导出加密 ZIP 或同步到 WebDAV。',
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: secondaryTextColor,
-                    ),
+                    style: bodyStyle,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text(
-                    AppLocalizationsSimple.of(context)?.technicalDetails ??
+                    l10n?.technicalDetails ??
                         '当前只发布 Android 版本。应用提供富文本式编辑、Markdown 渲染、图片、标签、搜索、提醒、随机回顾、WebDAV 备份、导入导出和可选 AI 功能。',
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: secondaryTextColor,
-                    ),
+                    style: bodyStyle,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text(
-                    AppLocalizationsSimple.of(context)?.securityCommitment ??
+                    l10n?.securityCommitment ??
                         '笔记、标签和附件都保存在这台手机上，卸载或清除数据会一并删除；WebDAV 备份与 AI 相关配置由你主动设置，只有你自己打开的联网功能才会发请求。',
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: secondaryTextColor,
-                    ),
+                    style: bodyStyle,
                   ),
                 ],
               ),
@@ -113,44 +81,22 @@ class AboutScreen extends StatelessWidget {
 
             // 核心功能
             _buildSection(
-              isDarkMode: isDarkMode,
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              context,
+              icon: Icons.star_outline,
+              title: l10n?.coreFeaturesTitle ?? '核心功能',
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.star_outline,
-                        color: secondaryTextColor,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppLocalizationsSimple.of(context)?.coreFeaturesTitle ??
-                            '核心功能',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: secondaryTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
                   Text(
-                    AppLocalizationsSimple.of(context)?.appTechDescription ??
+                    l10n?.appTechDescription ??
                         '这些是当前版本已经开放的主要能力。全部数据都在本机数据库里，备份与恢复通过本地 ZIP 或 WebDAV 完成。',
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: secondaryTextColor,
-                    ),
+                    style: bodyStyle,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
+                    spacing: 10,
+                    runSpacing: 10,
                     children: [
                       _buildFeatureTag(
                         context,
@@ -164,76 +110,62 @@ class AboutScreen extends StatelessWidget {
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.markdownSupport ??
-                            'Markdown支持',
+                        l10n?.markdownSupport ?? 'Markdown支持',
                         Icons.code,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)
-                                ?.intelligentTagSystem ??
-                            '层级标签',
+                        l10n?.intelligentTagSystem ?? '层级标签',
                         Icons.local_offer_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.fullTextSearch ??
-                            '全文搜索',
+                        l10n?.fullTextSearch ?? '全文搜索',
                         Icons.search_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)
-                                ?.randomReviewFeature ??
-                            '随机回顾',
+                        l10n?.randomReviewFeature ?? '随机回顾',
                         Icons.shuffle_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.dataStatistics ??
-                            '数据统计',
+                        l10n?.dataStatistics ?? '数据统计',
                         Icons.analytics_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.realtimeSync ??
-                            '本地优先',
+                        l10n?.realtimeSync ?? '本地优先',
                         Icons.sync_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.localEncryption ??
-                            '本地加密',
+                        l10n?.localEncryption ?? '本地加密',
                         Icons.security_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.multiTheme ??
-                            '多主题切换',
+                        l10n?.multiTheme ?? '多主题切换',
                         Icons.palette_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.offlineUse ??
-                            '离线使用',
+                        l10n?.offlineUse ?? '离线使用',
                         Icons.cloud_off_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.dataExport ??
-                            '数据导出',
+                        l10n?.dataExport ?? '数据导出',
                         Icons.download_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.imageManagement ??
-                            '图片管理',
+                        l10n?.imageManagement ?? '图片管理',
                         Icons.image_outlined,
                       ),
                       _buildFeatureTag(
                         context,
-                        AppLocalizationsSimple.of(context)?.privateDeployment ??
-                            '私有化部署',
+                        l10n?.privateDeployment ?? '私有化部署',
                         Icons.cloud_outlined,
                       ),
                     ],
@@ -244,62 +176,41 @@ class AboutScreen extends StatelessWidget {
 
             // 联系方式
             _buildSection(
-              isDarkMode: isDarkMode,
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              context,
+              icon: Icons.phone_outlined,
+              title: l10n?.contactUs ?? '联系我们',
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Text(
+                    l10n?.contactMessage ??
+                        '我们非常重视用户的反馈和建议。如果您有任何问题、意见或合作意向，请随时与我们联系。',
+                    style: bodyStyle,
+                  ),
+                  const SizedBox(height: 14),
+                  PaperGroupContainer(
+                    dividerInset: 56,
                     children: [
-                      Icon(
-                        Icons.phone_outlined,
-                        color: secondaryTextColor,
-                        size: 20,
+                      _buildContactItem(
+                        icon: Icons.email_outlined,
+                        label: l10n?.emailAddress ?? '电子邮件',
+                        value: AppConfig.supportEmail,
+                        onTap: () => context.push('/feedback'),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppLocalizationsSimple.of(context)?.contactUs ?? '联系我们',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: secondaryTextColor,
-                        ),
+                      _buildContactItem(
+                        icon: Icons.code_outlined,
+                        label: l10n?.openSourceRepo ?? '开源仓库',
+                        value: AppConfig.githubRepo,
+                        onTap: () => _launchURL(AppConfig.githubRepo),
+                      ),
+                      _buildContactItem(
+                        icon: Icons.feedback_outlined,
+                        label: l10n?.feedback ?? '意见反馈',
+                        value: '问题和建议直达',
+                        onTap: () => context.push('/feedback'),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.contactMessage ??
-                        '我们非常重视用户的反馈和建议。如果您有任何问题、意见或合作意向，请随时与我们联系。',
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: secondaryTextColor,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _buildContactItem(
-                    icon: Icons.email_outlined,
-                    label: AppLocalizationsSimple.of(context)?.emailAddress ??
-                        '电子邮件',
-                    value: AppConfig.supportEmail,
-                    onTap: () => context.push('/feedback'),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildContactItem(
-                    icon: Icons.code_outlined,
-                    label: AppLocalizationsSimple.of(context)?.openSourceRepo ??
-                        '开源仓库',
-                    value: AppConfig.githubRepo,
-                    onTap: () => _launchURL(AppConfig.githubRepo),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildContactItem(
-                    icon: Icons.feedback_outlined,
-                    label:
-                        AppLocalizationsSimple.of(context)?.feedback ?? '意见反馈',
-                    value: '问题和建议直达',
-                    onTap: () => context.push('/feedback'),
                   ),
                 ],
               ),
@@ -313,43 +224,116 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
-  /// 纸墨卡片：表面色 + hairline 描边；内部透明 Material 承接 ListTile 的水波纹。
-  Widget _buildSection({
-    required bool isDarkMode,
+  /// 应用英雄区：真液态玻璃卡，落在素纸晕染上才有可折射的纸纹。
+  Widget _buildHero(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
+    final secondaryTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final logoSize = ResponsiveUtils.responsiveIconSize(context, 56);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+      child: GlassPanel(
+        padding: const EdgeInsets.all(18),
+        shadows: isDarkMode ? const <BoxShadow>[] : AppTheme.paperCardShadow(),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: logoSize,
+                height: logoSize,
+                cacheWidth:
+                    (logoSize * 2 * MediaQuery.devicePixelRatioOf(context))
+                        .round(),
+                fit: BoxFit.contain,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppConfig.appName,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    AppConfig.getFullVersionInfo(),
+                    style: TextStyle(fontSize: 12.5, color: secondaryTextColor),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 轻量纸卡分区：真玻璃只留给英雄区，长页面滚动时不读回整屏背景。
+  Widget _buildSection(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
     required EdgeInsets margin,
     required Widget child,
-  }) =>
-      Container(
-        margin: margin,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
-          boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+  }) {
+    final titleColor = Theme.of(context).colorScheme.onSurface;
+    return Padding(
+      padding: margin,
+      child: PaperSurfaceCard(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                GlassIconBadge(icon: icon, size: 28, iconSize: 16),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      color: titleColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            child,
+          ],
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: child,
-          ),
-        ),
-      );
+      ),
+    );
+  }
 
   Widget _buildFeatureTag(BuildContext context, String label, IconData icon) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final fill = isDarkMode
-        ? AppTheme.darkSurfaceRaisedColor
-        : AppTheme.surfaceSubtleColor;
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
     final textColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: fill,
+        color: isDarkMode
+            ? AppTheme.darkSurfaceRaisedColor.withValues(alpha: 0.7)
+            : AppTheme.surfaceSubtleColor.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
+        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -357,13 +341,13 @@ class AboutScreen extends StatelessWidget {
           Icon(
             icon,
             size: 14,
-            color: textColor,
+            color: accent,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 7),
           Text(
             label,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 13.5,
               fontWeight: FontWeight.w500,
               color: textColor,
             ),
