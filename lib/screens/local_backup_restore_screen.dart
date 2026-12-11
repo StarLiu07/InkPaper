@@ -16,6 +16,7 @@ import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -183,36 +184,22 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
-    final textColor =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final unselectedColor = isDarkMode
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          '本地备份/恢复',
-          style: TextStyle(color: textColor),
-        ),
-        elevation: 0,
-        backgroundColor: cardColor,
-        iconTheme: IconThemeData(
-          color: isDarkMode
-              ? AppTheme.darkTextPrimaryColor
-              : AppTheme.textPrimaryColor,
-        ),
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: '本地备份/恢复',
         bottom: TabBar(
           controller: _tabController,
           labelColor: iconColor,
           unselectedLabelColor: unselectedColor,
           indicatorColor: iconColor,
+          dividerColor: AppTheme.hairlineColor(isDarkMode),
           tabs: [
             Tab(text: AppLocalizationsSimple.of(context)?.exportTab ?? '导出备份'),
             Tab(text: AppLocalizationsSimple.of(context)?.importTab ?? '导入恢复'),
@@ -220,7 +207,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
           ],
         ),
       ),
-      backgroundColor: backgroundColor,
       body: TabBarView(
         controller: _tabController,
         children: [
@@ -237,17 +223,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     );
   }
 
-  ShapeBorder _cardShape() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: AppTheme.hairlineColor(isDark)),
-    );
-  }
-
   // 构建数据维护标签页
   Widget _buildMaintenanceTab() => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           // 合并重复、清理孤儿都是纯本地维护，不需要服务器地址。
           // 旧版这里还有「图片离线缓存」卡片，靠 Memos 地址 + 令牌拉附件；
@@ -295,10 +273,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     if (report == null || report.isEmpty) {
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('删除未引用附件'),
         content: Text(
           '将删除 ${report.fileNames.length} 个没有被任何笔记引用的图片文件，'
@@ -368,10 +345,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   }
 
   Future<void> _confirmAndMergeDuplicates() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('合并重复笔记'),
         content: Text(
           '将删除 $_duplicateRemovable 条重复副本，每组保留创建时间最早的那条，'
@@ -425,9 +401,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   // 未引用附件清理卡片
   Widget _buildOrphanCard() {
     final report = _orphanReport;
-    return Card(
-      elevation: 0,
-      shape: _cardShape(),
+    return PaperSurfaceCard(
+      borderRadius: 18,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -505,9 +481,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   }
 
   // 重复笔记清理卡片
-  Widget _buildDuplicateCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildDuplicateCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -619,7 +595,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 构建导出标签页
   Widget _buildExportTab() => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           // 备份信息卡片
           _buildInfoCard(),
@@ -645,7 +621,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 构建导入标签页
   Widget _buildImportTab() => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           // 导入说明卡片
           _buildImportInfoCard(),
@@ -670,9 +646,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       );
 
   // 备份信息卡片
-  Widget _buildInfoCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildInfoCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -711,9 +687,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       );
 
   // 导出选项卡片
-  Widget _buildExportOptionsCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildExportOptionsCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -738,37 +714,23 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: _exportFormats.map((format) {
-                  final isSelected = _selectedExportFormat == format;
-                  return ChoiceChip(
-                    label: Text(format),
-                    selected: isSelected,
-                    onSelected: (selected) {
-                      if (selected) {
+              GlassLayerScope(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _exportFormats.map((format) {
+                    return GlassPill(
+                      inExistingLayer: true,
+                      label: format,
+                      selected: _selectedExportFormat == format,
+                      onTap: () {
                         setState(() {
                           _selectedExportFormat = format;
                         });
-                      }
-                    },
-                    selectedColor:
-                        (Theme.of(context).brightness == Brightness.dark
-                                ? AppTheme.primaryLightColor
-                                : AppTheme.primaryColor)
-                            .withValues(alpha: 0.2),
-                    labelStyle: TextStyle(
-                      // 未选中态不能用写死的黑色：暗夜模式下的暗底 chip 会看不清
-                      color: isSelected
-                          ? (Theme.of(context).brightness == Brightness.dark
-                              ? AppTheme.primaryLightColor
-                              : AppTheme.primaryColor)
-                          : Theme.of(context).colorScheme.onSurface,
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.normal,
-                    ),
-                  );
-                }).toList(),
+                      },
+                    );
+                  }).toList(),
+                ),
               ),
 
               const SizedBox(height: 16),
@@ -827,9 +789,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       );
 
   // 加密选项卡片
-  Widget _buildEncryptionCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildEncryptionCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -923,42 +885,22 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       );
 
   // 导出按钮
-  Widget _buildExportButton() => ElevatedButton(
-        onPressed: _isExporting ? null : _exportData,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryColor,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+  Widget _buildExportButton() => SizedBox(
+        width: double.infinity,
+        child: GlassPrimaryButton(
+          label: _isExporting
+              ? (AppLocalizationsSimple.of(context)?.exporting ?? '导出中...')
+              : (AppLocalizationsSimple.of(context)?.startExportButton ??
+                  '导出备份'),
+          onPressed: _isExporting ? null : _exportData,
+          minimumSize: const Size(0, 46),
         ),
-        child: _isExporting
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.exporting ?? '导出中...',
-                  ),
-                ],
-              )
-            : Text(
-                AppLocalizationsSimple.of(context)?.startExportButton ?? '导出备份',
-              ),
       );
 
   // 导入信息卡片
-  Widget _buildImportInfoCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildImportInfoCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1036,9 +978,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       );
 
   // 导入选项卡片
-  Widget _buildImportOptionsCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildImportOptionsCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1097,9 +1039,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       );
 
   // 导入历史卡片
-  Widget _buildImportHistoryCard() => Card(
-        elevation: 0,
-        shape: _cardShape(),
+  Widget _buildImportHistoryCard() => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1175,18 +1117,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(
-        backgroundColor: (Theme.of(context).brightness == Brightness.dark
-                ? AppTheme.primaryLightColor
-                : AppTheme.primaryColor)
-            .withValues(alpha: 0.12),
-        child: Icon(
-          formatIcon,
-          color: Theme.of(context).brightness == Brightness.dark
-              ? AppTheme.primaryLightColor
-              : AppTheme.primaryColor,
-        ),
-      ),
+      leading: GlassIconBadge(icon: formatIcon),
       title: Text(history['source'] as String),
       subtitle: Text(
         '$formattedDate · 导入 ${history['count']} 条笔记 · $format',
@@ -1195,37 +1126,16 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   }
 
   // 导入按钮
-  Widget _buildImportButton() => ElevatedButton(
-        onPressed: _isImporting ? null : _showImportOptions,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryColor,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+  Widget _buildImportButton() => SizedBox(
+        width: double.infinity,
+        child: GlassPrimaryButton(
+          label: _isImporting
+              ? (AppLocalizationsSimple.of(context)?.importing ?? '导入中...')
+              : (AppLocalizationsSimple.of(context)?.selectImportMethod ??
+                  '选择导入方式'),
+          onPressed: _isImporting ? null : _showImportOptions,
+          minimumSize: const Size(0, 46),
         ),
-        child: _isImporting
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    AppLocalizationsSimple.of(context)?.importing ?? '导入中...',
-                  ),
-                ],
-              )
-            : Text(
-                AppLocalizationsSimple.of(context)?.selectImportMethod ??
-                    '选择导入方式',
-              ),
       );
 
   // 支持的格式项
@@ -1338,9 +1248,6 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
           Switch(
             value: value,
             onChanged: onChanged,
-            activeThumbColor: Theme.of(context).brightness == Brightness.dark
-                ? AppTheme.primaryLightColor
-                : AppTheme.primaryColor,
           ),
         ],
       );
@@ -1515,7 +1422,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   Future<String?> _askBackupPassword() async {
     final controller = TextEditingController();
     try {
-      return await showDialog<String>(
+      return await showGlassDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
@@ -1550,13 +1457,10 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 显示导入选项
   void _showImportOptions() {
-    showModalBottomSheet(
+    showGlassBottomSheet<void>(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
       builder: (context) => Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1567,9 +1471,9 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             _buildImportOption(
-              icon: Icons.file_copy,
+              icon: Icons.file_copy_rounded,
               title: AppLocalizationsSimple.of(context)?.importFromLocalFile ??
                   '从本地文件导入',
               subtitle: AppLocalizationsSimple.of(context)?.selectBackupFile ??
@@ -1593,18 +1497,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     required VoidCallback onTap,
   }) =>
       ListTile(
-        leading: CircleAvatar(
-          backgroundColor: (Theme.of(context).brightness == Brightness.dark
-                  ? AppTheme.primaryLightColor
-                  : AppTheme.primaryColor)
-              .withValues(alpha: 0.12),
-          child: Icon(
-            icon,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? AppTheme.primaryLightColor
-                : AppTheme.primaryColor,
-          ),
-        ),
+        leading: GlassIconBadge(icon: icon),
         title: Text(title),
         subtitle: Text(subtitle),
         onTap: onTap,
@@ -1793,7 +1686,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   // 显示错误对话框
   void _showErrorDialog(String message) {
     final l10n = AppLocalizationsSimple.of(context);
-    showDialog(
+    showGlassDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n?.errorTitle ?? '错误'),
@@ -1818,7 +1711,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 显示导入成功对话框
   void _showImportSuccessDialog(int count) {
-    showDialog(
+    showGlassDialog(
       context: context,
       builder: (context) => AlertDialog(
         title:
@@ -1838,7 +1731,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   // 显示成功对话框
   // 显示导出选择对话框
-  Future<String?> _showExportChoiceDialog() async => showDialog<String>(
+  Future<String?> _showExportChoiceDialog() async => showGlassDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
@@ -1982,7 +1875,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   // 显示本地保存成功对话框
   void _showLocalSaveSuccessDialog(String fileName, String filePath) {
     final l10n = AppLocalizationsSimple.of(context);
-    showDialog(
+    showGlassDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n?.localSaveSuccessTitle ?? '保存成功'),
@@ -2026,7 +1919,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   // 显示Android保存替代方案对话框
   void _showAndroidSaveAlternativeDialog(String fileName, String filePath) {
     final l10n = AppLocalizationsSimple.of(context);
-    showDialog(
+    showGlassDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n?.fileSavedTitle ?? '文件已保存'),
@@ -2077,7 +1970,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
   }
 
   // 显示保存失败对话框
-  Future<bool?> _showSaveFailedDialog() async => showDialog<bool>(
+  Future<bool?> _showSaveFailedDialog() async => showGlassDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(

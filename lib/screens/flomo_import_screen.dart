@@ -12,6 +12,7 @@ import 'package:inkpaper/services/flomo_import_service.dart';
 import 'package:inkpaper/services/preferences_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -221,10 +222,6 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
-    final cardColor =
-        isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
@@ -238,330 +235,281 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         }
         SnackBarUtils.showInfo(context, _l10n.flomoImportLeaveBlocked);
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title:
-              Text(_l10n.flomoNoteImport, style: TextStyle(color: textColor)),
-          elevation: 0,
-          backgroundColor: cardColor,
-          iconTheme: IconThemeData(
-            color: isDarkMode
-                ? AppTheme.darkTextPrimaryColor
-                : AppTheme.textPrimaryColor,
-          ),
+      child: GlassScaffold(
+        appBar: GlassScaffold.buildGlassAppBar(
+          context,
+          title: _l10n.flomoNoteImport,
         ),
-        backgroundColor: backgroundColor,
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: <Widget>[
-            _buildInfoCard(isDarkMode, cardColor, textColor),
-            const SizedBox(height: 16),
-            _buildSourceCard(isDarkMode, cardColor, textColor),
+            _buildInfoCard(isDarkMode, textColor),
+            const SizedBox(height: 20),
+            _buildSourceCard(isDarkMode, textColor),
             if (_isCacheCopy) ...[
               const SizedBox(height: 16),
-              _buildCacheCopyCard(isDarkMode, cardColor, textColor),
+              _buildCacheCopyCard(isDarkMode, textColor),
             ],
             if (_isStagingSource) ...[
               const SizedBox(height: 16),
-              _buildStagingCard(isDarkMode, cardColor, textColor),
+              _buildStagingCard(isDarkMode, textColor),
             ],
             if (_sourcePath != null) ...[
               const SizedBox(height: 16),
-              _buildOptionsCard(isDarkMode, cardColor, textColor),
+              _buildOptionsCard(isDarkMode, textColor),
             ],
             if (_sourcePath != null && _isPreparing) ...[
               const SizedBox(height: 16),
-              _buildPreparingCard(isDarkMode, cardColor, textColor),
+              _buildPreparingCard(isDarkMode, textColor),
             ],
             if (_prepareError != null) ...[
               const SizedBox(height: 16),
-              _buildPreviewErrorCard(isDarkMode, cardColor),
+              _buildPreviewErrorCard(isDarkMode),
             ],
             if (_plan != null && !_isPreparing) ...[
               const SizedBox(height: 16),
-              _buildPreviewCard(isDarkMode, cardColor, textColor),
+              _buildPreviewCard(isDarkMode, textColor),
             ],
             if (_summary != null) ...[
               const SizedBox(height: 16),
-              _buildResultCard(isDarkMode, cardColor, textColor),
+              _buildResultCard(isDarkMode, textColor),
             ],
             if (_sourcePath != null && _summary == null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               _buildImportButton(isDarkMode),
             ],
-            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  ShapeBorder _cardShape(bool isDarkMode, {Color? borderColor}) =>
-      RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: borderColor ?? AppTheme.hairlineColor(isDarkMode),
-        ),
-      );
-
-  Widget _buildInfoCard(bool isDarkMode, Color cardColor, Color textColor) =>
-      Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(isDarkMode),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
+  Widget _buildInfoCard(bool isDarkMode, Color textColor) => GlassPanel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                const GlassIconBadge(icon: Icons.info_outline_rounded),
+                const SizedBox(width: 10),
+                Text(
+                  _l10n.importInstructions,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${_l10n.flomoImportStep1}\n'
+              '${_l10n.flomoImportStep2}\n'
+              '${_l10n.flomoImportStep3}\n'
+              '${_l10n.flomoImportStep4}\n'
+              '${_l10n.flomoImportStep5}',
+              style: TextStyle(
+                fontSize: 14,
+                color: isDarkMode
+                    ? AppTheme.darkTextSecondaryColor
+                    : AppTheme.textSecondaryColor,
+                height: 1.6,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.warningColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppTheme.warningColor.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
                 children: <Widget>[
-                  Icon(
-                    Icons.info_outline,
-                    color: isDarkMode
-                        ? AppTheme.primaryLightColor
-                        : AppTheme.primaryColor,
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    color: AppTheme.warningColor,
+                    size: 20,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    _l10n.importInstructions,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: textColor,
+                  Expanded(
+                    child: Text(
+                      _l10n.flomoExportWarning,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                '${_l10n.flomoImportStep1}\n'
-                '${_l10n.flomoImportStep2}\n'
-                '${_l10n.flomoImportStep3}\n'
-                '${_l10n.flomoImportStep4}\n'
-                '${_l10n.flomoImportStep5}',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDarkMode
-                      ? AppTheme.darkTextSecondaryColor
-                      : AppTheme.textSecondaryColor,
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.warningColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: AppTheme.warningColor.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    const Icon(
-                      Icons.warning_amber_rounded,
-                      color: AppTheme.warningColor,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _l10n.flomoExportWarning,
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
 
-  Widget _buildSourceCard(bool isDarkMode, Color cardColor, Color textColor) =>
-      Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(isDarkMode),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                _l10n.selectFile,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
+  Widget _buildSourceCard(bool isDarkMode, Color textColor) => PaperSurfaceCard(
+        borderRadius: 18,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              _l10n.selectFile,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (_sourcePath == null) ...<Widget>[
+              Center(
+                child: GlassPrimaryButton(
+                  label: _l10n.selectFlomoExportFolder,
+                  icon: Icons.folder_open_rounded,
+                  onPressed: _isImporting ? null : _selectExportFolder,
+                  minimumSize: const Size(0, 42),
                 ),
               ),
-              const SizedBox(height: 16),
-              if (_sourcePath == null) ...<Widget>[
-                Center(
-                  child: ElevatedButton.icon(
-                    onPressed: _isImporting ? null : _selectExportFolder,
-                    icon: const Icon(Icons.folder_open),
-                    label: Text(_l10n.selectFlomoExportFolder),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDarkMode
+              const SizedBox(height: 4),
+              Center(
+                child: TextButton(
+                  onPressed: _isImporting ? null : _selectHtmlFile,
+                  child: Text(_l10n.selectHtmlFile),
+                ),
+              ),
+            ] else ...<Widget>[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: (isDarkMode
+                          ? AppTheme.primaryLightColor
+                          : AppTheme.primaryColor)
+                      .withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(
+                      Icons.insert_drive_file,
+                      color: isDarkMode
                           ? AppTheme.primaryLightColor
                           : AppTheme.primaryColor,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 12,
-                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Center(
-                  child: TextButton(
-                    onPressed: _isImporting ? null : _selectHtmlFile,
-                    child: Text(_l10n.selectHtmlFile),
-                  ),
-                ),
-              ] else ...<Widget>[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: (isDarkMode
-                            ? AppTheme.primaryLightColor
-                            : AppTheme.primaryColor)
-                        .withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Icon(
-                        Icons.insert_drive_file,
-                        color: isDarkMode
-                            ? AppTheme.primaryLightColor
-                            : AppTheme.primaryColor,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              _sourceFileName ?? '',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: textColor,
-                              ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            _sourceFileName ?? '',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: textColor,
                             ),
-                            if (_sessionId != null)
-                              Text(
-                                _l10n.flomoSourceStagedCopy,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDarkMode
-                                      ? AppTheme.primaryLightColor
-                                      : AppTheme.primaryColor,
-                                ),
-                              ),
-                            if (_plan != null)
-                              Text(
-                                _format(
-                                  _l10n.flomoSourceDraftCount,
-                                  <String, String>{
-                                    'count': '${_plan!.drafts.length}',
-                                  },
-                                ),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDarkMode
-                                      ? AppTheme.darkTextSecondaryColor
-                                      : AppTheme.textSecondaryColor,
-                                ),
-                              ),
-                            const SizedBox(height: 4),
+                          ),
+                          if (_sessionId != null)
                             Text(
-                              _sessionRootPath != null
-                                  ? _format(
-                                      _l10n.flomoStagedPathDiagnostic,
-                                      <String, String>{
-                                        'path': _sessionRootPath!,
-                                      },
-                                    )
-                                  : _format(
-                                      _isCacheCopy
-                                          ? _l10n
-                                              .flomoAttachmentSourceUnreliable
-                                          : _l10n.flomoAttachmentSource,
-                                      <String, String>{
-                                        'path': _attachmentDirectory ?? '',
-                                      },
-                                    ),
+                              _l10n.flomoSourceStagedCopy,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: _isCacheCopy && _sessionRootPath == null
-                                    ? AppTheme.warningColor
-                                    : isDarkMode
-                                        ? AppTheme.darkTextSecondaryColor
-                                        : AppTheme.textSecondaryColor,
+                                color: isDarkMode
+                                    ? AppTheme.primaryLightColor
+                                    : AppTheme.primaryColor,
                               ),
                             ),
-                            if (_sourceRelativePath != null)
-                              Text(
-                                _sourceRelativePath!,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDarkMode
-                                      ? AppTheme.darkTextTertiaryColor
-                                      : AppTheme.textTertiaryColor,
-                                ),
+                          if (_plan != null)
+                            Text(
+                              _format(
+                                _l10n.flomoSourceDraftCount,
+                                <String, String>{
+                                  'count': '${_plan!.drafts.length}',
+                                },
                               ),
-                          ],
-                        ),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDarkMode
+                                    ? AppTheme.darkTextSecondaryColor
+                                    : AppTheme.textSecondaryColor,
+                              ),
+                            ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _sessionRootPath != null
+                                ? _format(
+                                    _l10n.flomoStagedPathDiagnostic,
+                                    <String, String>{
+                                      'path': _sessionRootPath!,
+                                    },
+                                  )
+                                : _format(
+                                    _isCacheCopy
+                                        ? _l10n.flomoAttachmentSourceUnreliable
+                                        : _l10n.flomoAttachmentSource,
+                                    <String, String>{
+                                      'path': _attachmentDirectory ?? '',
+                                    },
+                                  ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: _isCacheCopy && _sessionRootPath == null
+                                  ? AppTheme.warningColor
+                                  : isDarkMode
+                                      ? AppTheme.darkTextSecondaryColor
+                                      : AppTheme.textSecondaryColor,
+                            ),
+                          ),
+                          if (_sourceRelativePath != null)
+                            Text(
+                              _sourceRelativePath!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDarkMode
+                                    ? AppTheme.darkTextTertiaryColor
+                                    : AppTheme.textTertiaryColor,
+                              ),
+                            ),
+                        ],
                       ),
-                      IconButton(
-                        onPressed: _isImporting ? null : _clearSource,
-                        icon: const Icon(Icons.close),
-                        color: AppTheme.errorColor,
-                        tooltip: _l10n.close,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: <Widget>[
-                    TextButton(
-                      onPressed: _isImporting ? null : _selectHtmlFile,
-                      child: Text(_l10n.flomoChangeFile),
                     ),
-                    TextButton(
-                      onPressed: _isImporting ? null : _selectExportFolder,
-                      child: Text(_l10n.flomoChangeFolder),
+                    IconButton(
+                      onPressed: _isImporting ? null : _clearSource,
+                      icon: const Icon(Icons.close),
+                      color: AppTheme.errorColor,
+                      tooltip: _l10n.close,
                     ),
                   ],
                 ),
-              ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: <Widget>[
+                  TextButton(
+                    onPressed: _isImporting ? null : _selectHtmlFile,
+                    child: Text(_l10n.flomoChangeFile),
+                  ),
+                  TextButton(
+                    onPressed: _isImporting ? null : _selectExportFolder,
+                    child: Text(_l10n.flomoChangeFolder),
+                  ),
+                ],
+              ),
             ],
-          ),
+          ],
         ),
       );
 
   Widget _buildCacheCopyCard(
     bool isDarkMode,
-    Color cardColor,
     Color textColor,
   ) =>
-      Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(
-          isDarkMode,
-          borderColor: AppTheme.warningColor.withValues(alpha: 0.35),
-        ),
+      PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -569,12 +517,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Icon(
-                    Icons.warning_amber_rounded,
+                  const GlassIconBadge(
+                    icon: Icons.warning_amber_rounded,
                     color: AppTheme.warningColor,
-                    size: 24,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       _l10n.flomoCachedCopyTitle,
@@ -615,13 +562,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
   /// 目录复制期间的最后状态：暂存完成之前不提供预览，也不允许再次选目录。
   Widget _buildStagingCard(
     bool isDarkMode,
-    Color cardColor,
     Color textColor,
   ) =>
-      Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(isDarkMode),
+      PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -663,11 +608,10 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  Widget _buildOptionsCard(bool isDarkMode, Color cardColor, Color textColor) =>
-      Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(isDarkMode),
+  Widget _buildOptionsCard(bool isDarkMode, Color textColor) =>
+      PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -706,18 +650,17 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 isDarkMode: isDarkMode,
               ),
               const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 8),
+              SizedBox(
+                height: 0.75,
+                child: ColoredBox(
+                  color: AppTheme.hairlineColor(isDarkMode),
+                ),
+              ),
+              const SizedBox(height: 12),
               Row(
                 children: <Widget>[
-                  Icon(
-                    Icons.filter_alt_outlined,
-                    color: isDarkMode
-                        ? AppTheme.primaryLightColor
-                        : AppTheme.primaryColor,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
+                  const GlassIconBadge(icon: Icons.filter_alt_outlined),
+                  const SizedBox(width: 10),
                   Text(
                     _l10n.smartDeduplication,
                     style: TextStyle(
@@ -737,27 +680,31 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                   color: textColor,
                 ),
               ),
-              const SizedBox(height: 4),
-              _buildRadioOption(
-                title: _l10n.autoSkip,
-                subtitle: _l10n.autoSkipDesc,
-                value: DuplicateHandleMode.autoSkip,
-                onChanged: _updateDuplicateMode,
-                isDarkMode: isDarkMode,
+              const SizedBox(height: 10),
+              GlassLayerScope(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: DuplicateHandleMode.values.map((mode) {
+                    return GlassPill(
+                      inExistingLayer: true,
+                      label: _duplicateModeLabel(mode),
+                      selected: _duplicateMode == mode,
+                      onTap: () => _updateDuplicateMode(mode),
+                    );
+                  }).toList(),
+                ),
               ),
-              _buildRadioOption(
-                title: _l10n.askMe,
-                subtitle: _l10n.askMeDesc,
-                value: DuplicateHandleMode.askMe,
-                onChanged: _updateDuplicateMode,
-                isDarkMode: isDarkMode,
-              ),
-              _buildRadioOption(
-                title: _l10n.importAll,
-                subtitle: _l10n.importAllDesc,
-                value: DuplicateHandleMode.importAll,
-                onChanged: _updateDuplicateMode,
-                isDarkMode: isDarkMode,
+              const SizedBox(height: 8),
+              Text(
+                _duplicateModeDescription(_duplicateMode),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: isDarkMode
+                      ? AppTheme.darkTextSecondaryColor
+                      : AppTheme.textSecondaryColor,
+                ),
               ),
             ],
           ),
@@ -766,13 +713,11 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
   Widget _buildPreparingCard(
     bool isDarkMode,
-    Color cardColor,
     Color textColor,
   ) =>
-      Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(isDarkMode),
+      PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -794,13 +739,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  Widget _buildPreviewErrorCard(bool isDarkMode, Color cardColor) => Card(
-        elevation: 0,
-        color: cardColor,
-        shape: _cardShape(
-          isDarkMode,
-          borderColor: AppTheme.errorColor.withValues(alpha: 0.35),
-        ),
+  Widget _buildPreviewErrorCard(bool isDarkMode) => PaperSurfaceCard(
+        borderRadius: 18,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -808,12 +749,13 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Icon(
-                    Icons.error_outline,
+                  const GlassIconBadge(
+                    icon: Icons.error_outline,
                     color: AppTheme.errorColor,
-                    size: 24,
+                    size: 30,
+                    iconSize: 18,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       _l10n.previewFileFailed,
@@ -851,15 +793,14 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         ),
       );
 
-  Widget _buildPreviewCard(bool isDarkMode, Color cardColor, Color textColor) {
+  Widget _buildPreviewCard(bool isDarkMode, Color textColor) {
     final plan = _plan!;
     final l10n = _l10n;
     final previewDrafts = plan.drafts.take(5).toList();
 
-    return Card(
-      elevation: 0,
-      color: cardColor,
-      shape: _cardShape(isDarkMode),
+    return PaperSurfaceCard(
+      borderRadius: 18,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -926,7 +867,13 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             if (previewDrafts.isNotEmpty) ...[
               const SizedBox(height: 8),
               for (final (index, draft) in previewDrafts.indexed) ...<Widget>[
-                if (index > 0) const Divider(),
+                if (index > 0)
+                  SizedBox(
+                    height: 0.75,
+                    child: ColoredBox(
+                      color: AppTheme.hairlineColor(isDarkMode),
+                    ),
+                  ),
                 _buildDraftPreview(draft, textColor, isDarkMode),
               ],
             ],
@@ -1006,7 +953,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     );
   }
 
-  Widget _buildResultCard(bool isDarkMode, Color cardColor, Color textColor) {
+  Widget _buildResultCard(bool isDarkMode, Color textColor) {
     final summary = _summary!;
     final l10n = _l10n;
     final failed = summary.outcome == FlomoImportOutcome.failed ||
@@ -1042,13 +989,9 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
     final retryTarget = _retryTarget;
 
-    return Card(
-      elevation: 0,
-      color: cardColor,
-      shape: _cardShape(
-        isDarkMode,
-        borderColor: accent.withValues(alpha: 0.4),
-      ),
+    return PaperSurfaceCard(
+      borderRadius: 18,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1056,8 +999,13 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(icon, color: accent, size: 26),
-                const SizedBox(width: 8),
+                GlassIconBadge(
+                  icon: icon,
+                  color: accent,
+                  size: 30,
+                  iconSize: 18,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     title,
@@ -1152,7 +1100,13 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
             ],
             if (summary.warnings.isNotEmpty) ...<Widget>[
               const SizedBox(height: 12),
-              const Divider(),
+              SizedBox(
+                height: 0.75,
+                child: ColoredBox(
+                  color: AppTheme.hairlineColor(isDarkMode),
+                ),
+              ),
+              const SizedBox(height: 8),
               Text(
                 l10n.flomoFailureDetails,
                 style: TextStyle(
@@ -1242,8 +1196,18 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor:
               isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
+          foregroundColor:
+              isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.surfaceColor,
+          disabledBackgroundColor:
+              (isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor)
+                  .withValues(alpha: 0.35),
           padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.1,
+          ),
         ),
         child: _isImporting
             ? Row(
@@ -1253,7 +1217,6 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(
-                      color: Colors.white,
                       strokeWidth: 2,
                     ),
                   ),
@@ -1300,68 +1263,33 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
           Switch(
             value: value,
             onChanged: _isImporting ? null : onChanged,
-            activeThumbColor:
-                isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
           ),
         ],
       );
 
-  Widget _buildRadioOption({
-    required String title,
-    required String subtitle,
-    required DuplicateHandleMode value,
-    required ValueChanged<DuplicateHandleMode> onChanged,
-    required bool isDarkMode,
-  }) =>
-      RadioGroup<DuplicateHandleMode>(
-        groupValue: _duplicateMode,
-        onChanged: (selected) {
-          if (selected != null) {
-            onChanged(selected);
-          }
-        },
-        child: InkWell(
-          onTap: _isImporting ? null : () => onChanged(value),
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: <Widget>[
-                Radio<DuplicateHandleMode>(
-                  value: value,
-                  activeColor: isDarkMode
-                      ? AppTheme.primaryLightColor
-                      : AppTheme.primaryColor,
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isDarkMode
-                              ? AppTheme.darkTextSecondaryColor
-                              : AppTheme.textSecondaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+  /// 重复处理模式的胶囊标签。
+  String _duplicateModeLabel(DuplicateHandleMode mode) {
+    switch (mode) {
+      case DuplicateHandleMode.autoSkip:
+        return _l10n.autoSkip;
+      case DuplicateHandleMode.askMe:
+        return _l10n.askMe;
+      case DuplicateHandleMode.importAll:
+        return _l10n.importAll;
+    }
+  }
+
+  /// 当前重复处理模式的一句话说明，只在选中项下方展示。
+  String _duplicateModeDescription(DuplicateHandleMode mode) {
+    switch (mode) {
+      case DuplicateHandleMode.autoSkip:
+        return _l10n.autoSkipDesc;
+      case DuplicateHandleMode.askMe:
+        return _l10n.askMeDesc;
+      case DuplicateHandleMode.importAll:
+        return _l10n.importAllDesc;
+    }
+  }
 
   Widget _buildStatRow(IconData icon, String text, Color color) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1841,7 +1769,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
       return Future<File?>.value(htmlFiles.first);
     }
     final l10n = _l10n;
-    return showDialog<File>(
+    return showGlassDialog<File>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.flomoChooseHtmlTitle),
@@ -1890,7 +1818,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
   Future<void> _showHtmlNotFoundDialog() async {
     final l10n = _l10n;
-    final selectFile = await showDialog<bool>(
+    final selectFile = await showGlassDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.htmlFileNotFoundTitle),
@@ -2289,7 +2217,7 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
   Future<Set<String>?> _askDuplicates(FlomoImportPlan plan) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    return showDialog<Set<String>>(
+    return showGlassDialog<Set<String>>(
       context: context,
       builder: (dialogContext) =>
           _DuplicateConfirmDialog(plan: plan, isDarkMode: isDarkMode),
@@ -2389,7 +2317,10 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: AppTheme.hairlineBorder(isDarkMode),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -2400,7 +2331,7 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
                 alpha: isDarkMode ? 0.16 : 0.12,
               ),
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(16),
+                top: Radius.circular(22),
               ),
             ),
             child: Row(
@@ -2480,13 +2411,25 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
               activeColor: accent,
             ),
           ),
-          const Divider(height: 1),
+          SizedBox(
+            height: 0.75,
+            child: ColoredBox(
+              color: AppTheme.hairlineColor(isDarkMode),
+            ),
+          ),
           Flexible(
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 8),
               itemCount: duplicates.length,
-              separatorBuilder: (context, index) =>
-                  const Divider(height: 1, indent: 60),
+              separatorBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.only(left: 60),
+                child: SizedBox(
+                  height: 0.75,
+                  child: ColoredBox(
+                    color: AppTheme.hairlineColor(isDarkMode),
+                  ),
+                ),
+              ),
               itemBuilder: (context, index) {
                 final candidate = duplicates[index];
                 final draft = _draftsByKey[candidate.sourceKey];
@@ -2564,7 +2507,12 @@ class _DuplicateConfirmDialogState extends State<_DuplicateConfirmDialog> {
               },
             ),
           ),
-          const Divider(height: 1),
+          SizedBox(
+            height: 0.75,
+            child: ColoredBox(
+              color: AppTheme.hairlineColor(isDarkMode),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Row(

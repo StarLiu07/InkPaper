@@ -6,6 +6,7 @@ import 'package:inkpaper/services/weread_sync_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/logger.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -192,7 +193,7 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
   }
 
   Future<void> _resetSyncState() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('重置同步记录？'),
@@ -238,51 +239,29 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
-        isDarkMode ? AppTheme.darkBackgroundColor : Colors.white;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    final cardColor = isDarkMode ? AppTheme.darkCardColor : Colors.grey[50]!;
     final iconColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final l10n = AppLocalizationsSimple.of(context);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new,
-            color: isDarkMode ? Colors.white : null,
-          ),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          l10n?.wereadSync ?? '微信读书笔记同步',
-          style: AppTextStyles.custom(
-            context,
-            17,
-            fontWeight: FontWeight.w600,
-            color: textColor,
-          ),
-        ),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: backgroundColor,
+    return GlassScaffold(
+      appBar: GlassScaffold.buildGlassAppBar(
+        context,
+        title: l10n?.wereadSync ?? '微信读书笔记同步',
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: CircularProgressIndicator(color: iconColor))
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 _buildIntro(context, secondaryTextColor),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 _buildApiKeyCard(
                   context: context,
-                  cardColor: cardColor,
                   textColor: textColor,
                   secondaryTextColor: secondaryTextColor,
                   iconColor: iconColor,
@@ -291,16 +270,13 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
                 const SizedBox(height: 16),
                 _buildSyncOptionsCard(
                   context: context,
-                  cardColor: cardColor,
                   textColor: textColor,
                   secondaryTextColor: secondaryTextColor,
                   iconColor: iconColor,
-                  isDarkMode: isDarkMode,
                 ),
                 const SizedBox(height: 16),
                 _buildStatusCard(
                   context: context,
-                  cardColor: cardColor,
                   textColor: textColor,
                   secondaryTextColor: secondaryTextColor,
                   iconColor: iconColor,
@@ -339,22 +315,20 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
 
   Widget _buildApiKeyCard({
     required BuildContext context,
-    required Color cardColor,
     required Color textColor,
     required Color secondaryTextColor,
     required Color iconColor,
     required bool isDarkMode,
   }) =>
-      _SectionCard(
-        cardColor: cardColor,
-        isDarkMode: isDarkMode,
+      PaperSurfaceCard(
+        borderRadius: 18,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.key_rounded, size: 20, color: iconColor),
-                const SizedBox(width: 8),
+                const GlassIconBadge(icon: Icons.key_rounded),
+                const SizedBox(width: 10),
                 Text(
                   'API Key',
                   style: TextStyle(
@@ -399,18 +373,14 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
                   vertical: 12,
                 ),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(
-                    color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.16)
-                        : Colors.black.withValues(alpha: 0.12),
-                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: AppTheme.hairlineBorder(isDarkMode),
                 ),
               ),
             ),
             if (_keyError != null) ...[
               const SizedBox(height: 8),
-              _buildHint(_keyError!, const Color(0xFFE5484D)),
+              _buildHint(_keyError!, AppTheme.errorColor),
             ],
             if (_keySuccess != null) ...[
               const SizedBox(height: 8),
@@ -419,25 +389,10 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                FilledButton(
+                GlassPrimaryButton(
+                  label: _verifying ? '验证中…' : '保存并验证',
                   onPressed: _verifying ? null : _saveAndVerifyKey,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: iconColor,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 10,
-                    ),
-                  ),
-                  child: _verifying
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('保存并验证'),
+                  minimumSize: const Size(0, 38),
                 ),
                 const SizedBox(width: 8),
                 TextButton(
@@ -455,25 +410,20 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
 
   Widget _buildSyncOptionsCard({
     required BuildContext context,
-    required Color cardColor,
     required Color textColor,
     required Color secondaryTextColor,
     required Color iconColor,
-    required bool isDarkMode,
   }) {
-    final dividerColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.08)
-        : Colors.black.withValues(alpha: 0.06);
-    return _SectionCard(
-      cardColor: cardColor,
-      isDarkMode: isDarkMode,
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final dividerColor = AppTheme.hairlineColor(isDarkMode);
+    return PaperSurfaceCard(
+      borderRadius: 18,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Column(
         children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _autoSync,
-            activeThumbColor: iconColor,
             title: Text(
               '开 App 时自动同步',
               style: TextStyle(
@@ -491,11 +441,16 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
               await _service.setAutoSyncEnabled(value);
             },
           ),
-          Divider(height: 1, color: dividerColor),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: SizedBox(
+              height: 0.75,
+              child: ColoredBox(color: dividerColor),
+            ),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _syncHighlights,
-            activeThumbColor: iconColor,
             title: Text(
               '同步划线',
               style: TextStyle(
@@ -513,11 +468,16 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
               await _service.setHighlightSyncEnabled(value);
             },
           ),
-          Divider(height: 1, color: dividerColor),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: SizedBox(
+              height: 0.75,
+              child: ColoredBox(color: dividerColor),
+            ),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _syncReviews,
-            activeThumbColor: iconColor,
             title: Text(
               '同步笔记（想法 / 点评）',
               style: TextStyle(
@@ -535,11 +495,16 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
               await _service.setReviewSyncEnabled(value);
             },
           ),
-          Divider(height: 1, color: dividerColor),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: SizedBox(
+              height: 0.75,
+              child: ColoredBox(color: dividerColor),
+            ),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _syncFinished,
-            activeThumbColor: iconColor,
             title: Text(
               '同步阅读完成情况',
               style: TextStyle(
@@ -557,11 +522,16 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
               await _service.setFinishedSyncEnabled(value);
             },
           ),
-          Divider(height: 1, color: dividerColor),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: SizedBox(
+              height: 0.75,
+              child: ColoredBox(color: dividerColor),
+            ),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _periodReview,
-            activeThumbColor: iconColor,
             title: Text(
               '同步每周和每月回顾',
               style: TextStyle(
@@ -586,21 +556,18 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
 
   Widget _buildStatusCard({
     required BuildContext context,
-    required Color cardColor,
     required Color textColor,
     required Color secondaryTextColor,
     required Color iconColor,
   }) =>
-      _SectionCard(
-        cardColor: cardColor,
-        isDarkMode: Theme.of(context).brightness == Brightness.dark,
+      GlassPanel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.sync_rounded, size: 20, color: iconColor),
-                const SizedBox(width: 8),
+                const GlassIconBadge(icon: Icons.sync_rounded),
+                const SizedBox(width: 10),
                 Text(
                   '同步状态',
                   style: TextStyle(
@@ -643,28 +610,16 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
             ],
             if (_syncError != null) ...[
               const SizedBox(height: 12),
-              _buildHint(_syncError!, const Color(0xFFE5484D)),
+              _buildHint(_syncError!, AppTheme.errorColor),
             ],
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
+              child: GlassPrimaryButton(
+                label: _syncing ? '同步中…' : '立即同步',
+                icon: _syncing ? null : Icons.download_rounded,
                 onPressed: _syncing ? null : _runSync,
-                style: FilledButton.styleFrom(
-                  backgroundColor: iconColor,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                icon: _syncing
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.download_rounded, size: 18),
-                label: Text(_syncing ? '同步中…' : '立即同步'),
+                minimumSize: const Size(0, 44),
               ),
             ),
           ],
@@ -747,33 +702,4 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
     return '${last.year}-${two(last.month)}-${two(last.day)} '
         '${two(last.hour)}:${two(last.minute)}';
   }
-}
-
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.child,
-    required this.cardColor,
-    required this.isDarkMode,
-    this.padding = const EdgeInsets.all(16),
-  });
-
-  final Widget child;
-  final Color cardColor;
-  final bool isDarkMode;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: cardColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.1)
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-        child: child,
-      );
 }
