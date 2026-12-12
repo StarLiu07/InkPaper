@@ -63,6 +63,36 @@ Widget _wrap(Widget child, {Brightness brightness = Brightness.light}) =>
       ),
     );
 
+/// 窄屏宿主：260dp 侧栏宽度 + 可关闭动效，用于溢出 / 减弱动效回归。
+Widget _wrapNarrow(
+  Widget child, {
+  Brightness brightness = Brightness.light,
+  bool disableAnimations = false,
+}) =>
+    MaterialApp(
+      locale: const Locale('zh'),
+      supportedLocales: const [Locale('zh'), Locale('en')],
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        AppLocalizationsSimple.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: ThemeData(brightness: brightness),
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: const Size(260, 900),
+          disableAnimations: disableAnimations,
+        ),
+        child: Scaffold(
+          body: SizedBox(
+            width: 260,
+            child: SingleChildScrollView(child: child),
+          ),
+        ),
+      ),
+    );
+
 /// 首帧只负责把异步加载的本地化 delegate 推完；这一帧会重建整棵子树，
 /// 计入读数会污染「单次构建」的测量，所以随后单独测一次重建。
 Future<void> _pumpHeatmap(
@@ -426,6 +456,168 @@ void main() {
     // 区间内的格子照常显示真实条数
     expect(_cellTooltip(label.format(singleDay), '1 条笔记'), findsOneWidget);
     expect(_cellTooltip(label.format(doubleDay), '2 条笔记'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HM-08 轻触方格查看当日详情，再点 / 翻页收起，越界淡格不可选', (tester) async {
+    final notes = [
+      _note(id: 'a', content: '今天一', createdAt: today, tags: const []),
+      _note(id: 'b', content: '今天二', createdAt: today, tags: const []),
+    ];
+    final label = DateFormat('yyyy年MM月dd日');
+    final todayLabel = label.format(today);
+
+    await _pumpHeatmap(tester, notes);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsNothing);
+
+    // 轻触有笔记的格子：底部图例切换为当日详情胶囊
+    await tester.tap(_cellTooltip(todayLabel, '2 条笔记'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.text(todayLabel), findsOneWidget);
+    expect(find.text('2 条笔记'), findsOneWidget);
+
+    // 再次点击同格：收起选中态
+    await tester.tap(_cellTooltip(todayLabel, '2 条笔记'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsNothing);
+
+    // 选中后翻页：自动清空
+    await tester.tap(_cellTooltip(todayLabel, '2 条笔记'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsNothing);
+
+    // 回今天，让后面的越界淡格检查从第 0 页开始（Heatmap State 在
+    // 同型重新 pumpWidget 时会复用，_pageOffset 不会自动归零）。
+    await tester.tap(find.text('今'));
+    await tester.pumpAndSettle();
+    expect(find.text('今'), findsNothing);
+
+    // 末周越界淡格：渲染 Tooltip 但点击不触发选中
+    DateTime? rangeEnd;
+    var pages = 0;
+    for (var p = 1; p <= 6; p++) {
+      final candidate = DateTime(today.year, today.month - p * 3 + 1, 0);
+      if (candidate.weekday != DateTime.sunday) {
+        rangeEnd = _day(candidate);
+        pages = p;
+        break;
+      }
+    }
+    expect(rangeEnd, isNotNull, reason: '6 页内必然出现末周溢出的历史区间');
+    final outside = rangeEnd!.add(const Duration(days: 1));
+
+    await _pumpHeatmap(tester, [
+      _note(id: 'o', content: '区间外', createdAt: outside, tags: const []),
+      _note(
+        id: 'i',
+        content: '区间内',
+        createdAt: DateTime(rangeEnd.year, rangeEnd.month),
+        tags: const [],
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < pages; i++) {
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(_cellTooltip(label.format(outside), '0 条笔记'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HM-09 向历史翻页后出现「今」胶囊，一点回到当前区间', (tester) async {
+    final notes = sampleNotes();
+    final counted = _CountingNotes(notes);
+
+    await _pumpHeatmap(tester, counted);
+    final firstPageLabel = _rangeLabelText(tester);
+    expect(find.text('今'), findsNothing);
+
+    counted.resetReads();
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pump();
+    expect(find.text('今'), findsOneWidget);
+    expect(_rangeLabelText(tester), isNot(firstPageLabel));
+    expect(
+      counted.reads,
+      lessThanOrEqualTo(notes.length),
+      reason: '历史页重建也只允许遍历一遍，实际读取 ${counted.reads} 次',
+    );
+
+    // 一键回到最近区间，且仍然只读一遍
+    counted.resetReads();
+    await tester.tap(find.text('今'));
+    await tester.pump();
+    expect(_rangeLabelText(tester), firstPageLabel);
+    expect(find.text('今'), findsNothing);
+    expect(
+      counted.reads,
+      lessThanOrEqualTo(notes.length),
+      reason: '回今天重建也只允许遍历一遍，实际读取 ${counted.reads} 次',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HM-10 减弱动效 + 260dp 窄屏亮暗主题无溢出，动画帧不重读笔记', (tester) async {
+    final notes = sampleNotes();
+
+    // 关闭动效 + 窄屏：亮 / 暗两套主题都必须正常渲染、无溢出异常
+    for (final brightness in const [Brightness.light, Brightness.dark]) {
+      final counted = _CountingNotes(notes);
+      await tester.pumpWidget(
+        _wrapNarrow(
+          Heatmap(notes: counted),
+          brightness: brightness,
+          disableAnimations: true,
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.chevron_left), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+
+      counted.resetReads();
+      await tester.pumpWidget(
+        _wrapNarrow(
+          Heatmap(notes: counted),
+          brightness: brightness,
+          disableAnimations: true,
+        ),
+      );
+      expect(
+        counted.reads,
+        lessThanOrEqualTo(notes.length),
+        reason: '单次构建只允许遍历一遍笔记列表，实际读取 ${counted.reads} 次',
+      );
+    }
+
+    // 动效开启时：水墨入场动画帧不得触发外层 build 重新读笔记。
+    // 主题切换本身会跑一段 AnimatedTheme（会合法地重建一次子树），所以先等
+    // 全部动效落稳，再用翻页重新拉起晕染，只测纯动画帧。
+    final counted = _CountingNotes(notes);
+    await tester.pumpWidget(_wrap(Heatmap(notes: counted)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pump();
+    counted.resetReads();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(
+      counted.reads,
+      0,
+      reason: '翻页晕染动画帧不得重新遍历笔记，实际读取 ${counted.reads} 次',
+    );
+    await tester.pumpAndSettle();
+    expect(counted.reads, 0);
     expect(tester.takeException(), isNull);
   });
 }

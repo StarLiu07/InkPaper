@@ -1852,12 +1852,10 @@ class _SidebarState extends State<Sidebar> {
                             children: [
                               Row(
                                 children: [
-                                  Icon(
-                                    Icons.insights_rounded,
-                                    size: 16,
-                                    color: isDarkMode
-                                        ? AppTheme.darkTextSecondaryColor
-                                        : AppTheme.textSecondaryColor,
+                                  const GlassIconBadge(
+                                    icon: Icons.insights_rounded,
+                                    size: 22,
+                                    iconSize: 13,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
