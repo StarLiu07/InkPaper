@@ -2,10 +2,14 @@
 // 普通路由的主 CurvedAnimation 必须由持有方创建一次并释放，抽屉转场
 // 在同一帧只能挂载一份带 GlobalKey 的路由子树。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/routes/app_router.dart';
+import 'package:inkpaper/routes/sidebar_page.dart';
 
 /// 可计数、可手动驱动的假动画，用来区分转场 widget 自己的监听与
 /// CurvedAnimation 在父动画上注册的状态监听。
@@ -108,7 +112,7 @@ class _IdentifiedPageState extends State<_IdentifiedPage> {
             onPressed: () {
               final router = GoRouter.of(context);
               if (widget.label == 'drawer') {
-                router.push<void>('/detail');
+                unawaited(router.push<void>('/detail'));
               } else {
                 router.pop();
               }
@@ -117,6 +121,57 @@ class _IdentifiedPageState extends State<_IdentifiedPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 记录自己所在路由的 secondaryAnimation：被下一层盖住时，它是否被驱动。
+class _SecondaryAnimationProbe extends StatefulWidget {
+  const _SecondaryAnimationProbe({required this.label, super.key});
+
+  final String label;
+
+  @override
+  State<_SecondaryAnimationProbe> createState() =>
+      _SecondaryAnimationProbeState();
+}
+
+class _SecondaryAnimationProbeState extends State<_SecondaryAnimationProbe> {
+  final List<double> samples = <double>[];
+  Animation<double>? _secondary;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final secondary = ModalRoute.of(context)!.secondaryAnimation!;
+    if (identical(secondary, _secondary)) {
+      return;
+    }
+    _secondary?.removeListener(_record);
+    _secondary = secondary;
+    secondary.addListener(_record);
+    samples
+      ..clear()
+      ..add(secondary.value);
+  }
+
+  void _record() {
+    if (mounted) {
+      samples.add(_secondary!.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _secondary?.removeListener(_record);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.label)),
+      body: Center(child: Text('${widget.label}-probe')),
     );
   }
 }
@@ -486,4 +541,300 @@ void main() {
     expect(restoredState.counter, 2);
     expect(find.text('drawer:2'), findsOneWidget);
   });
+
+  // ---- 侧栏主功能页入口：轻量单层淡入 -------------------------------------
+
+  testWidgets('ROUTE-MOTION-05 侧栏主功能页入口是 128–140ms 单层淡入', (tester) async {
+    final appRouter = AppRouter(AppProvider());
+    final router = appRouter.router;
+    addTearDown(router.dispose);
+
+    late BuildContext pageContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            pageContext = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    for (final path in _sidebarFeaturePaths) {
+      final goRoute = router.configuration.routes
+          .whereType<GoRoute>()
+          .firstWhere((route) => route.path == path);
+      final pageBuilder = goRoute.pageBuilder;
+      expect(pageBuilder, isNotNull, reason: '$path 必须用 pageBuilder');
+
+      final page = pageBuilder!(
+        pageContext,
+        _stateFor(router, path),
+      );
+      final route = page.createRoute(pageContext) as TransitionRoute<void>;
+
+      expect(
+        route.transitionDuration.inMilliseconds,
+        inInclusiveRange(128, 140),
+        reason: '$path 的入场时长属于轻量档',
+      );
+      expect(
+        route.reverseTransitionDuration.inMilliseconds,
+        inInclusiveRange(128, 140),
+        reason: '$path 的返回时长属于轻量档',
+      );
+      expect(
+        route.canTransitionFrom(route),
+        isFalse,
+        reason: '$path 不能驱动上一页的 secondaryAnimation',
+      );
+    }
+  });
+
+  testWidgets('ROUTE-MOTION-06 系统减弱动画时入口转场时长归零', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+
+    final appRouter = AppRouter(AppProvider());
+    final router = appRouter.router;
+    addTearDown(router.dispose);
+
+    late BuildContext pageContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            pageContext = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    expect(MediaQuery.disableAnimationsOf(pageContext), isTrue);
+
+    for (final path in _sidebarFeaturePaths) {
+      final goRoute = router.configuration.routes
+          .whereType<GoRoute>()
+          .firstWhere((route) => route.path == path);
+      final route = goRoute.pageBuilder!(
+        pageContext,
+        _stateFor(router, path),
+      )
+          .createRoute(pageContext) as TransitionRoute<void>;
+
+      expect(
+        route.transitionDuration,
+        Duration.zero,
+        reason: '$path 在减弱动画下必须瞬切',
+      );
+    }
+  });
+
+  testWidgets('ROUTE-MOTION-07 入口淡入不驱动上一页 secondaryAnimation', (tester) async {
+    final homeKey = GlobalKey();
+    final featureKey = GlobalKey();
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          pageBuilder: (context, state) => buildSlideTransition(
+            context: context,
+            state: state,
+            begin: const Offset(-0.15, 0),
+            child: _SecondaryAnimationProbe(key: homeKey, label: 'home'),
+          ),
+        ),
+        GoRoute(
+          path: '/feature',
+          pageBuilder: (context, state) => SidebarFadePage(
+            key: state.pageKey,
+            child: _IdentifiedPage(key: featureKey, label: 'feature'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    final probe = tester.state<_SecondaryAnimationProbeState>(
+      find.byKey(homeKey),
+    );
+    expect(probe.samples, everyElement(0.0));
+
+    unawaited(router.push<void>('/feature'));
+    await tester.pump();
+
+    for (var frame = 0; frame < 20; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        probe.samples,
+        everyElement(0.0),
+        reason: '第 $frame 帧：首页的 secondaryAnimation 被驱动了',
+      );
+    }
+
+    // 单层淡入：目标页上方只能有一层 FadeTransition（不是交叉溶解两层）。
+    final fades = find.ancestor(
+      of: find.byKey(featureKey),
+      matching: find.byType(FadeTransition),
+    );
+    expect(fades, findsOneWidget);
+    expect(
+      tester.widget<FadeTransition>(fades).opacity.value,
+      moreOrLessEquals(1, epsilon: 0.0001),
+      reason: '128ms 后必须完全不透明',
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('feature:0'), findsOneWidget);
+  });
+
+  testWidgets('ROUTE-MOTION-08 减弱动画下入口页不挂淡入层', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+
+    final featureKey = GlobalKey();
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const SizedBox.shrink(),
+        ),
+        GoRoute(
+          path: '/feature',
+          pageBuilder: (context, state) => SidebarFadePage(
+            key: state.pageKey,
+            child: _IdentifiedPage(key: featureKey, label: 'feature'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    unawaited(router.push<void>('/feature'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('feature:0'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byKey(featureKey),
+        matching: find.byType(FadeTransition),
+      ),
+      findsNothing,
+      reason: '减弱动画时不应该有中间淡入层',
+    );
+  });
+
+  testWidgets('ROUTE-MOTION-09 入口页被盖住再返回，状态原样保留', (tester) async {
+    final featureKey = GlobalKey();
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const SizedBox.shrink(),
+        ),
+        GoRoute(
+          path: '/feature',
+          pageBuilder: (context, state) => SidebarFadePage(
+            key: state.pageKey,
+            child: _IdentifiedPage(key: featureKey, label: 'feature'),
+          ),
+        ),
+        GoRoute(
+          path: '/detail',
+          pageBuilder: (context, state) => buildSlideTransition(
+            context: context,
+            state: state,
+            child: const _IdentifiedPage(label: 'detail'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    unawaited(router.push<void>('/feature'));
+    await tester.pumpAndSettle();
+
+    final featureState = tester.state<_IdentifiedPageState>(
+      find.byKey(featureKey),
+    );
+    featureState.increment();
+    await tester.pump();
+    expect(find.text('feature:1'), findsOneWidget);
+
+    unawaited(router.push<void>('/detail'));
+    await tester.pumpAndSettle();
+    expect(find.text('detail:0'), findsOneWidget);
+
+    router.pop();
+    await tester.pumpAndSettle();
+
+    final restored = tester.state<_IdentifiedPageState>(
+      find.byKey(featureKey),
+    );
+    expect(identical(restored, featureState), isTrue);
+    expect(restored.counter, 1);
+    expect(find.text('feature:1'), findsOneWidget);
+  });
+
+  testWidgets('ROUTE-MOTION-10 同 key 更新后入口 route 用最新的 child', (tester) async {
+    var label = 'one';
+    final router = GoRouter(
+      initialLocation: '/feature',
+      routes: [
+        GoRoute(
+          path: '/feature',
+          // 每次 GoRouter 重整 pages 都会拿到新的 child，但 pageKey 不变：
+          // 路由必须每次从 settings 里取，否则屏幕上还挂着上一帧的旧页。
+          pageBuilder: (context, state) => SidebarFadePage(
+            key: state.pageKey,
+            child: _IdentifiedPage(label: label),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.text('one:0'), findsOneWidget);
+
+    label = 'two';
+    router.refresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('two:0'), findsOneWidget);
+    expect(find.text('one:0'), findsNothing);
+  });
 }
+
+/// 侧栏主功能入口：这些页面靠“抽屉收起 + 淡入”进入，不能再叠加首页那套
+/// 位移 / 缩放 / 透明度联动。
+const List<String> _sidebarFeaturePaths = <String>[
+  '/random-review',
+  '/random-walk',
+  '/periodic-review',
+  '/ai-insight',
+  '/principles-decisions',
+  '/tags',
+  '/settings',
+];

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
@@ -50,6 +49,25 @@ class _SidebarTagRow {
   String get path => node['path']?.toString() ?? '';
 }
 
+/// 侧栏点击后待执行的一次导航。
+///
+/// 抽屉的收起是 fling，`onDrawerChanged(false)` 在动画开头就报出来，只有
+/// Sidebar 的内容真正从树里卸载（DrawerController 的 `isDismissed`）才算
+/// 收起完成。所以点击时只记下意图与来源，等卸载那一刻再分发。
+class _PendingSidebarNavigation {
+  const _PendingSidebarNavigation({
+    required this.router,
+    required this.route,
+    required this.scaffold,
+    required this.dispatch,
+  });
+
+  final GoRouter router;
+  final ModalRoute<dynamic>? route;
+  final ScaffoldState? scaffold;
+  final void Function(GoRouter router) dispatch;
+}
+
 class Sidebar extends StatefulWidget {
   const Sidebar({super.key, this.isDrawer = true});
   final bool isDrawer;
@@ -61,12 +79,15 @@ class Sidebar extends StatefulWidget {
 class _SidebarState extends State<Sidebar> {
   // 🎯 热力图显示状态现在从AppConfig读取（统一管理）
   bool _isLoading = true; // 是否正在加载偏好设置
-  bool _blurEnabled = false;
   bool _tagsExpanded = false;
   // 「有图片 / 有视频」是「全部笔记」的下级菜单，默认收起。抽屉每次重建
   // 都会复位：这两个只是筛选入口，不需要像标签那样记住展开状态。
   bool _mediaFilterExpanded = false;
-  bool _navigationPending = false;
+  _PendingSidebarNavigation? _pendingNavigation;
+  // 待跳期间抽屉是否真的开始收起过：用来区分「刚点了菜单、收起还没动」和
+  // 「收起来过又被重新拉开」。
+  bool _pendingSawDrawerClosed = false;
+  bool _watchingPendingReopen = false;
   final Set<String> _expandedTagPaths = {};
   Future<Map<String, dynamic>>? _tagTreeFuture;
   String? _tagTreeSignature;
@@ -111,82 +132,153 @@ class _SidebarState extends State<Sidebar> {
 
     // 侧边栏菜单不再播放入场级联动画：抽屉一开就应该能读，
     // 逐项滑入只会把可用时间往后推。
-
-    // BackdropFilter 在低端机/抽屉切换场景非常容易造成掉帧。
-    // 这里默认关闭模糊（保留半透明背景），后续如需可做成设置开关。
-    _blurEnabled = false;
   }
 
   @override
   void dispose() {
+    final pending = _pendingNavigation;
+    _pendingNavigation = null;
+    if (pending != null) {
+      // dispose 就发生在抽屉 isDismissed 的那一帧（DrawerController 不再
+      // 构建抽屉内容）。这一帧先把抽屉收干净，下一帧再切页，不同帧里既
+      // 卸载抽屉又装目标页；分发前还要核验来源没变、抽屉没被重新拉开。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _dispatchPendingNavigation(pending);
+      });
+    }
     _appProvider.removeListener(_onAppProviderChanged);
     super.dispose();
   }
 
-  // 🎯 大厂级丝滑导航：侧边栏与页面切换的黄金节奏（精确调试版）
-  // 📊 动画协调说明（Material Design + 实测最佳参数）：
-  // - Drawer关闭动画：约250ms（系统默认）
-  // - 页面切换动画：400ms（从容的节奏）
-  // - 🔥 黄金延迟：120ms（让侧边栏先收回约50%，建立节奏感）
-  // - 视觉效果：侧边栏从容收回→页面平滑推进→丝滑衔接✨
+  // 🎯 导航节奏：以抽屉真正收起为准，不再用固定延迟
   //
-  // 为什么是120ms？（经过精确测试的最佳值）
-  // - 50ms：太快，两个动画冲突，有闪动感 ❌
-  // - 80ms：略快，节奏不够从容 ⚠️
-  // - 120ms：侧边栏收回约50%，节奏刚好，最丝滑 ✅
-  // - 150ms：稍慢，但也可接受 ⚠️
-  // - 200ms：太慢，有停顿感 ❌
-  //
-  // 时间轴（最佳节奏）：
-  // 0ms → 侧边栏开始收回（用户看到动作）
-  // 120ms → 页面开始切换（侧边栏已收回50%）
-  //         此时用户已看清侧边栏收回
-  //         页面开始平滑推进
-  // 250ms → 侧边栏完全收回
-  // 520ms → 页面切换完成（400ms动画）
-  // 总时长：520ms（从容、丝滑、无闪动）
+  // 抽屉收起是 fling（约 246ms），早先固定 120ms 后就开始切页：目标页在
+  // 暗幕还盖着、抽屉还在动的时候就挂了上去，而且首页那套位移 / 缩放 /
+  // 透明度联动同时开跑。现在等 Sidebar 自己被卸载（= 抽屉收起完成）再
+  // 分发，收起一结束就紧接下一帧导航。
   void _navigateWithSmoothTransition({
     required BuildContext context,
     required String path,
   }) {
-    if (_navigationPending) {
-      return;
-    }
-    _navigationPending = true;
-
-    final navigator = Navigator.of(context);
-    final router = GoRouter.of(context);
     // 侧边栏里除了「全部笔记」，进去的都是二级页。判断依据只能是当前
     // location：抽屉还没关，这里读到的一定是上一页。
     final fromHome = GoRouterState.of(context).matchedLocation == '/';
 
-    // 1️⃣ 移动端：关闭侧边栏（触发收回动画）
-    if (widget.isDrawer) {
-      navigator.pop();
-    }
-
-    // 2️⃣ 等待后开始页面切换
-    // 移动端：等待120ms让侧边栏先收回约50%
-    // 桌面端：等待50ms避免Navigator锁定
-    final delay = widget.isDrawer ? 120 : 50;
-    Future.delayed(Duration(milliseconds: delay), () {
-      try {
-        if (path == '/') {
-          // 回首页：栈清成只剩首页
-          router.go(path);
-        } else if (fromHome) {
-          // 用 push 而不是 go：go 会把栈替换成只有目标页，系统返回键直接
-          // 把 App 退到后台。push 之后栈是 [/, 目标页]，返回就回列表。
-          router.push(path);
-        } else {
-          // 已经在二级页之间横跳：替换掉栈顶那一页，不让栈越叠越深
-          // （否则连点几个菜单，要按好几次返回才回到首页）。
-          router.pushReplacement(path);
-        }
-      } finally {
-        _navigationPending = false;
+    _navigateFromSidebar(context, (router) {
+      if (path == '/') {
+        // 回首页：栈清成只剩首页
+        router.go(path);
+      } else if (fromHome) {
+        // 用 push 而不是 go：go 会把栈替换成只有目标页，系统返回键直接
+        // 把 App 退到后台。push 之后栈是 [/, 目标页]，返回就回列表。
+        router.push(path);
+      } else {
+        // 已经在二级页之间横跳：替换掉栈顶那一页，不让栈越叠越深
+        // （否则连点几个菜单，要按好几次返回才回到首页）。
+        router.pushReplacement(path);
       }
     });
+  }
+
+  /// 侧栏点击的统一出口：抽屉真正收起之后再导航。
+  ///
+  /// - 没有可等的抽屉（整页侧栏 / 没有 Scaffold）时直接响应；
+  /// - 收起途中重复点击直接丢弃，避免一次手势推进两页；
+  /// - 收起被打断、抽屉又被拉开时旧意图作废，按新的点击走。
+  void _navigateFromSidebar(
+    BuildContext context,
+    void Function(GoRouter router) dispatch,
+  ) {
+    final router = GoRouter.of(context);
+    final scaffold = widget.isDrawer ? Scaffold.maybeOf(context) : null;
+    if (scaffold == null) {
+      dispatch(router);
+      return;
+    }
+
+    if (_pendingNavigation != null) {
+      if (!scaffold.isDrawerOpen) {
+        return; // 上一次收起还在路上，这算连点
+      }
+      _pendingNavigation = null; // 被重新拉开过，旧意图作废
+    }
+
+    _pendingNavigation = _PendingSidebarNavigation(
+      router: router,
+      route: ModalRoute.of(context),
+      scaffold: scaffold,
+      dispatch: dispatch,
+    );
+    _startWatchingPendingReopen();
+    if (scaffold.isDrawerOpen) {
+      // 关抽屉；Sidebar 卸载时才分发，见 dispose。
+      Navigator.of(context).pop();
+    }
+  }
+
+  /// 收起途中把抽屉又拉回来：用户并没有离开这一页，旧意图当场作废。
+  ///
+  /// 抽屉重新拉开时 Sidebar 不会重建（DrawerController 只驱动位移），除了
+  /// 按帧看 [ScaffoldState.isDrawerOpen] 没有别的钩子。回调只登记下一帧、
+  /// 不调用 `scheduleFrame`：抽屉动画本来就在产帧，动画一停链条自然断。
+  void _watchPendingReopen(Duration _) {
+    _watchingPendingReopen = false;
+    final pending = _pendingNavigation;
+    if (pending == null) {
+      return;
+    }
+    final scaffold = pending.scaffold;
+    if (scaffold != null && scaffold.mounted) {
+      if (!scaffold.isDrawerOpen) {
+        _pendingSawDrawerClosed = true;
+      } else if (_pendingSawDrawerClosed) {
+        _pendingNavigation = null; // 重新拉开了：旧意图作废
+        return;
+      }
+    }
+    _armPendingReopenWatch();
+  }
+
+  void _startWatchingPendingReopen() {
+    _pendingSawDrawerClosed = false;
+    _armPendingReopenWatch();
+  }
+
+  void _armPendingReopenWatch() {
+    if (_watchingPendingReopen) {
+      return;
+    }
+    _watchingPendingReopen = true;
+    WidgetsBinding.instance.addPostFrameCallback(_watchPendingReopen);
+  }
+
+  /// 只关抽屉，不碰路由栈。
+  ///
+  /// 抽屉的「关」是 ModalRoute 上的一个 LocalHistoryEntry，抽屉一旦关上（或
+  /// 已经在收）那个 pop 目标就不存在了，这时再 `Navigator.pop()` 弹掉的是整
+  /// 页路由。收起途中残留的点击也走这里，一律丢弃。
+  void _closeDrawer(BuildContext context) {
+    if (!widget.isDrawer || _pendingNavigation != null) {
+      return;
+    }
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold == null || !scaffold.isDrawerOpen) {
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  /// 核验来源仍然有效后分发待执行的导航。
+  void _dispatchPendingNavigation(_PendingSidebarNavigation pending) {
+    final route = pending.route;
+    if (route != null && (!route.isActive || !route.isCurrent)) {
+      return; // 来源页已经不是当前页，过期回调不能用
+    }
+    final scaffold = pending.scaffold;
+    if (scaffold == null || !scaffold.mounted || scaffold.isDrawerOpen) {
+      return; // Scaffold 已不在，或者抽屉又开了
+    }
+    pending.dispatch(pending.router);
   }
 
   BoxDecoration _selectedRowDecoration(
@@ -255,6 +347,11 @@ class _SidebarState extends State<Sidebar> {
       child: InkWell(
         borderRadius: radius,
         onTap: () {
+          // 收起途中：上一次点击已经记下了待跳转的意图，这一下直接丢掉，
+          // 否则会再 pop 一次把原路由弹掉、或者把筛选切歪。
+          if (_pendingNavigation != null) {
+            return;
+          }
           // 有图片 / 有视频和「全部笔记」共用 `/` 路由，切换筛选只能靠这里
           // 补一次；放在导航之前，进页面时列表已经是筛过的数据。
           onTapExtra?.call();
@@ -266,11 +363,8 @@ class _SidebarState extends State<Sidebar> {
               path: path,
             );
           } else {
-            // 🔧 如果是当前页面，只在移动端（drawer模式）关闭侧边栏
-            // 桌面端不需要关闭，避免调用pop导致导航栈为空
-            if (widget.isDrawer) {
-              Navigator.of(context).pop();
-            }
+            // 当前页：只关抽屉（桌面常驻侧栏没有可关的抽屉）
+            _closeDrawer(context);
           }
         },
         splashColor: accentColor.withValues(alpha: 0.1),
@@ -462,13 +556,15 @@ class _SidebarState extends State<Sidebar> {
   /// 「全部笔记 / 有图片 / 有视频」本来就是同一条 `/` 路由上的三种筛选，
   /// 只有在已经在首页时才不需要导航，否则先切筛选再走页面切换。
   void _openMediaFilter(BuildContext context, NoteMediaFilter filter) {
+    if (_pendingNavigation != null) {
+      // 收起途中：这一下丢掉，筛选也不能先切，否则目标页拿到的是错的筛选。
+      return;
+    }
     final provider = Provider.of<AppProvider>(context, listen: false);
     final onHome = GoRouterState.of(context).matchedLocation == '/';
     unawaited(provider.setMediaFilter(filter));
     if (onHome) {
-      if (widget.isDrawer) {
-        Navigator.of(context).pop();
-      }
+      _closeDrawer(context);
       return;
     }
     _navigateWithSmoothTransition(
@@ -1211,35 +1307,21 @@ class _SidebarState extends State<Sidebar> {
     if (normalizedTagPath == null) {
       return;
     }
-    if (_navigationPending) {
-      return;
-    }
-    _navigationPending = true;
-
-    final navigator = Navigator.of(context);
-    final router = GoRouter.of(context);
-    if (widget.isDrawer) {
-      navigator.pop();
-    }
-
-    final delay = widget.isDrawer ? 120 : 50;
-    Future.delayed(Duration(milliseconds: delay), () {
-      try {
-        final currentPath = router.routerDelegate.currentConfiguration.uri.path;
-        final isSwitchingTag = currentPath == '/tags/detail';
-        if (isSwitchingTag) {
-          router.replaceNamed(
-            'tag-notes',
-            queryParameters: {'tag': normalizedTagPath},
-          );
-        } else {
-          router.pushNamed(
-            'tag-notes',
-            queryParameters: {'tag': normalizedTagPath},
-          );
-        }
-      } finally {
-        _navigationPending = false;
+    // 已经在标签详情里就替换栈顶，否则 push。判断必须在点击时做：抽屉
+    // 收起后侧栏已经卸载，分发那一刻读不到 GoRouterState。
+    final isSwitchingTag =
+        GoRouterState.of(context).matchedLocation == '/tags/detail';
+    _navigateFromSidebar(context, (router) {
+      if (isSwitchingTag) {
+        router.replaceNamed(
+          'tag-notes',
+          queryParameters: {'tag': normalizedTagPath},
+        );
+      } else {
+        router.pushNamed(
+          'tag-notes',
+          queryParameters: {'tag': normalizedTagPath},
+        );
       }
     });
   }
@@ -1753,102 +1835,96 @@ class _SidebarState extends State<Sidebar> {
         child: DecoratedBox(
           decoration: _paperWash(isDarkMode),
           child: ClipRRect(
-            child: BackdropFilter(
-              // 模糊很吃性能：默认关闭，用 0 达到“无模糊但结构不改”
-              filter: _blurEnabled
-                  ? ImageFilter.blur(sigmaX: 8, sigmaY: 8)
-                  : ImageFilter.blur(),
-              child: SafeArea(
-                child: RepaintBoundary(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
-                        if (!_isLoading && sidebarConfig.showHeatmap)
-                          Padding(
-                            // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
-                            // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.insights_rounded,
-                                      size: 16,
-                                      color: isDarkMode
-                                          ? AppTheme.darkTextSecondaryColor
-                                          : AppTheme.textSecondaryColor,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        AppLocalizationsSimple.of(context)
-                                                ?.activityLog ??
-                                            '活动记录',
-                                        style: AppTextStyles.custom(
-                                          context,
-                                          13,
-                                          fontWeight: FontWeight.w600,
-                                          color: isDarkMode
-                                              ? AppTheme.darkTextPrimaryColor
-                                              : AppTheme.textPrimaryColor,
-                                        ),
+            child: SafeArea(
+              child: RepaintBoundary(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
+                      if (!_isLoading && sidebarConfig.showHeatmap)
+                        Padding(
+                          // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
+                          // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.insights_rounded,
+                                    size: 16,
+                                    color: isDarkMode
+                                        ? AppTheme.darkTextSecondaryColor
+                                        : AppTheme.textSecondaryColor,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      AppLocalizationsSimple.of(context)
+                                              ?.activityLog ??
+                                          '活动记录',
+                                      style: AppTextStyles.custom(
+                                        context,
+                                        13,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDarkMode
+                                            ? AppTheme.darkTextPrimaryColor
+                                            : AppTheme.textPrimaryColor,
                                       ),
                                     ),
-                                  ],
-                                ),
-                                // 热力图
-                                const SizedBox(height: 8),
-                                RepaintBoundary(
-                                  child: Heatmap(
-                                    notes: notes,
-                                    totalNotes: totalNotes,
-                                    activeColor: isDarkMode
-                                        ? AppTheme.primaryLightColor
-                                            .withValues(alpha: 0.9)
-                                        : AppTheme.primaryColor
-                                            .withValues(alpha: 0.9),
                                   ),
+                                ],
+                              ),
+                              // 热力图
+                              const SizedBox(height: 8),
+                              RepaintBoundary(
+                                child: Heatmap(
+                                  notes: notes,
+                                  totalNotes: totalNotes,
+                                  activeColor: isDarkMode
+                                      ? AppTheme.primaryLightColor
+                                          .withValues(alpha: 0.9)
+                                      : AppTheme.primaryColor
+                                          .withValues(alpha: 0.9),
                                 ),
-                              ],
-                            ),
-                          ),
-
-                        // 分类标题
-                        Padding(
-                          // 与菜单块内容左对齐（margin 12 + 内边距 12）
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 8,
-                          ),
-                          child: Text(
-                            AppLocalizationsSimple.of(context)?.functionMenu ??
-                                '功能菜单',
-                            style: AppTextStyles.bodyMedium(
-                              context,
-                              fontWeight: FontWeight.w600,
-                              color: isDarkMode
-                                  ? AppTheme.darkTextPrimaryColor
-                                      .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
-                                  : AppTheme.textSecondaryColor,
-                              letterSpacing: 0,
-                            ),
+                              ),
+                            ],
                           ),
                         ),
 
-                        // 🎯 动态菜单区（根据用户配置生成）
-                        // 参考Apple/Notion：允许用户自定义侧边栏显示
-                        ..._buildDynamicMenuItems(
-                          context,
-                          currentPath,
-                          sidebarConfig,
-                          notes,
+                      // 分类标题
+                      Padding(
+                        // 与菜单块内容左对齐（margin 12 + 内边距 12）
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 8,
                         ),
-                      ],
-                    ),
+                        child: Text(
+                          AppLocalizationsSimple.of(context)?.functionMenu ??
+                              '功能菜单',
+                          style: AppTextStyles.bodyMedium(
+                            context,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode
+                                ? AppTheme.darkTextPrimaryColor
+                                    .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
+                                : AppTheme.textSecondaryColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ),
+
+                      // 🎯 动态菜单区（根据用户配置生成）
+                      // 参考Apple/Notion：允许用户自定义侧边栏显示
+                      ..._buildDynamicMenuItems(
+                        context,
+                        currentPath,
+                        sidebarConfig,
+                        notes,
+                      ),
+                    ],
                   ),
                 ),
               ),
