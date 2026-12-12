@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.167] - 2026-12-12
+
+### Improved
+
+- **Activity heatmap**: Celadon colors and a gentler response when you tap a cell.
+- **Sidebar navigation**: Switching pages after closing the sidebar feels smoother.
+- **Home pull gesture**: Shortcuts appear first, then the refresh indicator follows smoothly.
+- **Image viewer**: Page turns follow your swipe speed, and you can drag back mid-turn.
+
+### Fixed
+
+Fixed known issues, improved stability and runtime efficiency.
+
 ## [1.1.166] - 2026-12-11
 
 ### Improved
