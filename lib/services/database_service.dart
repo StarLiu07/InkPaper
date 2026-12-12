@@ -36,6 +36,14 @@ List<Map<String, dynamic>> decodeBackupNotesJson(String rawJson) {
   return notes;
 }
 
+/// 整库行 → 完整 [Note]（大库交给 [compute]，小库直接调用）。
+///
+/// 必须是顶层函数才能跨 isolate。每行 `Note.fromMap` 要解析 3 个**本地**
+/// `DateTime`（每次都得向系统查时区偏移）并解 resourceList / relations 两段
+/// JSON，千条级的整库在主 isolate 一次解完会直接顶住一帧。
+List<Note> decodeNotesRows(List<Map<String, Object?>> rows) =>
+    List<Note>.generate(rows.length, (i) => Note.fromMap(rows[i]));
+
 /// 随机回顾抽签用的轻量候选行。
 ///
 /// 回顾只需要「谁在时间窗口里、带哪几个标签」，然后在抽中后回库还原完整
@@ -245,6 +253,13 @@ class DatabaseService {
   /// 候选行达到这个规模时，把解码与正文标签扫描放到后台 isolate。
   /// 几百行以内直接在当前 isolate 做，省掉 isolate 启动与消息拷贝。
   static const int _randomReviewIsolateRowThreshold = 400;
+
+  /// [getNotes] 的行数达到这个规模时，整库 `Note.fromMap` 放后台 isolate。
+  ///
+  /// 口径与 [_randomReviewIsolateRowThreshold] 一致：几百行以内内联解码省掉
+  /// isolate 启动与消息拷贝，首屏这类小批量也能立刻用；整库（千条级）解码
+  /// 要花上百毫秒，留在主 isolate 就会掉帧。
+  static const int _allNotesIsolateRowThreshold = 400;
 
   // 初始化数据库
   Future<Database> _initDatabase() async {
@@ -964,13 +979,22 @@ class DatabaseService {
 
   // 获取所有笔记
   /// 获取所有笔记（兼容旧代码）
+  ///
+  /// 结果顺序是 `createdAt DESC`；行数超过阈值时解码交给后台 isolate（见
+  /// [decodeNotesRows]），调用方拿到的仍是同一套字段与顺序。
   Future<List<Note>> getNotes() async {
     debugFullTableReadCount++;
     final db = await database;
-    final List<Map<String, dynamic>> maps =
-        await db.query(viewActiveNotes, orderBy: 'createdAt DESC');
+    final rows = await db.query(viewActiveNotes, orderBy: 'createdAt DESC');
 
-    return List.generate(maps.length, (i) => Note.fromMap(maps[i]));
+    if (rows.length >= _allNotesIsolateRowThreshold) {
+      return compute(
+        decodeNotesRows,
+        rows,
+        debugLabel: 'all-notes',
+      );
+    }
+    return decodeNotesRows(rows);
   }
 
   /// 随机回顾的窄列候选（整库，不含软删与归档）。

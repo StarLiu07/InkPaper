@@ -55,6 +55,17 @@ const bool _screenshotMode = bool.fromEnvironment('INKPAPER_SCREENSHOT_MODE');
 RandomWalkIndex _buildNoteDiscoveryIndex((List<Note>, Uint8List) input) =>
     RandomWalkIndex(input.$1, segmenter: ChineseWordSegmenter(input.$2));
 
+/// 在途的整库读取：记下它读的是哪个语料版本。
+///
+/// 同一版本内的并发请求共用这一条 SQL；写完库版本号就变了，旧读取即使还在
+/// 路上也不再被新请求接走。
+class _AllNotesRead {
+  const _AllNotesRead({required this.revision, required this.notes});
+
+  final int revision;
+  final Future<List<Note>> notes;
+}
+
 class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   AppProvider({
     List<Note>? initialFeed,
@@ -131,7 +142,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 更新数据库总笔记数；总数变化说明笔记有增删，统计快照随之失效。
   void _setTotalNotesCount(int value) {
     if (_notesStore.totalNotesCount != value) {
-      _statisticsNotes = null;
+      _invalidateStatisticsNotes();
     }
     _notesStore.totalNotesCount = value;
   }
@@ -142,25 +153,67 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 的那一页（表现为「笔记数 50」）。这里单独查一次全库，只在侧边栏可见时
   /// 触发，不参与首页列表，避免启动时把 600+ 条正文全读进内存。
   List<Note>? _statisticsNotes;
+
+  /// [_statisticsNotes] 的整库原文：只滤了「点了删除、还在撤销窗口里」的行。
+  ///
+  /// 统计口径要含归档，而 [loadAllNotesSnapshot] 还要再滤一次归档与待删。
+  /// 留一份未滤整库列表，后者按自己的口径重新滤就行，不必再读一次库。
+  /// 它与统计快照同生共死：侧边栏没打开时这份不存在，也就没有常驻成本。
+  List<Note>? _statisticsSnapshotSource;
+
+  /// 统计快照对应的语料版本（`DatabaseService.notesRevision`）。
+  ///
+  /// 写库会自增版本号，旧快照当场不可信：宁可重读一次，也不能拿写库前的
+  /// 笔数/字数/决策角标给用户看。
+  int _statisticsRevision = -1;
+
   bool _statisticsLoading = false;
 
-  /// 统计用笔记：快照未就绪时退回当前已加载列表（至少不会空白）。
-  List<Note> get statisticsNotes => _statisticsNotes ?? _notesStore.notes;
+  /// 在途的整库读取，供统计与全量快照共用；读完立即释放。
+  _AllNotesRead? _allNotesRead;
 
-  bool get isStatisticsReady => _statisticsNotes != null;
+  /// 统计快照现在还能不能信：必须是当前语料版本读出来的。
+  bool get _isStatisticsSnapshotFresh =>
+      _statisticsNotes != null &&
+      _statisticsSnapshotSource != null &&
+      _statisticsRevision == DatabaseService.notesRevision;
+
+  /// 统计用笔记：快照未就绪时退回当前已加载列表（至少不会空白）。
+  List<Note> get statisticsNotes =>
+      _isStatisticsSnapshotFresh ? _statisticsNotes! : _notesStore.notes;
+
+  bool get isStatisticsReady => _isStatisticsSnapshotFresh;
 
   /// 加载全量笔记供统计/热力图使用（幂等）。
   Future<void> ensureStatisticsNotesLoaded() async {
-    if (_statisticsNotes != null || _statisticsLoading) {
+    if (_isStatisticsSnapshotFresh || _statisticsLoading) {
       return;
     }
     _statisticsLoading = true;
     try {
-      final all = _excludePendingDeletedNotes(
-        await _databaseService.getNotes(),
-      );
-      _statisticsNotes = all;
-      notifyListeners();
+      // 读库途中又写库时，这份结果已经不代表当前语料：丢掉，按新版本再读一次。
+      // 只重试一次：持续写入（同步进度）时没必要在这里死磕，交给下一次 UI 重建。
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final revision = DatabaseService.notesRevision;
+        final all = await _readAllNotes();
+        if (!_mounted) {
+          return;
+        }
+        if (revision != DatabaseService.notesRevision) {
+          continue;
+        }
+        _statisticsSnapshotSource = all;
+        _statisticsNotes = _excludePendingDeletedNotes(all);
+        _statisticsRevision = revision;
+        // 统计只喂侧边栏卡片：不能走 notifyListeners，否则首页列表缓存被清，
+        // 信息流要白重排一次。
+        notifyUiStateChanged();
+        return;
+      }
+      if (_mounted) {
+        // 快照没落地（还在写库），让构建重新触发一次，别停在分页兜底数据上。
+        notifyUiStateChanged();
+      }
     } on Object catch (e) {
       debugPrint('AppProvider: 加载统计数据失败: $e');
     } finally {
@@ -171,6 +224,30 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 笔记内容变化后让统计快照失效（字数/天数/热力图要重算）。
   void _invalidateStatisticsNotes() {
     _statisticsNotes = null;
+    _statisticsSnapshotSource = null;
+    _statisticsRevision = -1;
+  }
+
+  /// 读一次整库（未过滤），同一语料版本内只发一条 SQL。
+  ///
+  /// 侧边栏一开就同时问「全量快照」和「统计数据」，以前两条各读一次整库。
+  /// 现在按 [DatabaseService.notesRevision] 合并在途请求，读完立即释放：没有
+  /// 观众时不常驻整库，写库推进版本后也不会拿旧结果充数。
+  Future<List<Note>> _readAllNotes() {
+    final revision = DatabaseService.notesRevision;
+    final pending = _allNotesRead;
+    if (pending != null && pending.revision == revision) {
+      return pending.notes;
+    }
+    late final _AllNotesRead read;
+    final notes = _databaseService.getNotes().whenComplete(() {
+      if (identical(_allNotesRead, read)) {
+        _allNotesRead = null;
+      }
+    });
+    read = _AllNotesRead(revision: revision, notes: notes);
+    _allNotesRead = read;
+    return notes;
   }
 
   final DatabaseService _databaseService;
@@ -804,6 +881,14 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 撤销会把 id 从这里移除，过滤自然失效，条目回到原来的位置。
   Set<String> get pendingDeletedNoteIds =>
       Set<String>.unmodifiable(_notesStore.pendingDeleteIds);
+
+  /// 仅测试用：模拟「点了删除、还在撤销窗口里」的待删集合。
+  ///
+  /// 撤销窗口在落库之前就生效，真实删除路径还会顺带写库、改列表，没法单独
+  /// 验证「统计/快照是否按当前待删集合过滤」。
+  @visibleForTesting
+  void debugMarkPendingDelete(String id) =>
+      _notesStore.pendingDeleteIds.add(id);
 
   Future<void> initializeApp() async {
     if (_notesStore.isInitialized) {
@@ -1598,8 +1683,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   /// 完整语料的功能必须走这里，否则 AI 只能看到最近几十条。
   Future<List<Note>> loadAllNotesSnapshot() async {
     try {
-      final all = await _databaseService.getNotes();
-      return _excludePendingDeletedNotes(all)
+      // 统计已经为当前语料读过整库时直接复用：侧边栏先加载统计、再要决策
+      // 角标是常态，这时再读一遍纯属重复。
+      final source = _isStatisticsSnapshotFresh
+          ? _statisticsSnapshotSource!
+          : await _readAllNotes();
+      return _excludePendingDeletedNotes(source)
           .where(_isVisibleNote)
           .toList(growable: false);
     } on Object catch (e) {
