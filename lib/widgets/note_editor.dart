@@ -322,15 +322,21 @@ class _NoteEditorState extends State<NoteEditor>
     final displaySuggestions = suggestions.take(8).toList();
 
     // 🎨 参考小红书/抖音 - 紧凑的标签卡片，在工具栏上方
+    //
+    // 高度交给内容自己算。这里曾经写死 `height: 36`：扣掉外框 0.75×2、条内
+    // 6+6、卡片边框 0.5×2 和卡片内 4+4，13px 的字只剩 13.5px 高——真机
+    // Noto Sans CJK 行高约 1.36em，中文下半截就被裁掉了。横向 ListView 的
+    // 交叉轴是紧约束，必然把卡片压回固定高度，所以换成
+    // SingleChildScrollView + Row，让两层 padding 都按内容撑开。
     _tagSuggestionOverlay = OverlayEntry(
       builder: (context) => Positioned(
         left: 0,
         right: 0,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 50, // 在工具栏正上方
+        bottom: MediaQuery.of(context).viewInsets.bottom +
+            _editorToolbarHeight, // 在工具栏正上方
         child: Material(
           color: Colors.transparent,
           child: Container(
-            height: 36, // 更小巧
             margin: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: isDarkMode
@@ -342,57 +348,22 @@ class _NoteEditorState extends State<NoteEditor>
               ),
               boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
             ),
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: SingleChildScrollView(
               scrollDirection: Axis.horizontal, // 横向滚动
-              itemCount: displaySuggestions.length,
-              separatorBuilder: (context, index) => const SizedBox(width: 6),
-              itemBuilder: (context, index) {
-                final tag = displaySuggestions[index];
-                return InkWell(
-                  onTap: () => _insertTag(tag),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                        width: 0.5,
-                      ),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: <Widget>[
+                  for (var index = 0;
+                      index < displaySuggestions.length;
+                      index++) ...<Widget>[
+                    if (index > 0) const SizedBox(width: 6),
+                    _buildTagSuggestionChip(
+                      tag: displaySuggestions[index],
+                      isDarkMode: isDarkMode,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // 话题图标
-                        const Text(
-                          '#',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.primaryColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        // 标签文字
-                        Text(
-                          tag,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: isDarkMode
-                                ? AppTheme.darkTextPrimaryColor
-                                    .withValues(alpha: 0.9)
-                                : AppTheme.textPrimaryColor,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -400,6 +371,55 @@ class _NoteEditorState extends State<NoteEditor>
     );
 
     Overlay.of(context).insert(_tagSuggestionOverlay!);
+  }
+
+  /// 候选条里的单个标签卡片：字号、配色、内边距都与改造前一致，
+  /// 只是不再被固定高度压扁。
+  Widget _buildTagSuggestionChip({
+    required String tag,
+    required bool isDarkMode,
+  }) {
+    return InkWell(
+      onTap: () => _insertTag(tag),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: AppTheme.primaryColor.withValues(alpha: 0.15),
+            width: 0.5,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 话题图标
+            const Text(
+              '#',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.primaryColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 4),
+            // 标签文字
+            Text(
+              tag,
+              style: TextStyle(
+                fontSize: 13,
+                color: isDarkMode
+                    ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.9)
+                    : AppTheme.textPrimaryColor,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // 🚀 隐藏标签建议
