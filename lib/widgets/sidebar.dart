@@ -84,6 +84,10 @@ class _SidebarState extends State<Sidebar> {
   // 都会复位：这两个只是筛选入口，不需要像标签那样记住展开状态。
   bool _mediaFilterExpanded = false;
   _PendingSidebarNavigation? _pendingNavigation;
+  // 待跳期间抽屉是否真的开始收起过：用来区分「刚点了菜单、收起还没动」和
+  // 「收起来过又被重新拉开」。
+  bool _pendingSawDrawerClosed = false;
+  bool _watchingPendingReopen = false;
   final Set<String> _expandedTagPaths = {};
   Future<Map<String, dynamic>>? _tagTreeFuture;
   String? _tagTreeSignature;
@@ -205,10 +209,63 @@ class _SidebarState extends State<Sidebar> {
       scaffold: scaffold,
       dispatch: dispatch,
     );
+    _startWatchingPendingReopen();
     if (scaffold.isDrawerOpen) {
       // 关抽屉；Sidebar 卸载时才分发，见 dispose。
       Navigator.of(context).pop();
     }
+  }
+
+  /// 收起途中把抽屉又拉回来：用户并没有离开这一页，旧意图当场作废。
+  ///
+  /// 抽屉重新拉开时 Sidebar 不会重建（DrawerController 只驱动位移），除了
+  /// 按帧看 [ScaffoldState.isDrawerOpen] 没有别的钩子。回调只登记下一帧、
+  /// 不调用 `scheduleFrame`：抽屉动画本来就在产帧，动画一停链条自然断。
+  void _watchPendingReopen(Duration _) {
+    _watchingPendingReopen = false;
+    final pending = _pendingNavigation;
+    if (pending == null) {
+      return;
+    }
+    final scaffold = pending.scaffold;
+    if (scaffold != null && scaffold.mounted) {
+      if (!scaffold.isDrawerOpen) {
+        _pendingSawDrawerClosed = true;
+      } else if (_pendingSawDrawerClosed) {
+        _pendingNavigation = null; // 重新拉开了：旧意图作废
+        return;
+      }
+    }
+    _armPendingReopenWatch();
+  }
+
+  void _startWatchingPendingReopen() {
+    _pendingSawDrawerClosed = false;
+    _armPendingReopenWatch();
+  }
+
+  void _armPendingReopenWatch() {
+    if (_watchingPendingReopen) {
+      return;
+    }
+    _watchingPendingReopen = true;
+    WidgetsBinding.instance.addPostFrameCallback(_watchPendingReopen);
+  }
+
+  /// 只关抽屉，不碰路由栈。
+  ///
+  /// 抽屉的「关」是 ModalRoute 上的一个 LocalHistoryEntry，抽屉一旦关上（或
+  /// 已经在收）那个 pop 目标就不存在了，这时再 `Navigator.pop()` 弹掉的是整
+  /// 页路由。收起途中残留的点击也走这里，一律丢弃。
+  void _closeDrawer(BuildContext context) {
+    if (!widget.isDrawer || _pendingNavigation != null) {
+      return;
+    }
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold == null || !scaffold.isDrawerOpen) {
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   /// 核验来源仍然有效后分发待执行的导航。
@@ -290,6 +347,11 @@ class _SidebarState extends State<Sidebar> {
       child: InkWell(
         borderRadius: radius,
         onTap: () {
+          // 收起途中：上一次点击已经记下了待跳转的意图，这一下直接丢掉，
+          // 否则会再 pop 一次把原路由弹掉、或者把筛选切歪。
+          if (_pendingNavigation != null) {
+            return;
+          }
           // 有图片 / 有视频和「全部笔记」共用 `/` 路由，切换筛选只能靠这里
           // 补一次；放在导航之前，进页面时列表已经是筛过的数据。
           onTapExtra?.call();
@@ -301,11 +363,8 @@ class _SidebarState extends State<Sidebar> {
               path: path,
             );
           } else {
-            // 🔧 如果是当前页面，只在移动端（drawer模式）关闭侧边栏
-            // 桌面端不需要关闭，避免调用pop导致导航栈为空
-            if (widget.isDrawer) {
-              Navigator.of(context).pop();
-            }
+            // 当前页：只关抽屉（桌面常驻侧栏没有可关的抽屉）
+            _closeDrawer(context);
           }
         },
         splashColor: accentColor.withValues(alpha: 0.1),
@@ -497,13 +556,15 @@ class _SidebarState extends State<Sidebar> {
   /// 「全部笔记 / 有图片 / 有视频」本来就是同一条 `/` 路由上的三种筛选，
   /// 只有在已经在首页时才不需要导航，否则先切筛选再走页面切换。
   void _openMediaFilter(BuildContext context, NoteMediaFilter filter) {
+    if (_pendingNavigation != null) {
+      // 收起途中：这一下丢掉，筛选也不能先切，否则目标页拿到的是错的筛选。
+      return;
+    }
     final provider = Provider.of<AppProvider>(context, listen: false);
     final onHome = GoRouterState.of(context).matchedLocation == '/';
     unawaited(provider.setMediaFilter(filter));
     if (onHome) {
-      if (widget.isDrawer) {
-        Navigator.of(context).pop();
-      }
+      _closeDrawer(context);
       return;
     }
     _navigateWithSmoothTransition(

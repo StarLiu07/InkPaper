@@ -544,7 +544,7 @@ void main() {
 
   // ---- 侧栏主功能页入口：轻量单层淡入 -------------------------------------
 
-  testWidgets('ROUTE-MOTION-05 侧栏主功能页入口是 200–220ms 单层淡入', (tester) async {
+  testWidgets('ROUTE-MOTION-05 侧栏主功能页入口是 128–140ms 单层淡入', (tester) async {
     final appRouter = AppRouter(AppProvider());
     final router = appRouter.router;
     addTearDown(router.dispose);
@@ -576,12 +576,12 @@ void main() {
 
       expect(
         route.transitionDuration.inMilliseconds,
-        inInclusiveRange(200, 220),
+        inInclusiveRange(128, 140),
         reason: '$path 的入场时长属于轻量档',
       );
       expect(
         route.reverseTransitionDuration.inMilliseconds,
-        inInclusiveRange(200, 220),
+        inInclusiveRange(128, 140),
         reason: '$path 的返回时长属于轻量档',
       );
       expect(
@@ -689,7 +689,7 @@ void main() {
     expect(
       tester.widget<FadeTransition>(fades).opacity.value,
       moreOrLessEquals(1, epsilon: 0.0001),
-      reason: '210ms 后必须完全不透明',
+      reason: '128ms 后必须完全不透明',
     );
 
     await tester.pumpAndSettle();
@@ -794,6 +794,36 @@ void main() {
     expect(identical(restored, featureState), isTrue);
     expect(restored.counter, 1);
     expect(find.text('feature:1'), findsOneWidget);
+  });
+
+  testWidgets('ROUTE-MOTION-10 同 key 更新后入口 route 用最新的 child', (tester) async {
+    var label = 'one';
+    final router = GoRouter(
+      initialLocation: '/feature',
+      routes: [
+        GoRoute(
+          path: '/feature',
+          // 每次 GoRouter 重整 pages 都会拿到新的 child，但 pageKey 不变：
+          // 路由必须每次从 settings 里取，否则屏幕上还挂着上一帧的旧页。
+          pageBuilder: (context, state) => SidebarFadePage(
+            key: state.pageKey,
+            child: _IdentifiedPage(label: label),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.text('one:0'), findsOneWidget);
+
+    label = 'two';
+    router.refresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('two:0'), findsOneWidget);
+    expect(find.text('one:0'), findsNothing);
   });
 }
 

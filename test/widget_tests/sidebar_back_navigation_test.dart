@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkpaper/models/app_config_model.dart';
+import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/sidebar_config.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/routes/sidebar_page.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,6 +92,13 @@ Future<void> _tapMenu(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// 某一行的 onTap：当前选中项 / 媒体筛选在收起途中走的就是它。
+VoidCallback _rowOnTap(WidgetTester tester, String label) => tester
+    .widget<InkWell>(
+      find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first,
+    )
+    .onTap!;
+
 const List<String> _featurePaths = [
   '/',
   '/random-review',
@@ -106,7 +115,7 @@ const List<String> _featurePaths = [
 /// 位移 / 缩放 / 透明度联动拖慢。这里按 16ms 逐帧记录「抽屉是否还在树里」
 /// 与「目标页是否已经挂载」，把「以真正收起为准」变成可断言的事实。
 class _DrawerHarness {
-  _DrawerHarness() {
+  _DrawerHarness({this.fadeEntries = false}) {
     for (final path in _featurePaths) {
       _scaffoldKeys[path] = GlobalKey<ScaffoldState>(
         debugLabel: 'scaffold:$path',
@@ -119,30 +128,44 @@ class _DrawerHarness {
         for (final path in _featurePaths)
           GoRoute(
             path: path,
-            pageBuilder: (context, state) => MaterialPage<void>(
-              key: state.pageKey,
-              child: Scaffold(
-                key: _scaffoldKeys[path],
-                drawer: const Sidebar(),
-                body: _PageMarker(
-                  path: path,
-                  key: _pageKeys[path],
-                ),
-              ),
-            ),
+            pageBuilder: (context, state) => fadeEntries
+                ? SidebarFadePage(
+                    key: state.pageKey,
+                    child: _page(path),
+                  )
+                : MaterialPage<void>(
+                    key: state.pageKey,
+                    child: _page(path),
+                  ),
           ),
       ],
     );
   }
 
+  /// 目标页是否用真实的 [SidebarFadePage] 进入：只有要量「淡入何时结束」
+  /// 时才需要，其余用例维持最朴素的 MaterialPage。
+  final bool fadeEntries;
+
+  AppProvider? _provider;
+  AppProvider get provider => _provider!;
+
   final Map<String, GlobalKey<ScaffoldState>> _scaffoldKeys = {};
   final Map<String, ValueKey<String>> _pageKeys = {};
   late final GoRouter router;
 
+  Widget _page(String path) => Scaffold(
+        key: _scaffoldKeys[path],
+        drawer: const Sidebar(),
+        body: _PageMarker(
+          path: path,
+          key: _pageKeys[path],
+        ),
+      );
+
   Widget wrap() => ChangeNotifierProvider(
         // 抽屉只是导航容器：热力图统计卡在测试字体下会撑爆 320dp 内容宽，
         // 和本次要验的收起时序无关，按用户可关的开关关掉。
-        create: (_) => AppProvider(
+        create: (_) => _provider = AppProvider(
           initialConfig: AppConfig(
             sidebarConfig: SidebarConfig(showHeatmap: false),
           ),
@@ -476,6 +499,138 @@ void main() {
     await tester.tap(find.text('周期回顾'));
     await tester.pumpAndSettle();
     expect(harness.pageMounted('/periodic-review'), isTrue);
+
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-15 tap 到淡入 AnimationStatus.completed 不超过 480ms', (
+    tester,
+  ) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness(fadeEntries: true);
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+    await harness.openDrawer(tester);
+
+    await tester.tap(find.text('随机回顾'));
+
+    // 点击本身不推进时钟：第一帧 `pump(16ms)` 既启动抽屉收起动画，也是
+    // 计时起点，所以这里不再先 `pump()` 空转一帧（否则多算一帧）。
+    var elapsed = 0;
+    int? drawerGoneAt;
+    int? mountedAt;
+    int? completedAt;
+    Animation<double>? fade;
+    for (var frame = 1; frame <= 40 && completedAt == null; frame++) {
+      elapsed = frame * 16;
+      await tester.pump(const Duration(milliseconds: 16));
+
+      if (drawerGoneAt == null && !harness.drawerInTree) {
+        drawerGoneAt = elapsed;
+      }
+      if (fade == null && harness.pageMounted('/random-review')) {
+        mountedAt = elapsed;
+        final pageContext = tester.element(
+          find.byKey(harness.pageKey('/random-review'), skipOffstage: false),
+        );
+        fade = ModalRoute.of(pageContext)!.animation!;
+        fade.addStatusListener((status) {
+          if (status == AnimationStatus.completed) {
+            completedAt ??= elapsed;
+          }
+        });
+      }
+    }
+
+    expect(drawerGoneAt, isNotNull, reason: '抽屉必须在采样窗口内真正卸载');
+    expect(mountedAt, isNotNull, reason: '目标页必须在采样窗口内挂载');
+    expect(completedAt, isNotNull, reason: '淡入必须在采样窗口内跑完');
+    expect(
+      mountedAt,
+      greaterThanOrEqualTo(drawerGoneAt!),
+      reason: '淡入不能和抽屉收起重叠',
+    );
+    expect(
+      completedAt,
+      lessThanOrEqualTo(480),
+      reason: 'tap 到动画完成要短于旧版的 480ms',
+    );
+
+    debugPrint(
+      '[SBG-15] 抽屉卸载@${drawerGoneAt}ms 进入@${mountedAt}ms '
+      '淡入完成@${completedAt}ms',
+    );
+
+    await tester.pumpAndSettle();
+    expect(fade!.status, AnimationStatus.completed);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-16 收起被打断后重开、不另选就关闭，仍停在原页', (tester) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness();
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+    await harness.openDrawer(tester);
+
+    await tester.tap(find.text('随机回顾'));
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(harness.drawerInTree, isTrue, reason: '48ms 时抽屉应该还在收起中');
+
+    // 收起途中重新拉开，并等它稳定
+    await harness.openDrawer(tester);
+    await tester.pumpAndSettle();
+
+    // 点遮罩关掉，没有另选任何入口：这一次不能把旧意图补跳出去
+    await tester.tapAt(const Offset(900, 1200));
+    await tester.pumpAndSettle();
+
+    expect(
+      harness.pageMounted('/random-review'),
+      isFalse,
+      reason: '被重新拉开取消掉的意图不能补跳',
+    );
+    expect(find.text('/:0'), findsOneWidget, reason: '必须停回原来的页面');
+    expect(harness.router.canPop(), isFalse);
+
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-17 收起途中的当前项 / 媒体筛选点击不再 pop 原路由或切筛选', (
+    tester,
+  ) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness();
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+    await harness.openDrawer(tester);
+
+    await tester.tap(find.byKey(const ValueKey('sidebarMediaFilterToggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('有图片'), findsOneWidget);
+
+    await tester.tap(find.text('随机回顾'));
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(harness.drawerInTree, isTrue, reason: '48ms 时抽屉应该还在收起中');
+
+    // 收起途中手指又落在抽屉里：真手指会被 DrawerController 的拖拽识别器
+    // 接走（重新拉开），测不到「残留点击」这条路径，这里直接触发两行的
+    // onTap，验的就是那一下的处理逻辑。
+    _rowOnTap(tester, '全部笔记')();
+    _rowOnTap(tester, '有图片')();
+    await tester.pumpAndSettle();
+
+    expect(
+      harness.provider.mediaFilter,
+      NoteMediaFilter.all,
+      reason: '收起途中的筛选点击必须丢掉',
+    );
+    expect(harness.pageMounted('/random-review'), isTrue);
+    expect(
+      harness.pageMounted('/'),
+      isTrue,
+      reason: '首页路由不能被多 pop 一次弹掉',
+    );
 
     await tester.pump(const Duration(seconds: 3));
   });
