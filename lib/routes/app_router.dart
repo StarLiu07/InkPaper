@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/routes/sidebar_page.dart';
 import 'package:inkpaper/screens/about_screen.dart';
 import 'package:inkpaper/screens/ai_insight_screen.dart';
 import 'package:inkpaper/screens/ai_settings_screen.dart';
@@ -422,27 +423,22 @@ class AppRouter {
       ),
 
       // 🎯 主功能页面 - 随机回顾（Tab式主页之一）
-      // 注意：提升为顶级路由，与home平级，使用侧边栏专用动画
+      // 注意：提升为顶级路由，与home平级；从侧栏进入时抽屉刚收起，用轻量
+      // 单层淡入，不动上一页。
       GoRoute(
         path: '/random-review',
         name: 'randomReview',
-        pageBuilder: (context, state) {
-          return buildSlideTransition(
-            context: context,
-            state: state,
-            begin: const Offset(-0.15, 0),
-            child: const RandomReviewScreen(),
-          );
-        },
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
+          child: const RandomReviewScreen(),
+        ),
       ),
 
       GoRoute(
         path: '/random-walk',
         name: 'randomWalk',
-        pageBuilder: (context, state) => buildSlideTransition(
-          context: context,
-          state: state,
-          begin: const Offset(-0.15, 0),
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
           child: const RandomWalkScreen(),
         ),
       ),
@@ -521,59 +517,46 @@ class AppRouter {
       ),
 
       // 🎯 主功能页面 - 回顾（周回顾 / 月回顾）
-      // 与随机回顾同级，走侧边栏专用转场
+      // 与随机回顾同级，走侧栏的轻量淡入
       GoRoute(
         path: '/periodic-review',
         name: 'periodicReview',
-        pageBuilder: (context, state) {
-          return buildSlideTransition(
-            context: context,
-            state: state,
-            begin: const Offset(-0.15, 0),
-            child: const PeriodicReviewScreen(),
-          );
-        },
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
+          child: const PeriodicReviewScreen(),
+        ),
       ),
 
       // 🎯 主功能页面 - AI 洞察（选一个视角，通读一批笔记做分析）
       GoRoute(
         path: '/ai-insight',
         name: 'aiInsight',
-        pageBuilder: (context, state) {
-          return buildSlideTransition(
-            context: context,
-            state: state,
-            begin: const Offset(-0.15, 0),
-            child: const AiInsightScreen(),
-          );
-        },
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
+          child: const AiInsightScreen(),
+        ),
       ),
 
       // 🎯 主功能页面 - 原则与决策工作台
-      // 顶级路由，和随机回顾 / 周期回顾同级：从侧边栏进，走交叉溶解转场。
+      // 顶级路由，和随机回顾 / 周期回顾同级，同样走轻量淡入。
       GoRoute(
         path: '/principles-decisions',
         name: 'principlesDecisions',
-        pageBuilder: (context, state) => buildDrawerTransition(
-          context: context,
-          state: state,
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
           child: const PrinciplesDecisionsScreen(),
         ),
       ),
 
       // 🎯 主功能页面 - 全部标签（Tab式主页之一）
-      // 注意：提升为顶级路由，与home平级，使用侧边栏专用动画
+      // 注意：提升为顶级路由，与home平级，走侧栏的轻量淡入
       GoRoute(
         path: '/tags',
         name: 'tags',
-        pageBuilder: (context, state) {
-          return buildSlideTransition(
-            context: context,
-            state: state,
-            begin: const Offset(-0.15, 0),
-            child: const TagsScreen(),
-          );
-        },
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
+          child: const TagsScreen(),
+        ),
         routes: [
           // 标签详情页 - 显示某个标签下的所有笔记
           GoRoute(
@@ -663,10 +646,8 @@ class AppRouter {
       GoRoute(
         path: '/settings',
         name: 'settings',
-        pageBuilder: (context, state) => buildSlideTransition(
-          context: context,
-          state: state,
-          begin: const Offset(1, 0),
+        pageBuilder: (context, state) => SidebarFadePage(
+          key: state.pageKey,
           child: const SettingsScreen(),
         ),
         routes: [

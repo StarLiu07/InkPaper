@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:inkpaper/models/app_config_model.dart';
+import 'package:inkpaper/models/sidebar_config.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
@@ -81,11 +83,147 @@ void _useTallScreen(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-/// 侧栏点击后有 50ms（桌面）/ 120ms（抽屉）延迟才真正切路由。
+/// 侧栏点击后等页面落位。抽屉场景由 `_DrawerHarness` 自己按帧观察。
 Future<void> _tapMenu(WidgetTester tester, String label) async {
   await tester.tap(find.text(label));
   await tester.pump(const Duration(milliseconds: 200));
   await tester.pumpAndSettle();
+}
+
+const List<String> _featurePaths = [
+  '/',
+  '/random-review',
+  '/random-walk',
+  '/periodic-review',
+  '/ai-insight',
+  '/settings',
+];
+
+/// 真实 `Scaffold.drawer` + GoRouter 的观测台。
+///
+/// 之前的「丝滑导航」是固定 120ms 延迟后跳转：抽屉收起的 fling 要 246ms
+/// 左右，于是目标页在抽屉还没收完时就挂在了暗幕下面，首帧直接被首页那套
+/// 位移 / 缩放 / 透明度联动拖慢。这里按 16ms 逐帧记录「抽屉是否还在树里」
+/// 与「目标页是否已经挂载」，把「以真正收起为准」变成可断言的事实。
+class _DrawerHarness {
+  _DrawerHarness() {
+    for (final path in _featurePaths) {
+      _scaffoldKeys[path] = GlobalKey<ScaffoldState>(
+        debugLabel: 'scaffold:$path',
+      );
+      _pageKeys[path] = ValueKey<String>('page:$path');
+    }
+    router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        for (final path in _featurePaths)
+          GoRoute(
+            path: path,
+            pageBuilder: (context, state) => MaterialPage<void>(
+              key: state.pageKey,
+              child: Scaffold(
+                key: _scaffoldKeys[path],
+                drawer: const Sidebar(),
+                body: _PageMarker(
+                  path: path,
+                  key: _pageKeys[path],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  final Map<String, GlobalKey<ScaffoldState>> _scaffoldKeys = {};
+  final Map<String, ValueKey<String>> _pageKeys = {};
+  late final GoRouter router;
+
+  Widget wrap() => ChangeNotifierProvider(
+        // 抽屉只是导航容器：热力图统计卡在测试字体下会撑爆 320dp 内容宽，
+        // 和本次要验的收起时序无关，按用户可关的开关关掉。
+        create: (_) => AppProvider(
+          initialConfig: AppConfig(
+            sidebarConfig: SidebarConfig(showHeatmap: false),
+          ),
+        ),
+        child: MaterialApp.router(routerConfig: router),
+      );
+
+  Key pageKey(String path) => _pageKeys[path]!;
+
+  /// 目标页是否已经在树里（含被盖住的 offstage，能区分「还没挂载」）。
+  bool pageMounted(String path) =>
+      find.byKey(_pageKeys[path]!, skipOffstage: false).evaluate().isNotEmpty;
+
+  bool get drawerInTree => find.byType(Sidebar).evaluate().isNotEmpty;
+
+  Future<void> openDrawer(WidgetTester tester) async {
+    final scaffold = tester.state<ScaffoldState>(
+      find.byKey(_scaffoldKeys['/']!, skipOffstage: false),
+    );
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+  }
+
+  /// 按 16ms 逐帧采样，直到「抽屉已卸载且目标页已挂载」或采样窗口用尽。
+  Future<List<_FrameSample>> recordFrames(
+    WidgetTester tester, {
+    required String destination,
+    int frames = 40,
+  }) async {
+    final samples = <_FrameSample>[];
+    for (var frame = 1; frame <= frames; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      samples.add(
+        _FrameSample(
+          ms: frame * 16,
+          drawer: drawerInTree,
+          destination: pageMounted(destination),
+        ),
+      );
+      if (!samples.last.drawer && samples.last.destination) {
+        break;
+      }
+    }
+    return samples;
+  }
+}
+
+/// 一帧的观测结果：抽屉是否还在树里、目标页是否已经挂载。
+class _FrameSample {
+  const _FrameSample({
+    required this.ms,
+    required this.drawer,
+    required this.destination,
+  });
+
+  final int ms;
+  final bool drawer;
+  final bool destination;
+}
+
+class _PageMarker extends StatefulWidget {
+  const _PageMarker({required this.path, super.key});
+
+  final String path;
+
+  @override
+  State<_PageMarker> createState() => _PageMarkerState();
+}
+
+class _PageMarkerState extends State<_PageMarker> {
+  int counter = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: GestureDetector(
+        onTap: () => setState(() => counter += 1),
+        child: Text('${widget.path}:$counter'),
+      ),
+    );
+  }
 }
 
 void main() {
@@ -167,6 +305,177 @@ void main() {
       isFalse,
       reason: '回首页要 go，不能把二级页留在栈底',
     );
+
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-10 非抽屉侧栏直接响应，不等任何延迟', (tester) async {
+    _useTallScreen(tester);
+    final router = _buildRouter('/');
+    await tester.pumpWidget(_wrap(router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('随机回顾'));
+    // 没有抽屉可等：切页在点击当下就发出，GoRouter 自己的解析走一个
+    // 微任务 + 下一帧，所以两帧内必须能查到目标页 —— 中途只要还挂着
+    // 任何定时器（以前是 50ms）这里就只会停在首页。
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('page:/random-review')),
+      findsOneWidget,
+      reason: '非抽屉侧栏不应该等任何延迟',
+    );
+
+    await tester.pumpAndSettle();
+    _expectVisiblePage('/random-review');
+
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-11 抽屉真收起前不挂载目标页，收起后下一帧就挂载', (tester) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness();
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+    await harness.openDrawer(tester);
+
+    expect(harness.pageMounted('/random-review'), isFalse);
+
+    await tester.tap(find.text('随机回顾'));
+    final frames = await harness.recordFrames(
+      tester,
+      destination: '/random-review',
+    );
+
+    final drawerGone = frames.indexWhere((frame) => !frame.drawer);
+    final mounted = frames.indexWhere((frame) => frame.destination);
+    expect(
+      drawerGone,
+      greaterThanOrEqualTo(0),
+      reason: '抽屉必须在采样窗口内真正卸载',
+    );
+    for (final frame in frames.take(drawerGone)) {
+      expect(
+        frame.destination,
+        isFalse,
+        reason: '第 ${frame.ms}ms 抽屉还在动画里，目标页不能提前挂载',
+      );
+    }
+
+    expect(mounted, greaterThanOrEqualTo(drawerGone));
+    expect(
+      mounted - drawerGone,
+      lessThanOrEqualTo(1),
+      reason: '抽屉卸载后紧接下一帧就该挂载，不能额外停顿',
+    );
+
+    debugPrint(
+      '[SBG-11] 抽屉卸载@${frames[drawerGone].ms}ms '
+      '目标页挂载@${frames[mounted].ms}ms',
+    );
+
+    await tester.pumpAndSettle();
+    expect(harness.pageMounted('/random-review'), isTrue);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-12 抽屉收起途中的连点不叠加跳转', (tester) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness();
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+    await harness.openDrawer(tester);
+
+    // 同一个连点序列：第二下还在第一下的同一帧里，抽屉位置还没动。
+    await tester.tap(find.text('随机回顾'));
+    await tester.tap(find.text('周期回顾'));
+
+    // 收完整个抽屉 + 转场：期间若把第二下也发出去了，这里就会两页都在栈里。
+    await tester.pumpAndSettle();
+
+    expect(
+      harness.pageMounted('/periodic-review'),
+      isFalse,
+      reason: '收起途中的第二下应该被丢掉，不能把两页都推进栈',
+    );
+    await tester.pumpAndSettle();
+    expect(harness.pageMounted('/random-review'), isTrue);
+    expect(harness.pageMounted('/periodic-review'), isFalse);
+    expect(harness.router.canPop(), isTrue);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-13 收起被打断重开：旧意图作废，按新点执行', (tester) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness();
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+    await harness.openDrawer(tester);
+
+    await tester.tap(find.text('随机回顾'));
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(harness.drawerInTree, isTrue, reason: '48ms 时抽屉应该还在收起中');
+
+    // 收起中途又把抽屉拉回来
+    await harness.openDrawer(tester);
+    await tester.pump(const Duration(milliseconds: 96));
+    expect(
+      harness.pageMounted('/random-review'),
+      isFalse,
+      reason: '被打断的旧意图不能补跳',
+    );
+
+    await tester.tap(find.text('周期回顾'));
+    final frames = await harness.recordFrames(
+      tester,
+      destination: '/periodic-review',
+    );
+    final drawerGone = frames.indexWhere((frame) => !frame.drawer);
+    expect(
+      drawerGone,
+      greaterThanOrEqualTo(0),
+      reason: '重置后的收起也必须真的走完',
+    );
+    for (final frame in frames.take(drawerGone)) {
+      expect(frame.destination, isFalse);
+    }
+    await tester.pumpAndSettle();
+
+    expect(harness.pageMounted('/periodic-review'), isTrue);
+    expect(harness.pageMounted('/random-review'), isFalse);
+
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('SBG-14 抽屉入口进二级页后返回，回首页且首页状态还在', (tester) async {
+    _useTallScreen(tester);
+    final harness = _DrawerHarness();
+    await tester.pumpWidget(harness.wrap());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('/:0'));
+    await tester.pump();
+    expect(find.text('/:1'), findsOneWidget);
+
+    await harness.openDrawer(tester);
+    await tester.tap(find.text('随机回顾'));
+    await tester.pumpAndSettle();
+    expect(harness.pageMounted('/random-review'), isTrue);
+    expect(harness.router.canPop(), isTrue);
+
+    final handled = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(handled, isTrue, reason: '返回事件要由 App 自己处理掉');
+    expect(find.text('/:1'), findsOneWidget, reason: '首页状态必须原样保留');
+    expect(harness.router.canPop(), isFalse);
+
+    // 返回之后侧栏还能照常用（旧的回调不能把后续点击堵死）
+    await harness.openDrawer(tester);
+    await tester.tap(find.text('周期回顾'));
+    await tester.pumpAndSettle();
+    expect(harness.pageMounted('/periodic-review'), isTrue);
 
     await tester.pump(const Duration(seconds: 3));
   });
