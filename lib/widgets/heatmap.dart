@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 // 把日期压成年/月/日的整数键（本地时区），替代逐条 DateFormat 字符串。
 int _dayKey(DateTime date) => date.year * 10000 + date.month * 100 + date.day;
+
+bool _isSameDay(DateTime? a, DateTime? b) =>
+    a != null &&
+    b != null &&
+    a.year == b.year &&
+    a.month == b.month &&
+    a.day == b.day;
 
 // 今日纯文字统计用的正则只需编译一次。
 final RegExp _imagePattern = RegExp(r'!\[([^\]]*)\]\([^\)]+\)');
@@ -61,48 +70,56 @@ class Heatmap extends StatefulWidget {
   State<Heatmap> createState() => _HeatmapState();
 }
 
-// 统计信息卡片 - 简化版
+/// 单项指标：数值在上、标签在下。
+///
+/// 外层 `Expanded` 是既有契约的一部分（顶部三栏 / 底部三栏都靠它均分），
+/// 且 `Column` 的第一个 `Text` 必须是格式化后的数值（widget test 依赖）。
 class _StatCardWidget extends StatelessWidget {
   const _StatCardWidget({
     required this.label,
     required this.value,
-    required this.isDarkMode,
-    required this.primaryColor,
+    required this.valueColor,
+    required this.labelColor,
+    this.valueFontSize = 16,
   });
   final String label;
   final String value;
-  final bool isDarkMode;
-  final Color primaryColor;
+  final Color valueColor;
+  final Color labelColor;
+  final double valueFontSize;
 
   @override
   Widget build(BuildContext context) => Expanded(
         child: Padding(
           // flomo 风格：统计数字直接排在背景上，不再套浅色底块
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 value,
+                maxLines: 1,
                 style: AppTextStyles.tabular(
-                  AppTextStyles.bodyMedium(
+                  AppTextStyles.custom(
                     context,
+                    valueFontSize,
                     fontWeight: FontWeight.w600,
-                    color: isDarkMode
-                        ? AppTheme.darkTextPrimaryColor
-                        : AppTheme.textPrimaryColor,
+                    color: valueColor,
+                    height: 1.1,
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.custom(
                   context,
-                  11,
-                  color: isDarkMode
-                      ? AppTheme.darkTextSecondaryColor.withValues(alpha: 0.8)
-                      : AppTheme.textSecondaryColor,
+                  10,
+                  color: labelColor,
+                  letterSpacing: 0.1,
+                  height: 1.2,
                 ),
               ),
             ],
@@ -111,10 +128,29 @@ class _StatCardWidget extends StatelessWidget {
       );
 }
 
-class _HeatmapState extends State<Heatmap> {
+/// 发丝竖分隔线：只在指标之间切一刀，不做成实心分割块。
+class _HairlineDivider extends StatelessWidget {
+  const _HairlineDivider({required this.color, this.height = 24});
+  final Color color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 0.75,
+        height: height,
+        child: ColoredBox(color: color),
+      );
+}
+
+class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
   // 每页展示的自然月数：三个月窗口
   static const int _monthsPerPage = 3;
   static const double _cellGap = 2.0;
+
+  /// 水墨晕染入场 / 翻页波浪：单控制器驱动，列级错峰。
+  static const Duration _revealDuration = Duration(milliseconds: 290);
+  static const double _revealStagger = 0.55;
+  static const double _revealShift = 12;
 
   // DateFormat 构造有开销，热力图每帧会用到多次，这里复用同一批实例。
   static final DateFormat _zhMonthLabelFormat = DateFormat('yyyy年M月');
@@ -133,6 +169,15 @@ class _HeatmapState extends State<Heatmap> {
   // 0 = 最近一页，1 = 再往前翻一页
   int _pageOffset = 0;
 
+  // 选中的热力格（点击查看当日详情）；翻页 / 再点同一格 / 关闭时清空。
+  DateTime? _selectedDate;
+
+  late final AnimationController _revealController;
+  // 向历史翻页时列从右向左晕开，回到最近区间/首显时从左向右。
+  bool _revealBackwards = false;
+  bool _reduceMotion = false;
+  bool _revealStarted = false;
+
   // 获取本地化的日期格式
   DateFormat _getDateFormat(BuildContext context) {
     final isZh =
@@ -146,22 +191,22 @@ class _HeatmapState extends State<Heatmap> {
     return isZh ? _zhFullDateFormat : _enFullDateFormat;
   }
 
-  // 热力图颜色定义 - 从浅到深（无活动格对齐纸墨中性色）
+  // 青瓷印泥色阶：素纸底 → 青瓷主色，5 档（0 = 无活动）。
   static const List<Color> lightModeColors = [
-    Color(0xFFECEAE2), // 纸墨灰 - 无活动
-    Color(0xFFE3F5E8), // 非常浅的绿色 - 级别1
-    Color(0xFFCCECD4), // 浅绿色 - 级别2
-    Color(0xFFA8DFBA), // 中浅绿色 - 级别3
-    Color(0xFF7ECDA0), // 中绿色 - 级别4
+    Color(0xFFEAE7DE), // 纸墨灰 - 无活动
+    Color(0xFFD0ECE2), // 青瓷印泥 1 档
+    Color(0xFF96D4BF), // 青瓷印泥 2 档
+    Color(0xFF54B396), // 青瓷印泥 3 档
+    Color(0xFF2C9678), // 青瓷主色 - 最深
   ];
 
-  // 深色模式下的热力图颜色
+  // 深色模式下的青瓷印泥色阶（深墨底上逐档提亮）
   static const List<Color> darkModeColors = [
-    Color(0xFF282D2B), // 墨炭灰 - 无活动
-    Color(0xFF1A3B2D), // 非常深的绿色 - 级别1
-    Color(0xFF204836), // 深绿色 - 级别2
-    Color(0xFF275C42), // 中深绿色 - 级别3
-    Color(0xFF306E4F), // 中绿色 - 级别4
+    Color(0xFF232927), // 墨炭灰 - 无活动
+    Color(0xFF1A3A30), // 青瓷印泥 1 档
+    Color(0xFF225747), // 青瓷印泥 2 档
+    Color(0xFF2E7E66), // 青瓷印泥 3 档
+    Color(0xFF5DB79F), // 青瓷浅色 - 最深
   ];
 
   // 区间末尾（含）：最近一页是今天，往前翻按整页（3 个自然月）回退
@@ -194,18 +239,93 @@ class _HeatmapState extends State<Heatmap> {
   // 不能再往未来翻
   bool get _canGoNext => _pageOffset > 0;
 
+  @override
+  void initState() {
+    super.initState();
+    _revealController = AnimationController(
+      vsync: this,
+      duration: _revealDuration,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion) {
+      // 减弱动态效果：直接呈终态，不留任何过渡帧。
+      _revealController.value = 1;
+      return;
+    }
+    if (!_revealStarted) {
+      _revealStarted = true;
+      _revealController.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _revealController.dispose();
+    super.dispose();
+  }
+
   void _previousPage() {
+    HapticFeedback.selectionClick();
     setState(() {
       _pageOffset++;
+      _selectedDate = null;
+      _revealBackwards = true;
     });
+    _playReveal();
   }
 
   void _nextPage() {
-    if (_canGoNext) {
-      setState(() {
-        _pageOffset--;
-      });
+    if (!_canGoNext) {
+      return;
     }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _pageOffset--;
+      _selectedDate = null;
+      _revealBackwards = false;
+    });
+    _playReveal();
+  }
+
+  void _backToLatestPage() {
+    if (_pageOffset == 0) {
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _pageOffset = 0;
+      _selectedDate = null;
+      _revealBackwards = false;
+    });
+    _playReveal();
+  }
+
+  /// 翻页只重放当前这一份网格的晕开动画：不保留旧子树，单帧内即可见新页。
+  void _playReveal() {
+    if (_reduceMotion) {
+      _revealController.value = 1;
+      return;
+    }
+    _revealController.forward(from: 0);
+  }
+
+  void _toggleCellSelection(DateTime date) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedDate = _isSameDay(_selectedDate, date) ? null : date;
+    });
+  }
+
+  void _clearSelection() {
+    if (_selectedDate == null) {
+      return;
+    }
+    setState(() => _selectedDate = null);
   }
 
   // 计算总字数、记录天数、今日三项与每日热力格：
@@ -307,307 +427,618 @@ class _HeatmapState extends State<Heatmap> {
         : AppTheme.textSecondaryColor;
     final primaryColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    // 翻页控件的底色与禁用色都从墨色 token 派生，不再直接叠白/黑。
-    final ink =
-        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final l10n = AppLocalizationsSimple.of(context);
 
     // 全部指标共用同一次遍历（原实现每个指标各跑一遍，约 7 遍）。
     final stats = _computeStats();
+    // 区间内单日峰值只算一次，配色与详情胶囊共用。
+    final maxCount = _maxCountInRange(stats.dailyCounts);
     // 本地化日期格式器每帧只建/取一次，供 98 个热力格的 Tooltip 复用。
     final fullDateFormat = _getFullDateFormat(context);
 
-    // 生成一个更可靠的key，同时考虑笔记数量和最近的更新时间以及月份偏移
+    // 生成一个更可靠的key，同时考虑笔记数量和最近的更新时间
     // 注意：无笔记时必须用固定值，用 now() 会让 key 每次 build 都变，
-    // 导致热力图整棵子树（42 个 Tooltip + 三张统计卡）反复重建
+    // 导致热力图整棵子树（Tooltip + 统计卡）反复重建。
+    // 翻页不进 key：翻页必须在单帧内换页，且动画只作用在当前这份新网格上。
     final uniqueKey = ValueKey(
-      'heatmap-${widget.notes.length}-${stats.latestUpdatedMs}-$_pageOffset',
+      'heatmap-${widget.notes.length}-${stats.latestUpdatedMs}',
     );
-
-    final dailyCounts = stats.dailyCounts;
-    final maxCount = _maxCountInRange(dailyCounts);
 
     return Column(
       key: uniqueKey,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 总体统计卡片 - 清晰版
+        // 第一层：通透编辑式全局指标（大号等宽数字 + 发丝竖线）
         Row(
           children: [
             _StatCardWidget(
-              label: AppLocalizationsSimple.of(context)?.totalWords ?? '总字数',
+              label: l10n?.totalWords ?? '总字数',
               value: _formatNumber(stats.totalWords),
-              isDarkMode: isDarkMode,
-              primaryColor: primaryColor,
+              valueColor: textColor,
+              labelColor: secondaryTextColor.withValues(alpha: 0.85),
+              valueFontSize: 17,
             ),
-            const SizedBox(width: 4),
+            _HairlineDivider(color: AppTheme.hairlineColor(isDarkMode)),
             _StatCardWidget(
-              label: AppLocalizationsSimple.of(context)?.totalNotes ?? '笔记数',
+              label: l10n?.totalNotes ?? '笔记数',
               value: _formatNumber(widget.totalNotes ?? widget.notes.length),
-              isDarkMode: isDarkMode,
-              primaryColor: primaryColor,
+              valueColor: textColor,
+              labelColor: secondaryTextColor.withValues(alpha: 0.85),
+              valueFontSize: 17,
+            ),
+            _HairlineDivider(color: AppTheme.hairlineColor(isDarkMode)),
+            _StatCardWidget(
+              label: l10n?.totalDays ?? '记录天数',
+              value: _formatNumber(stats.totalDays),
+              valueColor: textColor,
+              labelColor: secondaryTextColor.withValues(alpha: 0.85),
+              valueFontSize: 17,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 区间标题与翻页控件
+        Row(
+          children: [
+            _PressScale(
+              child: GlassCircleButton(
+                icon: Icons.chevron_left,
+                size: 26,
+                iconSize: 16,
+                onTap: _previousPage,
+              ),
             ),
             const SizedBox(width: 4),
-            _StatCardWidget(
-              label: AppLocalizationsSimple.of(context)?.totalDays ?? '记录天数',
-              value: _formatNumber(stats.totalDays),
-              isDarkMode: isDarkMode,
-              primaryColor: primaryColor,
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-
-        // 月份标题和切换按钮
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // 左箭头按钮
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: _previousPage,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: ink.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(8),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // 区间标题（三个月窗口，例如「2026年5月 - 2026年10月」）
+                  Flexible(
+                    child: Text(
+                      _rangeLabel(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.labelSmall(
+                        context,
+                        fontWeight: FontWeight.w600,
+                        color: textColor,
+                      ),
+                    ),
                   ),
-                  child: Icon(
-                    Icons.chevron_left,
-                    size: 16,
-                    color: primaryColor,
-                  ),
-                ),
+                  if (_pageOffset > 0) ...[
+                    const SizedBox(width: 6),
+                    _buildTodayCapsule(context, isDarkMode: isDarkMode),
+                  ],
+                ],
               ),
             ),
-
-            // 区间标题（半年窗口，例如「2026年5月 - 2026年10月」）
-            Text(
-              _rangeLabel(context),
-              style: AppTextStyles.labelSmall(
-                context,
-                fontWeight: FontWeight.w600,
-                color: textColor,
-              ),
-            ),
-
-            // 右箭头按钮
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
+            const SizedBox(width: 4),
+            _PressScale(
+              child: GlassCircleButton(
+                icon: Icons.chevron_right,
+                size: 26,
+                iconSize: 16,
                 onTap: _canGoNext ? _nextPage : null,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: ink.withValues(alpha: _canGoNext ? 0.05 : 0.02),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color:
-                        _canGoNext ? primaryColor : ink.withValues(alpha: 0.2),
-                  ),
-                ),
               ),
             ),
           ],
         ),
         const SizedBox(height: 8),
 
-        // 热力图网格：列 = 周，行 = 周一…周日（flomo / GitHub 式连续时间轴）。
-        // 26 列铺满抽屉宽度后单格约 11dp，比「一个月 7 列」的小得多。
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const weekdayLabelWidth = 16.0;
-            final columns = _weekCount;
-            final gridWidth = constraints.maxWidth - weekdayLabelWidth;
-            // 13 列时格宽约 22dp；上限给到 26 保证仍然铺满，不回到留白状态
-            final cell = ((gridWidth - _cellGap * (columns - 1)) / columns)
-                .clamp(7.0, 26.0);
-            final start = _rangeStart;
-            final end = _rangeEnd;
+        // 第二层：轻透素纸日历面板
+        _buildCalendarPanel(
+          context,
+          dailyCounts: stats.dailyCounts,
+          maxCount: maxCount,
+          fullDateFormat: fullDateFormat,
+          isDarkMode: isDarkMode,
+          secondaryTextColor: secondaryTextColor,
+        ),
+        const SizedBox(height: 8),
 
-            DateTime dateAt(int week, int weekday) => start.add(
-                  Duration(days: week * 7 + weekday),
-                );
+        // 图例 / 当日详情胶囊（AnimatedSwitcher 平滑切换）
+        _buildFooter(
+          context,
+          isDarkMode: isDarkMode,
+          dailyCounts: stats.dailyCounts,
+          maxCount: maxCount,
+          fullDateFormat: fullDateFormat,
+          secondaryTextColor: secondaryTextColor,
+        ),
+        const SizedBox(height: 8),
 
-            // 月份标签：某一列的周一跨入新月份时，在这列上方标一次。
-            // 标签比格子宽，必须用 Stack 绝对定位 —— 放进 Row 会把行撑爆。
-            final monthLabels = <int, String>{};
-            var lastMonthKey = 0;
-            final startIsMonthStart = start.day == 1;
-            for (var week = 0; week < columns; week++) {
-              final first = dateAt(week, 0);
-              final key = first.year * 100 + first.month;
-              if (key == lastMonthKey) {
-                continue;
-              }
-              lastMonthKey = key;
-              // 起始月只占了半周时不标，保证顶部只出现 3 个月份
-              if (week == 0 && !startIsMonthStart) {
-                continue;
-              }
-              monthLabels[week] = _monthShortLabel(context, first);
-            }
+        // 第三层：今日脉搏摘要条
+        _buildTodayPulse(
+          context,
+          stats: stats,
+          isDarkMode: isDarkMode,
+          primaryColor: primaryColor,
+          secondaryTextColor: secondaryTextColor,
+        ),
+      ],
+    );
+  }
 
-            // 单格：日期只算一次（配色与 inRange 共用），不再重复 dateAt。
-            Widget cellFor(int week, int weekday) {
-              final date = dateAt(week, weekday);
-              return Padding(
-                padding: EdgeInsets.only(
-                  right: week == columns - 1 ? 0 : _cellGap,
-                  bottom: weekday == 6 ? 0 : _cellGap,
-                ),
-                child: SizedBox(
-                  width: cell,
-                  height: cell,
-                  child: _buildHeatCell(
-                    context: context,
-                    date: date,
-                    fullDateFormat: fullDateFormat,
-                    dailyCounts: dailyCounts,
-                    maxCount: maxCount,
-                    isDarkMode: isDarkMode,
-                    inRange: !date.isAfter(end),
-                  ),
-                ),
+  /// 淡化出现的历史页「今 / Today」回今天胶囊。
+  Widget _buildTodayCapsule(
+    BuildContext context, {
+    required bool isDarkMode,
+  }) {
+    final isZh =
+        AppLocalizationsSimple.of(context)?.locale.languageCode == 'zh';
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final capsule = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        onTap: _backToLatestPage,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDarkMode ? 0.16 : 0.10),
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.35),
+              width: 0.75,
+            ),
+          ),
+          child: Text(
+            isZh ? '今' : 'Today',
+            maxLines: 1,
+            style: AppTextStyles.custom(
+              context,
+              10,
+              fontWeight: FontWeight.w600,
+              color: accent,
+              height: 1.2,
+            ),
+          ),
+        ),
+      ),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: _reduceMotion ? Duration.zero : AppTheme.motionFast,
+      curve: AppTheme.motionCurve,
+      builder: (context, value, child) => Opacity(opacity: value, child: child),
+      child: capsule,
+    );
+  }
+
+  /// 轻透素纸面板 + 月标签 + 7 行 × N 列热力网格。
+  Widget _buildCalendarPanel(
+    BuildContext context, {
+    required Map<int, int> dailyCounts,
+    required int maxCount,
+    required DateFormat fullDateFormat,
+    required bool isDarkMode,
+    required Color secondaryTextColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        // 亮色一层薄纸、暗色一层极淡提亮，都不带阴影。
+        color: Colors.white.withValues(alpha: isDarkMode ? 0.04 : 0.42),
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        border: Border.all(
+          color: AppTheme.hairlineColor(isDarkMode),
+          width: 0.75,
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const weekdayLabelWidth = 16.0;
+          final columns = _weekCount;
+          final gridWidth = constraints.maxWidth - weekdayLabelWidth;
+          // 13 列时格宽约 22dp；上限给到 26 保证仍然铺满，不回到留白状态
+          final cell = ((gridWidth - _cellGap * (columns - 1)) / columns).clamp(
+            7.0,
+            26.0,
+          );
+          final start = _rangeStart;
+          final end = _rangeEnd;
+          final todayKey = _dayKey(DateTime.now());
+
+          DateTime dateAt(int week, int weekday) => start.add(
+                Duration(days: week * 7 + weekday),
               );
-            }
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 月份标签行
-                SizedBox(
-                  height: 12,
-                  child: Row(
+          // 月份标签：某一列的周一跨入新月份时，在这列上方标一次。
+          // 标签比格子宽，必须用 Stack 绝对定位 —— 放进 Row 会把行撑爆。
+          final monthLabels = <int, String>{};
+          var lastMonthKey = 0;
+          final startIsMonthStart = start.day == 1;
+          for (var week = 0; week < columns; week++) {
+            final first = dateAt(week, 0);
+            final key = first.year * 100 + first.month;
+            if (key == lastMonthKey) {
+              continue;
+            }
+            lastMonthKey = key;
+            // 起始月只占了半周时不标，保证顶部只出现 3 个月份
+            if (week == 0 && !startIsMonthStart) {
+              continue;
+            }
+            monthLabels[week] = _monthShortLabel(context, first);
+          }
+
+          const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 月份标签行
+              SizedBox(
+                height: 12,
+                child: Row(
+                  children: [
+                    const SizedBox(width: weekdayLabelWidth),
+                    Expanded(
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          for (final entry in monthLabels.entries)
+                            Positioned(
+                              left: entry.key * (cell + _cellGap),
+                              top: 0,
+                              child: Text(
+                                entry.value,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: AppTextStyles.custom(
+                                  context,
+                                  8,
+                                  color: secondaryTextColor.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+
+              // 列 = 周，行 = 周一…周日；列级动画，行级布局交给 Row。
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Column(
                     children: [
-                      const SizedBox(width: weekdayLabelWidth),
-                      Expanded(
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            for (final entry in monthLabels.entries)
-                              Positioned(
-                                left: entry.key * (cell + _cellGap),
-                                top: 0,
-                                child: Text(
-                                  entry.value,
-                                  maxLines: 1,
-                                  softWrap: false,
+                      for (var weekday = 0; weekday < 7; weekday++)
+                        SizedBox(
+                          width: weekdayLabelWidth,
+                          height: cell + (weekday == 6 ? 0 : _cellGap),
+                          child: weekday.isEven
+                              ? Text(
+                                  weekdayLabels[weekday],
                                   style: AppTextStyles.custom(
                                     context,
                                     8,
                                     color: secondaryTextColor.withValues(
-                                      alpha: 0.7,
+                                      alpha: 0.6,
                                     ),
                                   ),
+                                )
+                              : null,
+                        ),
+                    ],
+                  ),
+                  for (var week = 0; week < columns; week++)
+                    _buildRevealColumn(
+                      index: week,
+                      columns: columns,
+                      child: Column(
+                        children: [
+                          for (var weekday = 0; weekday < 7; weekday++)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                right: week == columns - 1 ? 0 : _cellGap,
+                                bottom: weekday == 6 ? 0 : _cellGap,
+                              ),
+                              child: SizedBox(
+                                width: cell,
+                                height: cell,
+                                child: _buildHeatCell(
+                                  context: context,
+                                  date: dateAt(week, weekday),
+                                  cell: cell,
+                                  fullDateFormat: fullDateFormat,
+                                  dailyCounts: dailyCounts,
+                                  maxCount: maxCount,
+                                  isDarkMode: isDarkMode,
+                                  inRange: !dateAt(week, weekday).isAfter(end),
+                                  isToday: _dayKey(dateAt(week, weekday)) ==
+                                      todayKey,
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 4),
-
-                // 7 行 × N 列
-                for (var weekday = 0; weekday < 7; weekday++)
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: weekdayLabelWidth,
-                        height: cell + _cellGap,
-                        child: weekday.isEven
-                            ? Text(
-                                const [
-                                  '一',
-                                  '二',
-                                  '三',
-                                  '四',
-                                  '五',
-                                  '六',
-                                  '日',
-                                ][weekday],
-                                style: AppTextStyles.custom(
-                                  context,
-                                  8,
-                                  color:
-                                      secondaryTextColor.withValues(alpha: 0.6),
-                                ),
-                              )
-                            : null,
-                      ),
-                      for (var week = 0; week < columns; week++)
-                        cellFor(week, weekday),
-                    ],
-                  ),
-              ],
-            );
-          },
-        ),
-
-        // 添加颜色说明
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Text(
-              '${AppLocalizationsSimple.of(context)?.activityLevel ?? '活跃度'}: ',
-              style: AppTextStyles.custom(
-                context,
-                8,
-                color: secondaryTextColor.withValues(alpha: 0.6),
+                    ),
+                ],
               ),
-            ),
-            ...List.generate(4, (index) {
-              final colors = isDarkMode ? darkModeColors : lightModeColors;
-              return Container(
-                width: 7,
-                height: 7,
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                decoration: BoxDecoration(
-                  color: colors[index + 1],
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              );
-            }),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// 单列的水墨晕开：scale 0.90 → 1、opacity 0.35 → 1、轻微方向位移。
+  ///
+  /// `AnimatedBuilder` 只重建这一层包装，格子子树作为 `child` 直接复用，
+  /// 动画帧既不会触发外层 build，也不会再扫一遍 `widget.notes`。
+  Widget _buildRevealColumn({
+    required int index,
+    required int columns,
+    required Widget child,
+  }) {
+    if (_reduceMotion) {
+      return child;
+    }
+    final begin = (index / columns) * _revealStagger;
+    final interval = Interval(
+      begin,
+      (begin + (1 - _revealStagger)).clamp(0.0, 1.0),
+      curve: AppTheme.motionCurve,
+    );
+    return AnimatedBuilder(
+      animation: _revealController,
+      child: child,
+      builder: (context, child) {
+        final t = interval.transform(_revealController.value);
+        if (t >= 1) {
+          return child!;
+        }
+        final shift = (_revealBackwards ? 1.0 : -1.0) * _revealShift * (1 - t);
+        return Opacity(
+          opacity: 0.35 + 0.65 * t,
+          child: Transform.translate(
+            offset: Offset(shift, 0),
+            child: Transform.scale(scale: 0.9 + 0.1 * t, child: child),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 图例 / 选中格详情：AnimatedSwitcher 平滑切换，不保留旧网格子树。
+  Widget _buildFooter(
+    BuildContext context, {
+    required bool isDarkMode,
+    required Map<int, int> dailyCounts,
+    required int maxCount,
+    required DateFormat fullDateFormat,
+    required Color secondaryTextColor,
+  }) {
+    final selectedDate = _selectedDate;
+    return SizedBox(
+      height: 24,
+      child: AnimatedSwitcher(
+        duration: _reduceMotion ? Duration.zero : AppTheme.motionNormal,
+        switchInCurve: AppTheme.motionCurve,
+        switchOutCurve: AppTheme.motionCurve,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          alignment: Alignment.centerLeft,
+          children: <Widget>[
+            ...previousChildren,
+            if (currentChild != null) currentChild,
           ],
         ),
+        child: selectedDate == null
+            ? _buildActivityLegend(context, isDarkMode: isDarkMode)
+            : _buildSelectedDayCapsule(
+                context,
+                date: selectedDate,
+                count: dailyCounts[_dayKey(selectedDate)] ?? 0,
+                maxCount: maxCount,
+                isDarkMode: isDarkMode,
+                fullDateFormat: fullDateFormat,
+              ),
+      ),
+    );
+  }
 
-        // 今日统计卡片 - 清晰版
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            _StatCardWidget(
-              label: AppLocalizationsSimple.of(context)?.todayWords ?? '今日字数',
-              value: _formatNumber(stats.todayWords),
-              isDarkMode: isDarkMode,
-              primaryColor: primaryColor,
+  Widget _buildActivityLegend(
+    BuildContext context, {
+    required bool isDarkMode,
+  }) {
+    final palette = isDarkMode ? darkModeColors : lightModeColors;
+    final secondaryTextColor = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    return Row(
+      key: const ValueKey('heatmap-activity-legend'),
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Flexible(
+          child: Text(
+            '${AppLocalizationsSimple.of(context)?.activityLevel ?? '活跃度'}: ',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.custom(
+              context,
+              8,
+              color: secondaryTextColor.withValues(alpha: 0.6),
             ),
-            const SizedBox(width: 4),
-            _StatCardWidget(
-              label:
-                  AppLocalizationsSimple.of(context)?.todayNewNotes ?? '活跃笔记',
-              value: _formatNumber(stats.todayNoteCount),
-              isDarkMode: isDarkMode,
-              primaryColor: primaryColor,
+          ),
+        ),
+        for (final color in palette.skip(1))
+          Container(
+            width: 7,
+            height: 7,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
             ),
-            const SizedBox(width: 4),
-            _StatCardWidget(
-              label: AppLocalizationsSimple.of(context)?.todayNewTags ?? '活跃标签',
-              value: _formatNumber(stats.todayTagCount),
-              isDarkMode: isDarkMode,
-              primaryColor: primaryColor,
-            ),
-          ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSelectedDayCapsule(
+    BuildContext context, {
+    required DateTime date,
+    required int count,
+    required int maxCount,
+    required bool isDarkMode,
+    required DateFormat fullDateFormat,
+  }) {
+    final l10n = AppLocalizationsSimple.of(context);
+    final textColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
+    final hairline = AppTheme.hairlineColor(isDarkMode);
+    return Row(
+      key: ValueKey('heatmap-selected-${_dayKey(date)}'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: isDarkMode ? 0.06 : 0.55),
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            border: Border.all(color: hairline, width: 0.75),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _getHeatmapColor(count, maxCount, isDarkMode),
+                  border: Border.all(
+                    color: hairline,
+                    width: 0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  fullDateFormat.format(date),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.custom(
+                    context,
+                    10,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                l10n?.notesCountFormatted(count) ?? '$count 条笔记',
+                maxLines: 1,
+                style: AppTextStyles.custom(
+                  context,
+                  10,
+                  color: textColor.withValues(alpha: 0.7),
+                  height: 1.2,
+                ),
+              ),
+              const SizedBox(width: 2),
+              InkWell(
+                borderRadius: const BorderRadius.all(Radius.circular(12)),
+                onTap: _clearSelection,
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Icon(
+                    Icons.close,
+                    size: 11,
+                    color: textColor.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
+    );
+  }
+
+  /// 第三层：今日脉搏摘要条（今日有产出 → 青瓷主色，0 → 柔和墨灰）。
+  Widget _buildTodayPulse(
+    BuildContext context, {
+    required _HeatmapStats stats,
+    required bool isDarkMode,
+    required Color primaryColor,
+    required Color secondaryTextColor,
+  }) {
+    final l10n = AppLocalizationsSimple.of(context);
+    final isZh = l10n?.locale.languageCode == 'zh';
+    final hasOutput = stats.todayNoteCount > 0;
+    final valueColor =
+        hasOutput ? primaryColor : secondaryTextColor.withValues(alpha: 0.75);
+    final labelColor = secondaryTextColor.withValues(alpha: 0.8);
+    final hairline = AppTheme.hairlineColor(isDarkMode);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: isDarkMode ? 0.03 : 0.30),
+        borderRadius: const BorderRadius.all(Radius.circular(10)),
+        border: Border.all(color: hairline, width: 0.75),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Text(
+              isZh == true ? '今日脉搏' : 'Today',
+              maxLines: 1,
+              style: AppTextStyles.custom(
+                context,
+                9,
+                fontWeight: FontWeight.w600,
+                color: labelColor,
+                letterSpacing: 0.2,
+                height: 1.2,
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              _StatCardWidget(
+                label: l10n?.todayWords ?? '今日字数',
+                value: _formatNumber(stats.todayWords),
+                valueColor: valueColor,
+                labelColor: labelColor,
+                valueFontSize: 15,
+              ),
+              _HairlineDivider(color: hairline, height: 22),
+              _StatCardWidget(
+                label: l10n?.todayNewNotes ?? '新增笔记',
+                value: _formatNumber(stats.todayNoteCount),
+                valueColor: valueColor,
+                labelColor: labelColor,
+                valueFontSize: 15,
+              ),
+              _HairlineDivider(color: hairline, height: 22),
+              _StatCardWidget(
+                label: l10n?.todayNewTags ?? '新增标签',
+                value: _formatNumber(stats.todayTagCount),
+                valueColor: valueColor,
+                labelColor: labelColor,
+                valueFontSize: 15,
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -636,58 +1067,154 @@ class _HeatmapState extends State<Heatmap> {
   Widget _buildHeatCell({
     required BuildContext context,
     required DateTime date,
+    required double cell,
     required DateFormat fullDateFormat,
     required Map<int, int> dailyCounts,
     required int maxCount,
     required bool isDarkMode,
     required bool inRange,
+    required bool isToday,
   }) {
     // 区间外的末周溢出格不参与统计：dailyCounts 含全库日期，直接用会把
     // 区间外的真实条数泄露到淡格 Tooltip 上。
     final count = inRange ? (dailyCounts[_dayKey(date)] ?? 0) : 0;
+    final selected = _isSameDay(_selectedDate, date);
+    final palette = isDarkMode ? darkModeColors : lightModeColors;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final radius = (cell * 0.28).clamp(3.0, 5.5);
+    final level = _heatLevel(count, maxCount);
+
+    final baseColor = inRange
+        ? _getHeatmapColor(count, maxCount, isDarkMode)
+        : (widget.cellColor ?? palette[0]).withValues(alpha: 0.28);
+
+    // 边线层级：选中 > 今日 > 无活动发丝内框 > 无
+    Color? borderColor;
+    var borderWidth = 0.0;
+    if (selected) {
+      borderColor = accent.withValues(alpha: 0.9);
+      borderWidth = 1.2;
+    } else if (isToday && inRange) {
+      borderColor = (count > 0 ? AppTheme.warmStoneColor : accent).withValues(
+        alpha: count > 0 ? 0.95 : 0.55,
+      );
+      borderWidth = 1.0;
+    } else if (inRange && count == 0) {
+      borderColor = AppTheme.hairlineColor(isDarkMode);
+      borderWidth = 0.75;
+    }
 
     return Tooltip(
       message:
           '${fullDateFormat.format(date)}: ${AppLocalizationsSimple.of(context)?.notesCountFormatted(count) ?? '$count 条笔记'}',
-      child: Center(
-        child: Container(
-          decoration: BoxDecoration(
-            color: inRange
-                ? _getHeatmapColor(count, maxCount, isDarkMode)
-                : (widget.cellColor ??
-                        (isDarkMode ? darkModeColors[0] : lightModeColors[0]))
-                    .withValues(alpha: 0.3),
-            borderRadius: BorderRadius.circular(3), // 小方格圆角
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // 越界淡格不可点选；其余格子点击即看当日详情。
+        onTap: inRange ? () => _toggleCellSelection(date) : null,
+        child: AnimatedScale(
+          scale: selected ? 1.16 : 1.0,
+          duration:
+              _reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+          curve: Curves.easeOutBack,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: BorderRadius.all(Radius.circular(radius)),
+              border: borderWidth == 0
+                  ? null
+                  : Border.all(color: borderColor!, width: borderWidth),
+              // Level 3–4 只加极轻顶部柔光，不做廉价外发光。
+              gradient: inRange && level >= 3
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white
+                            .withValues(alpha: isDarkMode ? 0.10 : 0.16),
+                        Colors.transparent,
+                      ],
+                    )
+                  : null,
+            ),
+            child: SizedBox.expand(
+              child: isToday && inRange && count == 0
+                  ? Center(
+                      child: Container(
+                        width: 2.2,
+                        height: 2.2,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accent.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
           ),
         ),
       ),
     );
   }
 
+  /// 青瓷印泥色阶档位（0 = 无活动，4 = 最深）。
+  int _heatLevel(int count, int maxCount) {
+    if (count <= 0) {
+      return 0;
+    }
+    if (maxCount <= 1) {
+      return 1;
+    }
+    if (count == maxCount) {
+      return 4;
+    }
+    final ratio = count / maxCount;
+    return ((ratio * 3).round() + 1).clamp(1, 4);
+  }
+
   Color _getHeatmapColor(int count, int maxCount, bool isDarkMode) {
     final colors = isDarkMode ? darkModeColors : lightModeColors;
 
-    // 无活动返回灰色
+    // 无活动返回纸墨灰
     if (count == 0) {
       return widget.cellColor ?? colors[0];
     }
+    return colors[_heatLevel(count, maxCount)];
+  }
+}
 
-    // 计算颜色级别
-    int level;
-    if (maxCount <= 1) {
-      // 如果最大值是1，则直接使用第一个颜色
-      level = 1;
-    } else if (count == maxCount) {
-      // 如果是最大值，使用最深的颜色
-      level = colors.length - 1;
-    } else {
-      // 使用线性比例计算颜色级别
-      final ratio = count / maxCount;
-      level = (ratio * (colors.length - 2)).round() + 1;
+/// 轻按微缩：`Listener` 只旁听指针，不参与手势竞技场，不会抢走按钮的点击。
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.child});
+  final Widget child;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) {
+      return;
     }
+    setState(() => _pressed = value);
+  }
 
-    // 确保级别在有效范围内
-    level = level.clamp(1, colors.length - 1);
-    return colors[level];
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.92 : 1,
+        duration: reduceMotion ? Duration.zero : AppTheme.motionFast,
+        curve: AppTheme.motionCurve,
+        child: widget.child,
+      ),
+    );
   }
 }
