@@ -11,13 +11,20 @@
 //   只随这 3 × 抽取数增长）。
 //
 // 计数是确定性的，耗时只打印不设阈值，避免 CI 上因机器抖动变红。
+//
+// 侧边栏一打开就同时要「全量快照」和「统计数据」：`loadAllNotesSnapshot()`
+// 与 `ensureStatisticsNotesLoaded()` 以前各读一次整库。这里用真 SQLite 数
+// `debugFullTableReadCount`，锁住「同一语料版本下两条入口合并成一次读取、
+// 热打开零额外读取、写库后重新读」。
 // ============================================================
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/note_media_filter.dart';
 import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/services/random_review_selector_service.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
@@ -39,6 +46,40 @@ Future<Database> _openTestDb() async {
       },
     ),
   );
+}
+
+/// 侧边栏统计/决策角标用的小合成库：1 条归档、1 条软删、其余正常。
+Note _sidebarNote(
+  String id, {
+  String rowStatus = 'NORMAL',
+  DateTime? createdAt,
+}) {
+  final created = createdAt ?? DateTime(2026, 12, 1, 9);
+  return Note(
+    id: id,
+    content: '正文 $id',
+    createdAt: created,
+    updatedAt: created,
+    rowStatus: rowStatus,
+  );
+}
+
+/// 可编排的整库读取替身：只实现 `getNotes`，其余方法一旦被调用就报错。
+class _ScriptedNotesDatabase implements DatabaseService {
+  _ScriptedNotesDatabase(this._responses);
+
+  final List<Future<List<Note>> Function()> _responses;
+  int getNotesCalls = 0;
+
+  @override
+  Future<List<Note>> getNotes() {
+    final index = getNotesCalls++;
+    final slot = index < _responses.length ? index : _responses.length - 1;
+    return _responses[slot]();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Note _syntheticNote(int index) {
@@ -303,6 +344,251 @@ void main() {
         Note.debugDateTimeParseCount,
         lessThan(_noteCount * 3),
         reason: '整库完整解码会是 3 × 行数，这条上限能抓住回退',
+      );
+    });
+  });
+
+  group('侧边栏：统计与全量快照共用一次整库读取', () {
+    late Database sidebarDb;
+    late AppProvider provider;
+
+    setUp(() async {
+      sidebarDb = await _openTestDb();
+      DatabaseService.debugOverrideDatabase(sidebarDb);
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote('n-new', createdAt: DateTime(2026, 12, 3, 9)),
+      );
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote('n-mid', createdAt: DateTime(2026, 12, 2, 9)),
+      );
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote(
+          'n-archived',
+          createdAt: DateTime(2026, 12, 1, 9),
+          rowStatus: 'ARCHIVED',
+        ),
+      );
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote('n-old', createdAt: DateTime(2026, 11, 30, 9)),
+      );
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote('n-deleted', rowStatus: 'DELETED'),
+      );
+      provider = AppProvider(
+        databaseService: DatabaseService(),
+        initialFeed: [
+          _sidebarNote('home-1', createdAt: DateTime(2026, 12, 5, 9)),
+          _sidebarNote('home-2', createdAt: DateTime(2026, 12, 4, 9)),
+        ],
+      );
+      DatabaseService.debugFullTableReadCount = 0;
+    });
+
+    tearDown(() async {
+      provider.dispose();
+      DatabaseService.debugOverrideDatabase(null);
+      await sidebarDb.close();
+    });
+
+    test('同一版本下并发触发只读一次整库，口径各自独立', () async {
+      final stats = provider.ensureStatisticsNotesLoaded();
+      final snapshotFuture = provider.loadAllNotesSnapshot();
+      await Future.wait(<Future<Object?>>[stats, snapshotFuture]);
+      final snapshot = await snapshotFuture;
+
+      expect(
+        DatabaseService.debugFullTableReadCount,
+        1,
+        reason: '同一语料版本的两条入口必须合并成一次 getNotes',
+      );
+      expect(provider.isStatisticsReady, isTrue);
+      expect(
+        provider.statisticsNotes.map((note) => note.id),
+        ['n-new', 'n-mid', 'n-archived', 'n-old'],
+        reason: '统计含归档、不含软删，顺序与库一致（createdAt DESC）',
+      );
+      expect(
+        snapshot.map((note) => note.id),
+        ['n-new', 'n-mid', 'n-old'],
+        reason: '全量快照还要滤掉归档与待删',
+      );
+    });
+
+    test('统计就绪后热打开零额外读取，且不重排首页', () async {
+      await provider.ensureStatisticsNotesLoaded();
+      final homeBefore = provider.notes;
+      final homeIdsBefore =
+          homeBefore.map((note) => note.id).toList(growable: false);
+      DatabaseService.debugFullTableReadCount = 0;
+
+      final snapshot = await provider.loadAllNotesSnapshot();
+
+      expect(
+        DatabaseService.debugFullTableReadCount,
+        0,
+        reason: '版本一致时复用统计快照，不再读库',
+      );
+      expect(snapshot.map((note) => note.id), ['n-new', 'n-mid', 'n-old']);
+      expect(
+        identical(provider.notes, homeBefore),
+        isTrue,
+        reason: '统计完成只通知 UI 状态，不能清掉首页列表缓存',
+      );
+      expect(provider.notes.map((note) => note.id), homeIdsBefore);
+    });
+
+    test('写库后旧快照当场作废，重新读库看到新内容', () async {
+      await provider.ensureStatisticsNotesLoaded();
+      DatabaseService.debugFullTableReadCount = 0;
+
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote('n-write', createdAt: DateTime(2026, 12, 4, 9)),
+      );
+
+      expect(
+        provider.isStatisticsReady,
+        isFalse,
+        reason: '语料版本变了，旧统计快照不再可信',
+      );
+
+      final snapshot = await provider.loadAllNotesSnapshot();
+      expect(
+        DatabaseService.debugFullTableReadCount,
+        1,
+        reason: '写库后必须重读，不能复用旧快照',
+      );
+      expect(snapshot.first.id, 'n-write');
+
+      await provider.ensureStatisticsNotesLoaded();
+      expect(provider.statisticsNotes.first.id, 'n-write');
+    });
+
+    test('待删与归档各按各的口径，且仍只读一次库', () async {
+      provider.debugMarkPendingDelete('n-mid');
+
+      await provider.ensureStatisticsNotesLoaded();
+      final snapshot = await provider.loadAllNotesSnapshot();
+
+      expect(
+        provider.statisticsNotes.map((note) => note.id),
+        ['n-new', 'n-archived', 'n-old'],
+        reason: '统计也要藏掉撤销窗口里的笔记',
+      );
+      expect(
+        snapshot.map((note) => note.id),
+        ['n-new', 'n-old'],
+        reason: '全量快照在统计口径上再滤一层归档',
+      );
+      expect(DatabaseService.debugFullTableReadCount, 1);
+    });
+
+    test('读库失败不落缓存，下一次仍可重试', () async {
+      final fake = _ScriptedNotesDatabase(<Future<List<Note>> Function()>[
+        () async => throw StateError('库挂了'),
+        () async => [_sidebarNote('n-recovered')],
+      ]);
+      final retryProvider = AppProvider(databaseService: fake);
+      addTearDown(retryProvider.dispose);
+
+      await retryProvider.ensureStatisticsNotesLoaded();
+      expect(retryProvider.isStatisticsReady, isFalse);
+      expect(fake.getNotesCalls, 1);
+
+      await retryProvider.ensureStatisticsNotesLoaded();
+      expect(retryProvider.isStatisticsReady, isTrue);
+      expect(retryProvider.statisticsNotes.single.id, 'n-recovered');
+      expect(fake.getNotesCalls, 2, reason: '失败不能把空结果钉成快照');
+    });
+
+    test('读库途中又写库：过期结果丢弃并按新版本重读', () async {
+      final gate = Completer<void>();
+      final fake = _ScriptedNotesDatabase(<Future<List<Note>> Function()>[
+        () async {
+          await gate.future;
+          return [_sidebarNote('n-stale')];
+        },
+        () async => [_sidebarNote('n-stale'), _sidebarNote('n-fresh')],
+      ]);
+      final staleProvider = AppProvider(databaseService: fake);
+      addTearDown(staleProvider.dispose);
+
+      final loading = staleProvider.ensureStatisticsNotesLoaded();
+      await Future<void>.delayed(Duration.zero);
+      await DatabaseService.upsertNote(
+        sidebarDb,
+        _sidebarNote('n-bump', createdAt: DateTime(2026, 12, 6, 9)),
+      );
+      gate.complete();
+      await loading;
+
+      expect(fake.getNotesCalls, 2, reason: '读的途中版本变了，这份结果不能用');
+      expect(
+        staleProvider.statisticsNotes.map((note) => note.id),
+        ['n-stale', 'n-fresh'],
+      );
+    });
+  });
+
+  group('整库读取的批量解码', () {
+    test('大批量在后台 isolate 解码：顺序与字段不变，主 isolate 不解析时间', () async {
+      final expectedIds = <String>[
+        for (var i = 0; i < _noteCount; i++)
+          if (i % 13 != 0 || i % 10 == 0) 'n$i',
+      ];
+
+      Note.debugDateTimeParseCount = 0;
+      final notes = await DatabaseService().getNotes();
+
+      expect(
+        notes.map((note) => note.id).toList(growable: false),
+        expectedIds,
+        reason: 'createdAt DESC，顺序与改造前一致',
+      );
+      expect(
+        Note.debugDateTimeParseCount,
+        0,
+        reason: '$_noteCount 行整体在后台 isolate 解码，主 isolate 一次都不解析',
+      );
+
+      final first = notes.first;
+      expect(first.content, startsWith('第 0 条笔记'));
+      expect(first.tags, ['stored0']);
+      expect(first.updatedAt, first.createdAt.add(const Duration(minutes: 1)));
+      expect(first.resourceList, hasLength(1));
+      expect(first.resourceList.single['uid'], 'res-0');
+      expect(first.relations, isEmpty);
+      expect(
+        first.displayTime.microsecondsSinceEpoch % 1000000,
+        123456,
+        reason: '显式 displayTime 的微秒不能被挤掉',
+      );
+    });
+
+    test('小批量仍在当前 isolate 内联解码', () async {
+      final smallDb = await _openTestDb();
+      addTearDown(() async {
+        DatabaseService.debugOverrideDatabase(null);
+        await smallDb.close();
+      });
+      DatabaseService.debugOverrideDatabase(smallDb);
+      for (var i = 0; i < 5; i++) {
+        await DatabaseService.upsertNote(smallDb, _syntheticNote(i));
+      }
+
+      Note.debugDateTimeParseCount = 0;
+      final notes = await DatabaseService().getNotes();
+
+      expect(notes, hasLength(5));
+      expect(
+        Note.debugDateTimeParseCount,
+        5 * 3,
+        reason: '小批量不值得付 isolate 启动与消息拷贝',
       );
     });
   });
