@@ -34,7 +34,8 @@ class _HeatmapStats {
   final int todayNoteCount;
   final int todayTagCount;
 
-  /// 键 = [_dayKey]，值 = 当天笔记数。只保留有笔记的日期，热力格缺省取 0。
+  /// 键 = [_dayKey]，值 = 当天笔记数。包含全库所有日期；热力格按 inRange 取值，
+  /// 区间外（末周溢出格）一律视为 0，只保留全局指标需要的全量键。
   final Map<int, int> dailyCounts;
 
   final int latestUpdatedMs;
@@ -641,7 +642,9 @@ class _HeatmapState extends State<Heatmap> {
     required bool isDarkMode,
     required bool inRange,
   }) {
-    final count = dailyCounts[_dayKey(date)] ?? 0;
+    // 区间外的末周溢出格不参与统计：dailyCounts 含全库日期，直接用会把
+    // 区间外的真实条数泄露到淡格 Tooltip 上。
+    final count = inRange ? (dailyCounts[_dayKey(date)] ?? 0) : 0;
 
     return Tooltip(
       message:

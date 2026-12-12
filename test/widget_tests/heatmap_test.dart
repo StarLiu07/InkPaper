@@ -362,4 +362,70 @@ void main() {
     expect(reads, lessThanOrEqualTo(notes.length));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('HM-07 末周越界淡格的 Tooltip 不暴露区间外条数', (tester) async {
+    // 区间末尾不是周日时，最后一列会向右溢出到区间外的日期；这些格子必须
+    // 始终是「无活动」（0 条），不能把区间外的真实笔记数泄漏到淡格上。
+    // 末页末尾 = 当前月往前 p*3 个月的月末，逐页找第一个非周日，
+    // 不依赖「今天恰好是某一天」。
+    DateTime? rangeEnd;
+    var pages = 0;
+    for (var p = 1; p <= 6; p++) {
+      final candidate = DateTime(today.year, today.month - p * 3 + 1, 0);
+      if (candidate.weekday != DateTime.sunday) {
+        rangeEnd = _day(candidate);
+        pages = p;
+        break;
+      }
+    }
+    expect(rangeEnd, isNotNull, reason: '6 页内必然出现末周溢出的历史区间');
+
+    // 区间外但仍在网格里的那一天（末周溢出的第一格）
+    final outside = rangeEnd!.add(const Duration(days: 1));
+    // 同一区间的整月内日期，保证落在区间内且带数据
+    final singleDay = DateTime(rangeEnd.year, rangeEnd.month, 1);
+    final doubleDay = DateTime(rangeEnd.year, rangeEnd.month, 2);
+
+    final notes = [
+      _note(
+        id: 'outside',
+        content: '区间外的一条',
+        createdAt: outside,
+        tags: const ['out'],
+      ),
+      _note(
+        id: 'single',
+        content: '区间内一条',
+        createdAt: singleDay,
+        tags: const [],
+      ),
+      _note(
+        id: 'double-a',
+        content: 'aa',
+        createdAt: doubleDay,
+        tags: const [],
+      ),
+      _note(
+        id: 'double-b',
+        content: 'bb',
+        createdAt: doubleDay,
+        tags: const [],
+      ),
+    ];
+
+    await _pumpHeatmap(tester, notes);
+    for (var i = 0; i < pages; i++) {
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pump();
+    }
+
+    final label = DateFormat('yyyy年MM月dd日');
+    // 越界淡格：格子仍渲染（Tooltip 存在），但条数回落为 0
+    expect(_cellTooltip(label.format(outside), '0 条笔记'), findsOneWidget);
+    expect(_cellTooltip(label.format(outside), '1 条笔记'), findsNothing);
+    // 区间内的格子照常显示真实条数
+    expect(_cellTooltip(label.format(singleDay), '1 条笔记'), findsOneWidget);
+    expect(_cellTooltip(label.format(doubleDay), '2 条笔记'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
