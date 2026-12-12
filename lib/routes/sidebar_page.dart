@@ -19,7 +19,7 @@ class SidebarFadePage extends Page<void> {
   /// 侧栏入口的转场时长：轻量档，比首页的 350ms / 抽屉的 400ms 都短。
   ///
   /// 定在 128ms 是为了跟 16ms 帧对齐：抽屉收起完到淡入结束要控制在 480ms
-  /// 以内，128 正好能在两帧之内收干净，再长一帧就超预算了。
+  /// 以内，128ms 在测试时钟上对应 8 帧淡入。
   static const Duration transitionDuration = Duration(milliseconds: 128);
 
   final Widget child;
