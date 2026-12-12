@@ -383,7 +383,7 @@ void main() {
     // 区间外但仍在网格里的那一天（末周溢出的第一格）
     final outside = rangeEnd!.add(const Duration(days: 1));
     // 同一区间的整月内日期，保证落在区间内且带数据
-    final singleDay = DateTime(rangeEnd.year, rangeEnd.month, 1);
+    final singleDay = DateTime(rangeEnd.year, rangeEnd.month);
     final doubleDay = DateTime(rangeEnd.year, rangeEnd.month, 2);
 
     final notes = [
