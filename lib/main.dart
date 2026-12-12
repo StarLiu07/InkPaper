@@ -246,8 +246,7 @@ Future<void> _initializeApp() async {
   // 🚀 大厂标准：启用功能开关
   // 首帧前只读本地缓存（毫秒级）；远程刷新挪到首帧之后，配置了
   // FEATURE_FLAG_URL 的构建不会因为一次 HTTP 把开屏卡到超时（5 秒）。
-  await FeatureFlagService().loadLocal();
-  Log.service.info('Feature flag service initialized');
+  final featureFlagsFuture = FeatureFlagService().loadLocal();
 
   // 🚀 大厂标准：设置结构化日志上下文
   StructuredLogger().setContext(
@@ -290,7 +289,8 @@ Future<void> _initializeApp() async {
   // 顶掉；主题 / 语言也必须在 runApp 之前定下来：MaterialApp 首帧若用默认
   // 配置（themeSelection = system）渲染，系统是深色模式时用户会先看到一帧
   // 深色，等配置读完再闪回自己选的浅色主题。
-  final essentials = await essentialsFuture;
+  final (essentials, _) = await (essentialsFuture, featureFlagsFuture).wait;
+  Log.service.info('Feature flag service initialized');
   final cachedFeed = essentials.feedSnapshot;
   final initialConfig = essentials.appConfig;
 

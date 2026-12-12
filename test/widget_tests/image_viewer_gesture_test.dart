@@ -171,6 +171,57 @@ void main() {
     expect(_photoScale(tester), greaterThan(1.2));
   });
 
+  testWidgets('IVG-12 放大态拖出半页再反向，页面也跟着回到原位', (tester) async {
+    await _pumpViewer(tester);
+    await _pinchOut(tester);
+    final page = tester.widget<PageView>(find.byType(PageView)).controller!;
+    const start = Offset(700, 300);
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(-50, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-1000, 0));
+    await tester.pump();
+    expect(page.page, greaterThan(1.5));
+    expect(find.text('2/3'), findsOneWidget);
+    await gesture.moveTo(start);
+    await tester.pump();
+    expect(page.page, closeTo(1, 0.01));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+    expect(_photoScale(tester), greaterThan(1.2));
+  });
+
+  testWidgets('IVG-13 翻页结算中接手，旧动画不清空缩放', (tester) async {
+    await _pumpViewer(tester);
+    await _pinchOut(tester);
+    final page = tester.widget<PageView>(find.byType(PageView)).controller!;
+    final fling = await tester.startGesture(const Offset(700, 300));
+    var tick = 0;
+    for (var i = 0; i < 28 && page.page! < 1.37; i++) {
+      await fling.moveBy(
+        const Offset(-40, 0),
+        timeStamp: Duration(milliseconds: tick += 16),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(page.page, inExclusiveRange(1.36, 1.49));
+    await fling.up(timeStamp: Duration(milliseconds: tick += 16));
+
+    // 在动画跨过半页前抓住它，手指反向移动后旧 Future 会完成。
+    final regrab = await tester.startGesture(const Offset(300, 300));
+    await regrab.moveBy(const Offset(50, 0));
+    await regrab.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('2/3'), findsOneWidget);
+    expect(_photoScale(tester), greaterThan(1.2));
+    await regrab.up();
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+    expect(_photoScale(tester), greaterThan(1.2));
+  });
+
   testWidgets('IVG-06 桌面端滚轮可以放大', (tester) async {
     await _pumpViewer(tester);
     final mouse = TestPointer(1, PointerDeviceKind.mouse);

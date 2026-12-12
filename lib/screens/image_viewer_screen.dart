@@ -191,6 +191,8 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
   double _zoomPanBaseTx = 0;
   double? _zoomPanStartPage;
   bool _pageDragActive = false;
+  int _pageSettleGeneration = 0;
+  bool _pageSettling = false;
 
   String get _currentImagePath => widget.imagePaths[_currentIndex];
 
@@ -543,6 +545,15 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
   // ---------------------------------------------------------------------------
 
   void _handleScaleStart(ScaleStartDetails details) {
+    final regrab = _pageSettling && _pageController.hasClients;
+    _pageSettleGeneration++;
+    if (regrab) {
+      _pageSettling = false;
+      _pageController.position.hold(() {});
+      if (details.pointerCount >= 2) {
+        _snapToCurrentPage();
+      }
+    }
     _gestureStartScale = _currentScale;
     _gestureStartFocal = details.localFocalPoint;
     _gestureFocalScene =
@@ -556,6 +567,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
       // 单指且已放大：立刻建立平移基准，之后拖到边缘就接翻页。
       if (details.pointerCount == 1) {
         _beginZoomPan(details.localFocalPoint.dx);
+        _pageDragActive = regrab;
       }
       return;
     }
@@ -668,19 +680,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
     // 拖动中途跨过半页触发的 onPageChanged 被屏蔽了，而 PageView 内部
     // 已把「上次报告页」推进到 target，结算动画到达后不会再通知 ——
     // 所以动画结束后要手动对齐索引、重置矩阵、预取。
-    unawaited(
-      _pageController
-          .animateToPage(
-        target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      )
-          .then((_) {
-        if (mounted && _currentIndex != target) {
-          _handlePageChanged(target);
-        }
-      }),
-    );
+    _animateToPage(target, scrollVelocity: -velocity);
   }
 
   /// 缩放：全程锚定手势起点，双指外扩时手指底下的像素不会滑走。
@@ -751,7 +751,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
       ..translateByDouble(tx, ty, 0, 1)
       ..scaleByDouble(scale, scale, 1, 1);
 
-    if (pageDelta.abs() < 0.5 ||
+    if ((!_pageDragActive && pageDelta.abs() < 0.5) ||
         _zoomPanStartPage == null ||
         !_pageController.hasClients) {
       return;
@@ -823,19 +823,58 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
       0,
       widget.imagePaths.length - 1,
     );
-    _animateToPage(target);
+    _animateToPage(target, scrollVelocity: -velocity);
   }
 
-  void _animateToPage(int index) {
+  void _animateToPage(int index, {required double scrollVelocity}) {
     if (!_pageController.hasClients) {
       return;
     }
+    final generation = ++_pageSettleGeneration;
+    final position = _pageController.position;
+    final destination = (index * position.viewportDimension).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    final remaining = destination - position.pixels;
+    if (remaining.abs() < 0.5 || MediaQuery.disableAnimationsOf(context)) {
+      _pageSettling = false;
+      _pageDragActive = false;
+      _pageController.jumpToPage(index);
+      if (_currentIndex != index) {
+        _handlePageChanged(index);
+      }
+      return;
+    }
+
+    // 把松手速度投影到翻页方向；距离越短、顺势速度越快，收尾越短。
+    // 首段斜率用速度换算，末段归零；限幅让位置单调收敛，不越过目标页。
+    final projected = math.max(0.0, scrollVelocity * remaining.sign);
+    final seconds = projected > 0
+        ? (3 * remaining.abs() / projected).clamp(0.09, 0.22)
+        : 0.22;
+    final slope = (projected * seconds / remaining.abs()).clamp(0.0, 3.0);
+    _pageSettling = true;
     unawaited(
-      _pageController.animateToPage(
+      _pageController
+          .animateToPage(
         index,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      ),
+        duration: Duration(microseconds: (seconds * 1000000).round()),
+        curve: Cubic(1 / 3, slope / 3, 2 / 3, 1),
+      )
+          .then((_) {
+        // animateToPage 被下一次手势打断时，Future 也会完成。
+        // 旧动画不能在手指下方重置当前图片的索引和缩放。
+        if (!mounted || generation != _pageSettleGeneration) {
+          return;
+        }
+        _pageSettling = false;
+        if (_pageController.hasClients &&
+            ((_pageController.page ?? double.nan) - index).abs() < 0.001 &&
+            _currentIndex != index) {
+          _handlePageChanged(index);
+        }
+      }),
     );
   }
 

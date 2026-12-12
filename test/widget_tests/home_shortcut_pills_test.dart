@@ -15,6 +15,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/routes/app_router.dart';
 import 'package:inkpaper/screens/home_screen.dart';
 import 'package:inkpaper/services/database_service.dart';
+import 'package:inkpaper/widgets/note_card.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -182,6 +183,54 @@ void main() {
     expect(find.text('拆成卡片'), findsNothing);
     expect(_topOf(tester, '随机回顾'), greaterThan(_topOf(tester, 'AI 洞察') + 20));
 
+    await _tearDown(tester);
+  });
+
+  testWidgets('CARD-PILL-05 双行露出与新手势的刷新进度连续', (tester) async {
+    final provider =
+        await _pumpHome(tester, size: const Size(430, 1600), textScale: 2);
+    final center = tester.getCenter(find.byType(ListView).first);
+    final hint = find.text('继续下拉');
+    final card = tester.widget<NoteCard>(find.byType(NoteCard).first);
+    double opacity() => tester
+        .widget<Opacity>(
+          find.ancestor(of: hint, matching: find.byType(Opacity)).first,
+        )
+        .opacity;
+
+    final first = await tester.startGesture(center);
+    await first.moveBy(const Offset(0, 30));
+    await first.moveBy(const Offset(0, 65));
+    await tester.pump();
+    expect(hint, findsNothing);
+
+    // 刚过 108dp 的两行阈值，只有多拉的几 dp 应计入第二段。
+    await first.moveBy(const Offset(0, 50));
+    await tester.pump();
+    expect(hint, findsOneWidget);
+    expect(opacity(), lessThan(0.4));
+    expect(tester.widget<NoteCard>(find.byType(NoteCard).first), same(card));
+    expect(find.text('松开刷新'), findsNothing);
+    await first.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(provider.refreshCalls, 0);
+    expect(hint, findsNothing);
+
+    final second = await tester.startGesture(center);
+    await second.moveBy(const Offset(0, 30));
+    await second.moveBy(const Offset(0, 25));
+    await tester.pump();
+    expect(hint, findsOneWidget);
+    expect(opacity(), lessThan(0.55));
+    await second.moveBy(const Offset(0, 95));
+    await tester.pump();
+    expect(find.text('松开刷新'), findsOneWidget);
+    expect(provider.refreshCalls, 0);
+    await second.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(provider.refreshCalls, 1);
     await _tearDown(tester);
   });
 

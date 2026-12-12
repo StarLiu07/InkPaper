@@ -121,7 +121,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _isRefreshing = false;
 
   /// 下拉手势累计位移（dp）。只驱动快捷入口滑入与刷新提示，不参与列表布局。
-  double _pullDistance = 0;
+  final ValueNotifier<double> _pullPosition = ValueNotifier<double>(0);
+  double get _pullDistance => _pullPosition.value;
+  double? _refreshPullBase;
 
   /// 松手后的回弹补间：把 [_pullDistance] 从当前值平滑送到目标值。
   ///
@@ -780,6 +782,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _searchFocusNode.dispose();
     _scrollController.dispose(); // 🚀 释放滚动控制器
     _pullSettleController.dispose();
+    _pullPosition.dispose();
     super.dispose();
   }
 
@@ -819,6 +822,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 早先交给 RefreshIndicator：它一被拖动就转圈，和快捷入口同时出现，
   /// 用户看到的就是「一拉就刷新」，两层动作糊在一起。
   bool _handleFeedScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0) {
+      return false;
+    }
     if (_isSearchActive) {
       // 搜索结果是分页取的：滑到尾部再续一页。判断放在这里而不是 itemBuilder，
       // 因为懒构建的列表在还没滑到底时根本不会构建那个「加载更多」项。
@@ -828,7 +834,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
       return false;
     }
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null &&
+        !_isRefreshing) {
+      _pullSettleController.stop();
+      if (_shortcutPillsRevealed) {
+        // 再次按住回弹中的提示，从它当前显示的进度接手，不再叠加第一阶段。
+        final remaining =
+            math.max(0.0, _pullDistance - (_refreshPullBase ?? 0));
+        _refreshPullBase = 0;
+        _pullPosition.value = remaining;
+      } else {
+        _refreshPullBase = null;
+      }
+    }
     if (notification is OverscrollNotification &&
+        notification.dragDetails != null &&
         notification.metrics.extentBefore <= 0 &&
         !_isRefreshing) {
       // overscroll 向下为负、向上为正，两边都收：拉一半又推回去要能缩回，
@@ -841,14 +862,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (_pullSettleController.isAnimating) {
         _pullSettleController.stop();
       }
-      setState(() {
-        _pullDistance = next;
-        // 第一层拉满就把入口记成常驻：之后它回到列表里正常滚动，
-        // 不再跟着手指走，第二层从此刻开始累计。
-        if (!_shortcutPillsRevealed && next >= _shortcutPillsHeight) {
-          _shortcutPillsRevealed = true;
-        }
-      });
+      // 本次手势的第二段起点保持不变；露出入口不是新手势。
+      _refreshPullBase ??= _shortcutPillsRevealed ? 0 : _shortcutPillsHeight;
+      if (!_shortcutPillsRevealed && next >= _shortcutPillsHeight) {
+        _shortcutPillsRevealed = true;
+      }
+      _pullPosition.value = next;
       return false;
     }
     if (notification is ScrollEndNotification &&
@@ -872,15 +891,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   void _onPullSettleTick() {
     final t = Curves.easeOutCubic.transform(_pullSettleController.value);
-    setState(() {
-      _pullDistance = _pullSettleFrom + (_pullSettleTo - _pullSettleFrom) * t;
-    });
+    _pullPosition.value =
+        _pullSettleFrom + (_pullSettleTo - _pullSettleFrom) * t;
   }
 
   /// 松手 / 刷新结束后把下拉位移平滑送回 [target]。
   void _animatePullTo(double target) {
     if ((_pullDistance - target).abs() < 0.5) {
-      setState(() => _pullDistance = target);
+      _pullPosition.value = target;
       return;
     }
     _pullSettleFrom = _pullDistance;
@@ -895,7 +913,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// 第二层进度：拉满第一层之后，刷新被拉出来多少。
   double get _refreshPullProgress {
-    final base = _shortcutPillsRevealed ? 0.0 : _shortcutPillsHeight;
+    final base = _refreshPullBase ??
+        (_shortcutPillsRevealed ? 0.0 : _shortcutPillsHeight);
     return ((_pullDistance - base) / _refreshPullSpan).clamp(0.0, 1.0);
   }
 
@@ -903,9 +922,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void _settlePull() {
     if (_refreshPullProgress >= 1) {
       // 先停在拉满位（转圈），刷新结束后再退回去
-      setState(() {
-        _pullDistance = _shortcutPillsHeight + _refreshPullSpan;
-      });
+      _pullPosition.value = (_refreshPullBase ?? 0) + _refreshPullSpan;
       unawaited(_runPullRefresh());
       return;
     }
@@ -1007,25 +1024,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 不用悬浮层——悬浮层到点后要把入口「插进」列表，下方卡片会跳一下。
   /// 直接让头部高度从 0 长到 [_shortcutPillsHeight]，列表内容随高度下移，
   /// 手感就是真的把入口拉下来；拉满后高度固定，之后才轮到第二层的刷新进度。
-  Widget _buildRevealingShortcutPills() {
-    final progress = _pillPullProgress;
-    if (progress <= 0) {
-      return const SizedBox.shrink();
-    }
-    if (progress >= 1) {
-      return _buildShortcutPills();
-    }
-    return ClipRect(
-      child: Align(
-        alignment: Alignment.topCenter,
-        heightFactor: progress,
-        child: Opacity(
-          opacity: progress,
-          child: _buildShortcutPills(),
-        ),
-      ),
-    );
-  }
+  Widget _buildRevealingShortcutPills() => ValueListenableBuilder<double>(
+        valueListenable: _pullPosition,
+        child: _buildShortcutPills(),
+        builder: (context, position, child) {
+          final progress = _pillPullProgress;
+          if (progress <= 0) {
+            return const SizedBox.shrink();
+          }
+          return ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: progress,
+              child: Opacity(opacity: progress, child: child),
+            ),
+          );
+        },
+      );
 
   /// 第二层：拉满第一层之后才出现的刷新提示。
   Widget _buildPullRefreshIndicator() {
@@ -2275,7 +2290,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                         index - 1; // 调整索引，因为第一个是通知栏
 
                                     final note = notes[noteIndex];
-                                    return RepaintBoundary(
+                                    // ListView.builder wraps each item in a RepaintBoundary.
+                                    // Keep its key without adding a second compositing layer.
+                                    return KeyedSubtree(
                                       key: ValueKey(
                                         note.id,
                                       ), // 🚀 添加key避免不必要的重建
@@ -2365,7 +2382,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
                     // 第二层：拉满快捷入口之后才出现的刷新提示。
                     // 它必须浮在列表之上，否则追加高度会让卡片跟着跳。
-                    if (!_isSearchActive) _buildPullRefreshIndicator(),
+                    if (!_isSearchActive)
+                      ListenableBuilder(
+                        listenable: _pullPosition,
+                        builder: (context, child) =>
+                            _buildPullRefreshIndicator(),
+                      ),
 
                     // 🧊 不再铺「背景色 → 透明」的底部渐隐层：                    // 那层铺在列表之上、底栏之下且底部全不透明，会把
                     // BackdropFilter 糊到的内容抹平成纯色，玻璃感被抽空。
