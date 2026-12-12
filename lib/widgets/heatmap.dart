@@ -5,6 +5,42 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+// 把日期压成年/月/日的整数键（本地时区），替代逐条 DateFormat 字符串。
+int _dayKey(DateTime date) => date.year * 10000 + date.month * 100 + date.day;
+
+// 今日纯文字统计用的正则只需编译一次。
+final RegExp _imagePattern = RegExp(r'!\[([^\]]*)\]\([^\)]+\)');
+final RegExp _linkPattern = RegExp(r'\[([^\]]+)\]\([^\)]+\)');
+final RegExp _codeBlockPattern = RegExp(r'`{3}[\s\S]*?`{3}');
+final RegExp _inlineCodePattern = RegExp('`[^`]+`');
+final RegExp _symbolPattern = RegExp(r'[*_~#>\-\[\]\(\)]');
+final RegExp _punctuationPattern = RegExp('[，。！？；：、""' '《》【】（）,.!?;:"\'s]');
+
+/// 一次遍历得到的统计快照：所有指标共享同一次扫描。
+class _HeatmapStats {
+  const _HeatmapStats({
+    required this.totalWords,
+    required this.totalDays,
+    required this.todayWords,
+    required this.todayNoteCount,
+    required this.todayTagCount,
+    required this.dailyCounts,
+    required this.latestUpdatedMs,
+  });
+
+  final int totalWords;
+  final int totalDays;
+  final int todayWords;
+  final int todayNoteCount;
+  final int todayTagCount;
+
+  /// 键 = [_dayKey]，值 = 当天笔记数。包含全库所有日期；热力格按 inRange 取值，
+  /// 区间外（末周溢出格）一律视为 0，只保留全局指标需要的全量键。
+  final Map<int, int> dailyCounts;
+
+  final int latestUpdatedMs;
+}
+
 class Heatmap extends StatefulWidget {
   const Heatmap({
     required this.notes,
@@ -80,24 +116,34 @@ class _HeatmapState extends State<Heatmap> {
   static const int _monthsPerPage = 3;
   static const double _cellGap = 2.0;
 
+  // DateFormat 构造有开销，热力图每帧会用到多次，这里复用同一批实例。
+  static final DateFormat _zhMonthLabelFormat = DateFormat('yyyy年M月');
+  static final DateFormat _enMonthLabelFormat = DateFormat(
+    'MMMM yyyy',
+    'en_US',
+  );
+  static final DateFormat _zhMonthShortFormat = DateFormat('M月');
+  static final DateFormat _enMonthShortFormat = DateFormat('MMM', 'en_US');
+  static final DateFormat _zhFullDateFormat = DateFormat('yyyy年MM月dd日');
+  static final DateFormat _enFullDateFormat = DateFormat(
+    'MMM dd, yyyy',
+    'en_US',
+  );
+
   // 0 = 最近一页，1 = 再往前翻一页
   int _pageOffset = 0;
-
-  final DateFormat _keyDateFormat = DateFormat('yyyy-MM-dd');
 
   // 获取本地化的日期格式
   DateFormat _getDateFormat(BuildContext context) {
     final isZh =
         AppLocalizationsSimple.of(context)?.locale.languageCode == 'zh';
-    return isZh ? DateFormat('yyyy年M月') : DateFormat('MMMM yyyy', 'en_US');
+    return isZh ? _zhMonthLabelFormat : _enMonthLabelFormat;
   }
 
   DateFormat _getFullDateFormat(BuildContext context) {
     final isZh =
         AppLocalizationsSimple.of(context)?.locale.languageCode == 'zh';
-    return isZh
-        ? DateFormat('yyyy年MM月dd日')
-        : DateFormat('MMM dd, yyyy', 'en_US');
+    return isZh ? _zhFullDateFormat : _enFullDateFormat;
   }
 
   // 热力图颜色定义 - 从浅到深（无活动格对齐纸墨中性色）
@@ -162,31 +208,62 @@ class _HeatmapState extends State<Heatmap> {
     }
   }
 
-  // 计算总字数
-  int _getTotalWordCount() =>
-      widget.notes.fold(0, (sum, note) => sum + note.content.length);
+  // 计算总字数、记录天数、今日三项与每日热力格：
+  // 合成一次遍历，并只用整数日期键，避免逐条 DateFormat 格式化。
+  // 不做跨帧缓存：`widget.notes` 可能被原地增删或替换元素，没有可靠版本号，
+  // 缓存旧结果会显示陈旧数据；单遍扫描已是最低成本。
+  _HeatmapStats _computeStats() {
+    final todayKey = _dayKey(DateTime.now());
+    final dailyCounts = <int, int>{};
+    final todayTags = <String>{};
+    var totalWords = 0;
+    var todayWords = 0;
+    var todayNoteCount = 0;
+    var latestUpdatedMs = 0;
 
-  // 计算记录总天数（去重）
-  int _getTotalDays() {
-    final uniqueDates = <String>{};
     for (final note in widget.notes) {
-      uniqueDates.add(_keyDateFormat.format(note.createdAt));
-    }
-    return uniqueDates.length;
-  }
+      totalWords += note.content.length;
 
-  // 计算今日记录字数（大厂标准：只统计纯文字）
-  int _getTodayWordCount() {
-    final today = DateTime.now();
-    final todayStr = _keyDateFormat.format(today);
-    var count = 0;
-    for (final note in widget.notes) {
-      final createDateStr = _keyDateFormat.format(note.createdAt);
-      if (createDateStr == todayStr) {
-        count += _getActualWordCount(note.content);
+      final createdKey = _dayKey(note.createdAt);
+      dailyCounts[createdKey] = (dailyCounts[createdKey] ?? 0) + 1;
+
+      final updatedMs = note.updatedAt.millisecondsSinceEpoch;
+      if (updatedMs > latestUpdatedMs) {
+        latestUpdatedMs = updatedMs;
+      }
+
+      if (createdKey == todayKey) {
+        todayWords += _getActualWordCount(note.content);
+        todayNoteCount++;
+        todayTags.addAll(note.tags);
       }
     }
-    return count;
+
+    return _HeatmapStats(
+      totalWords: totalWords,
+      // dailyCounts 的键即唯一创建日，无需再单独去重一遍
+      totalDays: dailyCounts.length,
+      todayWords: todayWords,
+      todayNoteCount: todayNoteCount,
+      todayTagCount: todayTags.length,
+      dailyCounts: dailyCounts,
+      latestUpdatedMs: latestUpdatedMs,
+    );
+  }
+
+  // 当前区间内的最大日计数（只影响配色深浅），区间外数据本来就取 0。
+  int _maxCountInRange(Map<int, int> dailyCounts) {
+    final end = _rangeEnd;
+    var day = _rangeStart;
+    var max = 0;
+    while (!day.isAfter(end)) {
+      final count = dailyCounts[_dayKey(day)] ?? 0;
+      if (count > max) {
+        max = count;
+      }
+      day = DateTime(day.year, day.month, day.day + 1);
+    }
+    return max;
   }
 
   // 🎯 大厂标准：只统计实际文字（去除Markdown语法、标点、空格）
@@ -198,42 +275,17 @@ class _HeatmapState extends State<Heatmap> {
     var cleaned = content;
 
     // 移除Markdown语法
-    cleaned = cleaned.replaceAll(RegExp(r'!\[([^\]]*)\]\([^\)]+\)'), ''); // 图片
-    cleaned =
-        cleaned.replaceAll(RegExp(r'\[([^\]]+)\]\([^\)]+\)'), r'$1'); // 链接，保留文字
-    cleaned = cleaned.replaceAll(RegExp(r'`{3}[\s\S]*?`{3}'), ''); // 代码块
-    cleaned = cleaned.replaceAll(RegExp('`[^`]+`'), ''); // 行内代码
-    cleaned = cleaned.replaceAll(RegExp(r'[*_~#>\-\[\]\(\)]'), ''); // 符号
+    cleaned = cleaned.replaceAll(_imagePattern, ''); // 图片
+    cleaned = cleaned.replaceAll(_linkPattern, r'$1'); // 链接，保留文字
+    cleaned = cleaned.replaceAll(_codeBlockPattern, ''); // 代码块
+    cleaned = cleaned.replaceAll(_inlineCodePattern, ''); // 行内代码
+    cleaned = cleaned.replaceAll(_symbolPattern, ''); // 符号
 
     // 移除标点符号和空格
-    cleaned = cleaned.replaceAll(RegExp('[，。！？；：、""' '《》【】（）,.!?;:"\'s]'), '');
+    cleaned = cleaned.replaceAll(_punctuationPattern, '');
 
     // 返回纯文字字符数
     return cleaned.length;
-  }
-
-  // 计算今日新增笔记数量。热力图表示记录历史，不把同步/批量更新算作新记录。
-  int _getTodayNewNoteCount() {
-    final today = DateTime.now();
-    final todayStr = _keyDateFormat.format(today);
-    return widget.notes.where((note) {
-      final createDateStr = _keyDateFormat.format(note.createdAt);
-      return createDateStr == todayStr;
-    }).length;
-  }
-
-  // 计算今日新增标签数量。
-  int _getTodayNewTagCount() {
-    final today = DateTime.now();
-    final todayStr = _keyDateFormat.format(today);
-    final todayTags = <String>{};
-    for (final note in widget.notes) {
-      final createDateStr = _keyDateFormat.format(note.createdAt);
-      if (createDateStr == todayStr) {
-        todayTags.addAll(note.tags);
-      }
-    }
-    return todayTags.length;
   }
 
   // 格式化数字（大于1000时显示为k）
@@ -259,22 +311,20 @@ class _HeatmapState extends State<Heatmap> {
     final ink =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
+    // 全部指标共用同一次遍历（原实现每个指标各跑一遍，约 7 遍）。
+    final stats = _computeStats();
+    // 本地化日期格式器每帧只建/取一次，供 98 个热力格的 Tooltip 复用。
+    final fullDateFormat = _getFullDateFormat(context);
+
     // 生成一个更可靠的key，同时考虑笔记数量和最近的更新时间以及月份偏移
     // 注意：无笔记时必须用固定值，用 now() 会让 key 每次 build 都变，
     // 导致热力图整棵子树（42 个 Tooltip + 三张统计卡）反复重建
-    final latestUpdateTime = widget.notes.isEmpty
-        ? 0
-        : widget.notes
-            .map((note) => note.updatedAt.millisecondsSinceEpoch)
-            .reduce((max, time) => time > max ? time : max);
-
     final uniqueKey = ValueKey(
-      'heatmap-${widget.notes.length}-$latestUpdateTime-$_pageOffset',
+      'heatmap-${widget.notes.length}-${stats.latestUpdatedMs}-$_pageOffset',
     );
 
-    final dailyCounts = _calculateDailyCounts();
-    final maxCount =
-        dailyCounts.values.fold(0, (max, count) => count > max ? count : max);
+    final dailyCounts = stats.dailyCounts;
+    final maxCount = _maxCountInRange(dailyCounts);
 
     return Column(
       key: uniqueKey,
@@ -286,7 +336,7 @@ class _HeatmapState extends State<Heatmap> {
           children: [
             _StatCardWidget(
               label: AppLocalizationsSimple.of(context)?.totalWords ?? '总字数',
-              value: _formatNumber(_getTotalWordCount()),
+              value: _formatNumber(stats.totalWords),
               isDarkMode: isDarkMode,
               primaryColor: primaryColor,
             ),
@@ -300,7 +350,7 @@ class _HeatmapState extends State<Heatmap> {
             const SizedBox(width: 4),
             _StatCardWidget(
               label: AppLocalizationsSimple.of(context)?.totalDays ?? '记录天数',
-              value: _formatNumber(_getTotalDays()),
+              value: _formatNumber(stats.totalDays),
               isDarkMode: isDarkMode,
               primaryColor: primaryColor,
             ),
@@ -388,11 +438,11 @@ class _HeatmapState extends State<Heatmap> {
             // 月份标签：某一列的周一跨入新月份时，在这列上方标一次。
             // 标签比格子宽，必须用 Stack 绝对定位 —— 放进 Row 会把行撑爆。
             final monthLabels = <int, String>{};
-            var lastMonthKey = '';
+            var lastMonthKey = 0;
             final startIsMonthStart = start.day == 1;
             for (var week = 0; week < columns; week++) {
               final first = dateAt(week, 0);
-              final key = '${first.year}-${first.month}';
+              final key = first.year * 100 + first.month;
               if (key == lastMonthKey) {
                 continue;
               }
@@ -402,6 +452,30 @@ class _HeatmapState extends State<Heatmap> {
                 continue;
               }
               monthLabels[week] = _monthShortLabel(context, first);
+            }
+
+            // 单格：日期只算一次（配色与 inRange 共用），不再重复 dateAt。
+            Widget cellFor(int week, int weekday) {
+              final date = dateAt(week, weekday);
+              return Padding(
+                padding: EdgeInsets.only(
+                  right: week == columns - 1 ? 0 : _cellGap,
+                  bottom: weekday == 6 ? 0 : _cellGap,
+                ),
+                child: SizedBox(
+                  width: cell,
+                  height: cell,
+                  child: _buildHeatCell(
+                    context: context,
+                    date: date,
+                    fullDateFormat: fullDateFormat,
+                    dailyCounts: dailyCounts,
+                    maxCount: maxCount,
+                    isDarkMode: isDarkMode,
+                    inRange: !date.isAfter(end),
+                  ),
+                ),
+              );
             }
 
             return Column(
@@ -470,24 +544,7 @@ class _HeatmapState extends State<Heatmap> {
                             : null,
                       ),
                       for (var week = 0; week < columns; week++)
-                        Padding(
-                          padding: EdgeInsets.only(
-                            right: week == columns - 1 ? 0 : _cellGap,
-                            bottom: weekday == 6 ? 0 : _cellGap,
-                          ),
-                          child: SizedBox(
-                            width: cell,
-                            height: cell,
-                            child: _buildHeatCell(
-                              context: context,
-                              date: dateAt(week, weekday),
-                              dailyCounts: dailyCounts,
-                              maxCount: maxCount,
-                              isDarkMode: isDarkMode,
-                              inRange: !dateAt(week, weekday).isAfter(end),
-                            ),
-                          ),
-                        ),
+                        cellFor(week, weekday),
                     ],
                   ),
               ],
@@ -529,7 +586,7 @@ class _HeatmapState extends State<Heatmap> {
           children: [
             _StatCardWidget(
               label: AppLocalizationsSimple.of(context)?.todayWords ?? '今日字数',
-              value: _formatNumber(_getTodayWordCount()),
+              value: _formatNumber(stats.todayWords),
               isDarkMode: isDarkMode,
               primaryColor: primaryColor,
             ),
@@ -537,14 +594,14 @@ class _HeatmapState extends State<Heatmap> {
             _StatCardWidget(
               label:
                   AppLocalizationsSimple.of(context)?.todayNewNotes ?? '活跃笔记',
-              value: _formatNumber(_getTodayNewNoteCount()),
+              value: _formatNumber(stats.todayNoteCount),
               isDarkMode: isDarkMode,
               primaryColor: primaryColor,
             ),
             const SizedBox(width: 4),
             _StatCardWidget(
               label: AppLocalizationsSimple.of(context)?.todayNewTags ?? '活跃标签',
-              value: _formatNumber(_getTodayNewTagCount()),
+              value: _formatNumber(stats.todayTagCount),
               isDarkMode: isDarkMode,
               primaryColor: primaryColor,
             ),
@@ -554,38 +611,11 @@ class _HeatmapState extends State<Heatmap> {
     );
   }
 
-  /// 统计当前区间内每天的笔记数（只按创建日，避免同步/恢复污染历史分布）。
-  Map<String, int> _calculateDailyCounts() {
-    final result = <String, int>{};
-    final start = _rangeStart;
-    final end = _rangeEnd;
-    final totalDays = end.difference(start).inDays;
-
-    for (var i = 0; i <= totalDays; i++) {
-      result[_keyDateFormat.format(start.add(Duration(days: i)))] = 0;
-    }
-
-    for (final note in widget.notes) {
-      final created = DateTime(
-        note.createdAt.year,
-        note.createdAt.month,
-        note.createdAt.day,
-      );
-      if (created.isBefore(start) || created.isAfter(end)) {
-        continue;
-      }
-      final key = _keyDateFormat.format(created);
-      result[key] = (result[key] ?? 0) + 1;
-    }
-
-    return result;
-  }
-
   /// 列上方的短月份标签（"5月" / "May"），避免比格子宽太多而互相压叠。
   String _monthShortLabel(BuildContext context, DateTime date) {
     final isZh =
         AppLocalizationsSimple.of(context)?.locale.languageCode == 'zh';
-    return isZh ? '${date.month}月' : DateFormat('MMM', 'en_US').format(date);
+    return (isZh ? _zhMonthShortFormat : _enMonthShortFormat).format(date);
   }
 
   /// 区间标题：与顶部月份标签保持一致，起始月残缺时从下一个整月算起。
@@ -606,17 +636,19 @@ class _HeatmapState extends State<Heatmap> {
   Widget _buildHeatCell({
     required BuildContext context,
     required DateTime date,
-    required Map<String, int> dailyCounts,
+    required DateFormat fullDateFormat,
+    required Map<int, int> dailyCounts,
     required int maxCount,
     required bool isDarkMode,
     required bool inRange,
   }) {
-    final dateKey = _keyDateFormat.format(date);
-    final count = dailyCounts[dateKey] ?? 0;
+    // 区间外的末周溢出格不参与统计：dailyCounts 含全库日期，直接用会把
+    // 区间外的真实条数泄露到淡格 Tooltip 上。
+    final count = inRange ? (dailyCounts[_dayKey(date)] ?? 0) : 0;
 
     return Tooltip(
       message:
-          '${_getFullDateFormat(context).format(date)}: ${AppLocalizationsSimple.of(context)?.notesCountFormatted(count) ?? '$count 条笔记'}',
+          '${fullDateFormat.format(date)}: ${AppLocalizationsSimple.of(context)?.notesCountFormatted(count) ?? '$count 条笔记'}',
       child: Center(
         child: Container(
           decoration: BoxDecoration(
