@@ -27,6 +27,7 @@ import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_more_options_menu.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
+import 'package:inkpaper/widgets/note_tag_pill.dart';
 import 'package:inkpaper/widgets/note_video_card.dart';
 import 'package:inkpaper/widgets/principle_decision_banners.dart';
 import 'package:intl/intl.dart';
@@ -244,6 +245,30 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       return;
     }
     unawaited(_openEditor(note));
+  }
+
+  /// 点标签（正文里的行内 `#标签` 与末尾标签胶囊共用）：跳标签列表。
+  ///
+  /// 胶囊的 `InkWell` 会拿到手势竞技场的胜利，不会把这次点击交给正文的
+  /// `_enterEditor`。
+  void _openTagNotes(String tagName) {
+    try {
+      final tagPath = normalizeIncomingTagPath(tagName);
+      if (tagPath == null) {
+        return;
+      }
+      context.pushNamed(
+        'tag-notes',
+        queryParameters: <String, String>{'tag': tagPath},
+      );
+    } on Object catch (e, stackTrace) {
+      Log.ui.error(
+        'Failed to navigate from note detail tag',
+        error: e,
+        stackTrace: stackTrace,
+        data: {'tagName': tagName},
+      );
+    }
   }
 
   /// 原则横幅的「查看演进史」：有路由表走命名路由，没有就退回本页路由。
@@ -620,6 +645,14 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                 // 轻量渲染），图片单独走九宫格
                                 Builder(
                                   builder: (context) {
+                                    // 末尾纯标签行抽成胶囊行，正文只留要读的内容
+                                    final split = tag_utils.extractTrailingTags(
+                                      _note!.content,
+                                    );
+                                    final bodyContent = split.bodyContent;
+                                    final trailingTags = split.trailingTags;
+                                    final hasBody =
+                                        bodyContent.trim().isNotEmpty;
                                     return Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -629,7 +662,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                         // 正文就再也点不进编辑态了（实测 SelectionArea
                                         // 同样吃单击）。想复制片段就点进编辑态复制
                                         NotePreviewText(
-                                          content: _note!.content,
+                                          content: bodyContent,
                                           trimTrailingWhitespace: hasMedia,
                                           style: AppTextStyles.bodyLarge(
                                             context,
@@ -641,35 +674,12 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                           compactBlankLines: false,
                                           // 详情页要看全文：卡片预览的 2400 字上限会把
                                           // 长笔记从中间截断，而编辑页是完整内容
-                                          parseLimit: _note!.content.length,
+                                          parseLimit: bodyContent.length,
                                           accentColor: isDarkMode
                                               ? AppTheme.primaryLightColor
                                               : AppTheme.primaryColor,
                                           onCheckboxTap: _toggleTodoInNote,
-                                          onTagTap: (tagName) {
-                                            try {
-                                              final tagPath =
-                                                  normalizeIncomingTagPath(
-                                                tagName,
-                                              );
-                                              if (tagPath == null) {
-                                                return;
-                                              }
-                                              context.pushNamed(
-                                                'tag-notes',
-                                                queryParameters: {
-                                                  'tag': tagPath,
-                                                },
-                                              );
-                                            } on Object catch (e, stackTrace) {
-                                              Log.ui.error(
-                                                'Failed to navigate from note detail tag',
-                                                error: e,
-                                                stackTrace: stackTrace,
-                                                data: {'tagName': tagName},
-                                              );
-                                            }
-                                          },
+                                          onTagTap: _openTagNotes,
                                           onLinkTap: _handleLinkTap,
                                         ),
                                         if (hasMedia)
@@ -686,6 +696,17 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                             imagePaths: _renderImagePaths,
                                             onLongPress:
                                                 _showGridImageSaveDialog,
+                                          ),
+                                        if (trailingTags.isNotEmpty)
+                                          Padding(
+                                            // 纯标签笔记既无正文也无媒体：胶囊从顶端开始
+                                            padding: EdgeInsets.only(
+                                              top: hasBody || hasMedia ? 12 : 0,
+                                            ),
+                                            child: NoteTagWrap(
+                                              tags: trailingTags,
+                                              onTagTap: _openTagNotes,
+                                            ),
                                           ),
                                       ],
                                     );
