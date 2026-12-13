@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -96,6 +97,14 @@ def declared_version():
     return ""
 
 
+def stage_extra():
+    """模拟用户在发布执行期间暂存了与发布无关的文件。"""
+    if not (CONTROL / "stage-extra").exists():
+        return
+    Path("tool/extra.txt").write_text("v2\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", "tool/extra.txt"], check=True)
+
+
 def store_check():
     log("store-check", ARGS)
     if (CONTROL / "storecheck.fail").exists():
@@ -125,6 +134,7 @@ def store_check():
                 file=sys.stderr,
             )
             sys.exit(1)
+    stage_extra()
     sys.exit(0)
 
 
@@ -209,6 +219,8 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.write("README.md", README_ZH)
         self.write("README.en.md", README_EN)
         self.write("tool/inkpaper.dart", "// fake tool for release tests\n")
+        self.write("tool/extra.txt", "v1\n")
+        self.fail_add = False
         self.commit_all("chore: init")
         self.git("tag", "-a", TAG, "-m", f"InkPaper {TAG}", cwd=self.work)
         self.git("push", "-u", "origin", "main", cwd=self.work)
@@ -248,8 +260,19 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
     def read(self, relpath):
         return (self.work / relpath).read_text(encoding="utf-8")
 
+    def read_bytes(self, relpath):
+        return (self.work / relpath).read_bytes()
+
+    def write_bytes(self, relpath, content):
+        path = self.work / relpath
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
     def snapshot(self):
         return {name: self.read(name) for name in RELEASE_FILES}
+
+    def snapshot_bytes(self):
+        return {name: self.read_bytes(name) for name in RELEASE_FILES}
 
     def commit_all(self, message):
         self.git("add", "-A")
@@ -351,6 +374,17 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         # git remote get-url 会返回展开后的 file:// 地址，这里改读原始配置，
         # 让被测的 origin 校验仍然看到官方地址；错误地址会原样返回。
         args = list(args)
+        if self.fail_add and args[:3] == ["git", "add", "--"]:
+            # 模拟部分文件已暂存后 git add 失败。
+            subprocess.run(
+                ["git", "add", "--", "pubspec.yaml", "CHANGELOG.md"],
+                cwd=str(cwd),
+                check=True,
+                capture_output=True,
+            )
+            return subprocess.CompletedProcess(
+                args, 1, "", "fatal: 模拟暂存失败"
+            )
         if args[:3] == ["git", "remote", "get-url"]:
             push = "--push" in args
             keys = ["remote.origin.pushurl", "remote.origin.url"] if push else [
@@ -785,6 +819,96 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
                 "verify tool/inkpaper.dart verify",
             ],
         )
+
+    def test_restore_failure_is_reported_and_exits_nonzero(self):
+        self.add_user_changes()
+        before = self.snapshot_bytes()
+        before_head = self.head()
+        before_remote = self.remote_refs()
+        self.fail_verify()
+
+        real_write_bytes = Path.write_bytes
+
+        def failing_write_bytes(path, data):
+            if path.name == "CHANGELOG.md":
+                raise PermissionError(13, "拒绝访问", str(path))
+            return real_write_bytes(path, data)
+
+        with mock.patch.object(Path, "write_bytes", failing_write_bytes):
+            code, output = self.run_release()
+
+        self.assertEqual(code, 1)
+        self.assertIn("回滚未完成", output)
+        self.assertIn("CHANGELOG.md", output)
+        self.assertIn("拒绝访问", output)
+        self.assertNotIn("已恢复", output)
+        current = self.snapshot_bytes()
+        self.assertNotEqual(current["CHANGELOG.md"], before["CHANGELOG.md"])
+        for name in ("pubspec.yaml", "README.md", "README.en.md"):
+            self.assertEqual(current[name], before[name], name)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.remote_refs(), before_remote)
+        self.assertFalse(self.local_tag_exists("v1.1.169"))
+        self.assertIn(" M CHANGELOG.md", self.status())
+
+    def test_restore_keeps_line_endings_byte_exact(self):
+        # 真实仓库里文件可能带 CRLF 或混合换行，回滚必须逐字节一致。
+        # 与仓库一致的 .gitattributes 让 git status 认为干净，掩盖字节差异。
+        self.write(".gitattributes", "* text=auto eol=lf\n")
+        self.write_bytes(
+            "CHANGELOG.md",
+            self.read_bytes("CHANGELOG.md")
+            .replace(b"\r\n", b"\n")
+            .replace(b"\n", b"\r\n"),
+        )
+        self.write_bytes(
+            "pubspec.yaml",
+            self.read_bytes("pubspec.yaml")
+            .replace(b"\r\n", b"\n")
+            .replace(b"name: inkpaper\n", b"name: inkpaper\r\n", 1),
+        )
+        self.commit_all("chore: keep line endings out of the release diff")
+        self.assertEqual(self.status(), "")
+        self.add_user_changes()
+        before = self.snapshot_bytes()
+        self.assertIn(b"\r\n", before["CHANGELOG.md"])
+        self.assertIn(b"name: inkpaper\r\n", before["pubspec.yaml"])
+        self.assertIn(b"version: 1.1.168+10271\n", before["pubspec.yaml"])
+        self.fail_verify()
+
+        code, output = self.run_release()
+
+        self.assertEqual(code, 1, output)
+        self.assertIn("已恢复", output)
+        self.assertEqual(self.snapshot_bytes(), before)
+        self.assertEqual(self.status(), "")
+
+    def test_staging_failure_unstages_release_files_only(self):
+        self.add_user_changes()
+        before = self.snapshot_bytes()
+        before_head = self.head()
+        before_remote = self.remote_refs()
+        self.fail_add = True
+        (self.control / "stage-extra").write_text("1", encoding="utf-8")
+
+        code, output = self.run_release()
+
+        self.assertEqual(code, 1, output)
+        self.assertEqual(
+            self.git("diff", "--cached", "--name-only").stdout.split(),
+            ["tool/extra.txt"],
+        )
+        self.assertIn("暂存版本、日志与 README 失败", output)
+        self.assertIn("已取消本次发布文件的暂存", output)
+        self.assertEqual(self.snapshot_bytes(), before)
+        staged_extra = self.git("show", ":tool/extra.txt").stdout
+        self.assertNotEqual(
+            staged_extra, self.git("show", "HEAD:tool/extra.txt").stdout
+        )
+        self.assertEqual(self.read("tool/extra.txt"), staged_extra)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.remote_refs(), before_remote)
+        self.assertFalse(self.local_tag_exists("v1.1.169"))
 
     def test_push_failure_keeps_commit_for_recovery(self):
         self.add_user_changes()

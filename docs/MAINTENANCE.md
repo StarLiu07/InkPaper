@@ -114,9 +114,17 @@ The tag must match the version in `pubspec.yaml`. For `version: 1.1.117+10217`, 
 
 Use `一键上线.cmd --dry-run [--version x.y.z]` for a read-only, non-interactive
 plan; `--version x.y.z` also skips the prompt in a real run. Without a TTY the
-script stays automatic and uses the suggestion. If `store-check` or `verify`
-fails, all generated files are restored. Later failures stop with the recovery
-commands; nothing is retried automatically.
+script stays automatic and uses the suggestion.
+
+If anything fails before the release commit (writing the files, `store-check`,
+`verify`, `git add`, or `git commit`), the four generated files are rolled back
+byte for byte, so CRLF and mixed line endings survive exactly. The rollback is
+best-effort: when a file cannot be written back, the script lists every failed
+path with the original error, says the rollback is incomplete, and exits
+non-zero instead of claiming the files were restored. A failed `git add` or
+`git commit` unstages only those four paths; anything else you staged stays
+untouched. Later failures stop with the recovery commands; nothing is retried
+automatically.
 
 GitHub Actions publishes the release assets after all release jobs pass.
 

@@ -271,6 +271,22 @@ def _read_text(path: Path, label: str) -> str:
         raise ReleaseError(f"读取 {label} 失败：{exc}") from exc
 
 
+def _read_bytes(path: Path, label: str) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise ReleaseError(f"读取 {label} 失败：{exc}") from exc
+
+
+def _decode(data: bytes, label: str) -> str:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ReleaseError(f"读取 {label} 失败：不是有效的 UTF-8 文本（{exc}）") from exc
+    # 与 read_text 的通用换行保持一致，避免 re.M 的 $ 被 \r 挡住。
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _run(
     runner: Runner,
     root: Path,
@@ -887,12 +903,52 @@ def _show_dry_run(plan: Plan, say: Callable[[str], None], today: str) -> None:
     say("[试运行] 未修改文件、未执行验证、未提交、未推送、未创建标签。")
 
 
-def _restore_files(root: Path, originals: dict[Path, str]) -> None:
+def _restore_files(originals: dict[Path, bytes]) -> list[str]:
+    """逐个写回原始字节；返回未能恢复的路径与原始错误。
+
+    按字节写回才能保住 CRLF 等换行差异，不能用文本模式往返。
+    """
+    problems: list[str] = []
     for path, content in originals.items():
         try:
-            path.write_text(content, encoding="utf-8")
-        except OSError:
-            pass
+            path.write_bytes(content)
+        except OSError as exc:
+            problems.append(f"{path}：{exc}")
+    return problems
+
+
+def _restore_failure_text(
+    problems: Sequence[str], failure: BaseException | None
+) -> str:
+    lines = [
+        "回滚未完成：以下文件未能恢复为发布前的字节内容，工作区可能残留本次改动：",
+        *(f"  {problem}" for problem in problems),
+    ]
+    if failure is not None:
+        lines.extend(["本次失败原因：", f"  {failure}"])
+    lines.append(
+        "请手工核对并取回原内容："
+        "git restore --source=HEAD -- " + " ".join(RELEASE_FILES)
+    )
+    return "\n".join(lines)
+
+
+def _unstage_release_files(runner: Runner, root: Path) -> str | None:
+    """只取消发布文件的暂存，保留用户已暂存的其他路径。"""
+    reset = _git(runner, root, "reset", "-q", "--", *RELEASE_FILES)
+    if reset.returncode != 0:
+        return _detail(reset)
+    return None
+
+
+def _unstage_note(stuck: str | None) -> str:
+    if stuck is None:
+        return "  已取消本次发布文件的暂存，未影响其他文件。"
+    return (
+        "  取消本次暂存失败，请手工执行：git reset -q -- "
+        + " ".join(RELEASE_FILES)
+        + f"\n  {stuck}"
+    )
 
 
 def _commit_release(
@@ -900,7 +956,11 @@ def _commit_release(
 ) -> bool:
     add = _git(runner, root, "add", "--", *RELEASE_FILES)
     if add.returncode != 0:
-        raise ReleaseError(f"暂存版本、日志与 README 失败：\n  {_detail(add)}")
+        stuck = _unstage_release_files(runner, root)
+        raise ReleaseError(
+            f"暂存版本、日志与 README 失败：\n  {_detail(add)}\n"
+            + _unstage_note(stuck)
+        )
 
     staged = _git(runner, root, "diff", "--cached", "--name-only")
     if staged.returncode != 0:
@@ -912,17 +972,20 @@ def _commit_release(
         return False
     allowed = set(RELEASE_FILES)
     if any(name not in allowed for name in names):
-        _git(runner, root, "reset", "-q", "--", *RELEASE_FILES)
+        stuck = _unstage_release_files(runner, root)
         raise ReleaseError(
             "暂存内容不是预期的版本、日志与 README，已取消提交：\n  "
             + "\n  ".join(names)
+            + "\n"
+            + _unstage_note(stuck)
         )
 
     commit = _git(runner, root, "commit", "-m", f"chore(release): {target.tag}")
     if commit.returncode != 0:
-        _git(runner, root, "reset", "-q", "--", *RELEASE_FILES)
+        stuck = _unstage_release_files(runner, root)
         raise ReleaseError(
-            f"提交版本、日志与 README 失败：\n  {_detail(commit)}"
+            f"提交版本、日志与 README 失败：\n  {_detail(commit)}\n"
+            + _unstage_note(stuck)
         )
     return True
 
@@ -962,14 +1025,17 @@ def _execute(
     dart_cmd: Sequence[str],
     today: str,
 ) -> None:
-    originals: dict[Path, str] = {}
+    originals: dict[Path, bytes] = {}
+    texts: dict[Path, str] = {}
     for name in RELEASE_FILES:
         path = root / name
-        originals[path] = _read_text(path, name)
+        originals[path] = _read_bytes(path, name)
+        texts[path] = _decode(originals[path], name)
     pubspec_path = root / "pubspec.yaml"
     changelog_path = root / "CHANGELOG.md"
     generated = False
     committed = False
+    failure: BaseException | None = None
 
     try:
         say("")
@@ -977,26 +1043,26 @@ def _execute(
         generated = True
         try:
             pubspec_path.write_text(
-                _replace_version(originals[pubspec_path], plan.target),
+                _replace_version(texts[pubspec_path], plan.target),
                 encoding="utf-8",
             )
             if plan.preserve_notes:
-                changelog = originals[changelog_path]
+                changelog = texts[changelog_path]
             else:
                 section = _section_text(plan.target, today, plan.notes)
-                changelog = _insert_section(originals[changelog_path], section)
+                changelog = _insert_section(texts[changelog_path], section)
             changelog_path.write_text(changelog, encoding="utf-8")
             for name, heading in README_SECTIONS:
                 path = root / name
                 path.write_text(
                     _update_readme(
-                        originals[path], heading, plan.target, name
+                        texts[path], heading, plan.target, name
                     ),
                     encoding="utf-8",
                 )
         except OSError as exc:
             raise ReleaseError(
-                f"写入版本、日志或 README 失败，已恢复原内容：{exc}"
+                f"写入版本、日志或 README 失败：{exc}"
             ) from exc
 
         say(f"[检查] {' '.join(dart_cmd)} tool/inkpaper.dart store-check")
@@ -1008,8 +1074,7 @@ def _execute(
         )
         if store.returncode != 0:
             raise ReleaseError(
-                "dart tool/inkpaper.dart store-check 未通过，已恢复 "
-                "pubspec.yaml、CHANGELOG.md 与 README。\n"
+                "dart tool/inkpaper.dart store-check 未通过。\n"
                 f"  {_detail(store)}"
             )
 
@@ -1022,8 +1087,7 @@ def _execute(
         )
         if verify.returncode != 0:
             raise ReleaseError(
-                "dart tool/inkpaper.dart verify 未通过，"
-                "已恢复 pubspec.yaml、CHANGELOG.md 与 README。\n"
+                "dart tool/inkpaper.dart verify 未通过。\n"
                 f"  {_detail(verify)}"
             )
 
@@ -1066,9 +1130,18 @@ def _execute(
         say(f"[完成] 已发布 {plan.target.tag}，远端 main 与标签均已核实。")
         say(f"GitHub Actions：{ACTIONS_URL}")
         say("注意：这里只代表标签已推送，Actions 构建结果请打开上面的链接确认。")
+    except BaseException as exc:
+        failure = exc
+        raise
     finally:
         if generated and not committed:
-            _restore_files(root, originals)
+            problems = _restore_files(originals)
+            if problems:
+                raise ReleaseError(
+                    _restore_failure_text(problems, failure)
+                ) from failure
+            if failure is not None:
+                say("[回滚] 已恢复发布前的文件内容。")
 
 
 def _is_tty(reader: TextIO) -> bool:
