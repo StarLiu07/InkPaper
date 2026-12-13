@@ -3,7 +3,8 @@
 //
 // 覆盖 pills（AI 洞察视角）与 tiles（帮助中心 FAQ）两套形态的展开 / 切换 /
 // 步进 / 关闭 / 长按 / 键盘 Escape，外加节奏、遥控器、减弱动效、明暗主题与
-// 纸面底纹的渲染回归。
+// 纸面底纹的渲染回归；tiles 已改为纯盒模型纸面，滚动页里不再引入
+// LiquidGlass / LiquidGlassLayer。
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/glass_accordion.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 
 const Size _viewport = Size(600, 900);
 
@@ -371,6 +373,52 @@ void main() {
 
       expect(find.byKey(_contentKey('a')), findsNothing);
       expect(find.byKey(_contentKey('b')), findsOneWidget);
+    });
+
+    testWidgets('TIL-06 滚动页里不依赖真玻璃，展开 / 收起与滚动均无异常', (tester) async {
+      await _pump(
+        tester,
+        GlassAccordion<String>(
+          multiple: true,
+          items: <GlassAccordionItem<String>>[
+            for (var i = 0; i < 20; i++) _item('t$i'),
+          ],
+        ),
+      );
+
+      // 帮助中心这类滚动页曾经用整组捕获式折射，滚走后底面会停在组原点，
+      // 只剩一块深灰黑框。现在 tiles 只走自身盒模型。
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(find.byType(LiquidGlassLayer), findsNothing);
+
+      await tester.tap(find.byKey(_headerKey('t0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_contentKey('t0')), findsOneWidget);
+
+      final before = tester.getRect(find.byKey(_clipKey('t0')));
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+
+      // 底面随砖块一起滚走，不会停在捕获时的原点。
+      final after = tester.getRect(find.byKey(_clipKey('t0')));
+      expect(after.top, lessThan(before.top));
+      expect(after.size, before.size);
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, 400),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_headerKey('t0')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_contentKey('t0')), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 

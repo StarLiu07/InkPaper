@@ -407,6 +407,11 @@ class AppTheme {
       useMaterial3: true,
       primaryColor: primaryColor,
       fontFamily: baseFontStyle?.fontFamily,
+      // InkPaper 只维护 Android 触屏：一旦硬件键 / 返回键 / IME 让 FocusManager
+      // 进入 traditional 高亮模式，Material 默认的灰色 focus / hover 叠层会在
+      // 任意 InkWell / ListTile 上留一块常驻深灰黑框。全站不需要键鼠高亮。
+      focusColor: Colors.transparent,
+      hoverColor: Colors.transparent,
       colorScheme: const ColorScheme.light(
         primary: primaryColor,
         secondary: accentColor,
@@ -520,6 +525,10 @@ class AppTheme {
       brightness: Brightness.dark,
       primaryColor: primaryColor,
       fontFamily: baseFontStyle?.fontFamily,
+      // 同亮色：暗色下的 Material 默认 focus / hover 叠层更接近纯黑，一旦被
+      // 硬件键触发就会在深墨纸面上糊出黑块，这里统一关掉。
+      focusColor: Colors.transparent,
+      hoverColor: Colors.transparent,
       colorScheme: const ColorScheme.dark(
         primary: primaryColor,
         secondary: primaryLightColor,
