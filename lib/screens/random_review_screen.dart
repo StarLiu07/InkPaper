@@ -564,25 +564,23 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             )
-                          : GlassLayerScope(
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final tag in visibleTags)
-                                    _buildTagPill(
-                                      tag: tag,
-                                      selected: _selectedTags.contains(tag),
-                                      onTap: () => apply(() {
-                                        if (_selectedTags.contains(tag)) {
-                                          _selectedTags.remove(tag);
-                                        } else {
-                                          _selectedTags.add(tag);
-                                        }
-                                      }),
-                                    ),
-                                ],
-                              ),
+                          : Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final tag in visibleTags)
+                                  _buildTagPill(
+                                    tag: tag,
+                                    selected: _selectedTags.contains(tag),
+                                    onTap: () => apply(() {
+                                      if (_selectedTags.contains(tag)) {
+                                        _selectedTags.remove(tag);
+                                      } else {
+                                        _selectedTags.add(tag);
+                                      }
+                                    }),
+                                  ),
+                              ],
                             ),
                     ),
                   ],
@@ -608,14 +606,14 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   }
 
   /// 标签筛选胶囊：选中态走青瓷 tint + 对勾前置图标。
+  /// 弹层内容会随 `ListView` 滚动，用素纸盒模型 [PaperPill] 避免玻璃底面错位。
   Widget _buildTagPill({
     required String tag,
     required bool selected,
     required VoidCallback onTap,
   }) {
     final accent = Theme.of(context).colorScheme.primary;
-    return GlassPill(
-      inExistingLayer: true,
+    return PaperPill(
       label: '#$tag',
       selected: selected,
       minHeight: 30,
@@ -675,7 +673,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   // 🔥 构建选项胶囊
   Widget _buildOptionPill(String text, VoidCallback onTap) {
     final accent = Theme.of(context).colorScheme.primary;
-    return GlassPill(
+    return PaperPill(
       label: text,
       minHeight: 32,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

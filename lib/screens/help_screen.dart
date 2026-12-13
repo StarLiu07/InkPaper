@@ -175,34 +175,30 @@ class _HelpScreenState extends State<HelpScreen> {
     );
   }
 
-  /// 轻盈的液态玻璃分类条：整条横向胶囊共用同一层玻璃，只读回一次纸纹，
-  /// 选中项由 [GlassPill.selected] 叠上青瓷印泥 tint。
+  /// 轻盈的分类条：横向胶囊会随列表滚走，一律走素纸盒模型 [PaperPill]，
+  /// 选中项叠上青瓷印泥 tint。
   Widget _buildCategoryBar({required List<String> categories}) {
     return SizedBox(
       height: 60,
-      child: GlassLayerScope(
-        child: ListView.separated(
-          controller: _categoryScrollController,
-          scrollDirection: Axis.horizontal,
-          itemCount: categories.length,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            final isSelected = _selectedIndex == index;
-            return Center(
-              child: GlassPill(
-                key: ValueKey<String>('helpCategory_$index'),
-                inExistingLayer: true,
-                selected: isSelected,
-                label: categories[index],
-                minHeight: 36,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                onTap: () => _selectCategory(index),
-              ),
-            );
-          },
-        ),
+      child: ListView.separated(
+        controller: _categoryScrollController,
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final isSelected = _selectedIndex == index;
+          return Center(
+            child: PaperPill(
+              key: ValueKey<String>('helpCategory_$index'),
+              selected: isSelected,
+              label: categories[index],
+              minHeight: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              onTap: () => _selectCategory(index),
+            ),
+          );
+        },
       ),
     );
   }
