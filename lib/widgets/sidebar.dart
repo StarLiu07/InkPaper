@@ -601,6 +601,7 @@ class _SidebarState extends State<Sidebar> {
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
     final radius = BorderRadius.circular(_sidebarRowRadius);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     // 收起时父项右侧标出当前是哪一档，否则用户看不到「自己在有图片里」。
     String? activeFilterLabel;
@@ -659,23 +660,38 @@ class _SidebarState extends State<Sidebar> {
                 padding: const EdgeInsets.fromLTRB(6, 8, 10, 8),
                 child: Row(
                   children: [
-                    if (activeFilterLabel != null && !_mediaFilterExpanded)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Text(
-                          activeFilterLabel,
-                          style: AppTextStyles.titleSmall(
-                            context,
-                            color: accentColor,
+                    // 展开时原地淡出，标签名占的位置不回收：否则箭头会跟着
+                    // 弹一下，点开的瞬间反而抖。
+                    if (activeFilterLabel != null)
+                      AnimatedOpacity(
+                        opacity: _mediaFilterExpanded ? 0 : 1,
+                        duration:
+                            reduceMotion ? Duration.zero : AppTheme.motionFast,
+                        curve: AppTheme.motionCurve,
+                        child: ExcludeSemantics(
+                          excluding: _mediaFilterExpanded,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Text(
+                              activeFilterLabel,
+                              style: AppTextStyles.titleSmall(
+                                context,
+                                color: accentColor,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    Icon(
-                      _mediaFilterExpanded
-                          ? Icons.keyboard_arrow_down_rounded
-                          : Icons.chevron_right_rounded,
-                      size: 18,
-                      color: mutedColor,
+                    AnimatedRotation(
+                      turns: _mediaFilterExpanded ? 0.25 : 0,
+                      duration:
+                          reduceMotion ? Duration.zero : AppTheme.motionFast,
+                      curve: AppTheme.motionCurve,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: mutedColor,
+                      ),
                     ),
                   ],
                 ),
@@ -694,30 +710,32 @@ class _SidebarState extends State<Sidebar> {
     );
 
     // 子项沿用「全部标签」那套层级线索：整体右缩进 + 左侧一条竖线。
-    final body = !_mediaFilterExpanded
-        ? const SizedBox.shrink()
-        : Container(
-            margin: const EdgeInsets.fromLTRB(24, 0, 12, 4),
-            padding: const EdgeInsets.only(left: 8),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(
-                  color: AppTheme.hairlineColor(isDarkMode),
-                ),
+    final body = _SidebarFoldBody(
+      key: const ValueKey('sidebarMediaFilterBody'),
+      expanded: _mediaFilterExpanded,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(24, 0, 12, 4),
+        padding: const EdgeInsets.only(left: 8),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: AppTheme.hairlineColor(isDarkMode),
+            ),
+          ),
+        ),
+        child: Column(
+          children: [
+            for (final filter in filters)
+              _buildMediaFilterChild(
+                context: context,
+                isDarkMode: isDarkMode,
+                item: filter,
+                activeFilter: activeFilter,
               ),
-            ),
-            child: Column(
-              children: [
-                for (final filter in filters)
-                  _buildMediaFilterChild(
-                    context: context,
-                    isDarkMode: isDarkMode,
-                    item: filter,
-                    activeFilter: activeFilter,
-                  ),
-              ],
-            ),
-          );
+          ],
+        ),
+      ),
+    );
 
     final combined = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -788,6 +806,7 @@ class _SidebarState extends State<Sidebar> {
     final isSelected = currentPath == menuItem.path ||
         currentPath.startsWith('${menuItem.path}/');
     final activeColor = _selectedForeground(isDarkMode);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final itemColor = isSelected
         ? activeColor
         : (isDarkMode
@@ -834,16 +853,20 @@ class _SidebarState extends State<Sidebar> {
                     : _localizedText(context, zh: '展开标签', en: 'Expand tags'),
                 child: Padding(
                   padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    _tagsExpanded
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.chevron_right_rounded,
-                    size: 18,
-                    color: isSelected
-                        ? activeColor
-                        : (isDarkMode
-                            ? AppTheme.darkTextTertiaryColor
-                            : AppTheme.textTertiaryColor),
+                  child: AnimatedRotation(
+                    turns: _tagsExpanded ? 0.25 : 0,
+                    duration:
+                        reduceMotion ? Duration.zero : AppTheme.motionFast,
+                    curve: AppTheme.motionCurve,
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: isSelected
+                          ? activeColor
+                          : (isDarkMode
+                              ? AppTheme.darkTextTertiaryColor
+                              : AppTheme.textTertiaryColor),
+                    ),
                   ),
                 ),
               ),
@@ -865,35 +888,37 @@ class _SidebarState extends State<Sidebar> {
       child: content,
     );
 
-    final body = !_tagsExpanded
-        ? const SizedBox.shrink()
-        : Container(
-            // 层级线对齐父行的图标列，子项文字才和父项文字落在同一条竖线上。
-            margin: EdgeInsets.fromLTRB(
-              _sidebarRowMargin.left + _sidebarRowPadding.left,
-              0,
-              16,
-              8,
+    final body = _SidebarFoldBody(
+      key: const ValueKey('sidebarTagsBody'),
+      expanded: _tagsExpanded,
+      child: Container(
+        // 层级线对齐父行的图标列，子项文字才和父项文字落在同一条竖线上。
+        margin: EdgeInsets.fromLTRB(
+          _sidebarRowMargin.left + _sidebarRowPadding.left,
+          0,
+          16,
+          8,
+        ),
+        padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: AppTheme.hairlineColor(isDarkMode),
             ),
-            padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(
-                  color: AppTheme.hairlineColor(isDarkMode),
-                ),
-              ),
+          ),
+        ),
+        child: Column(
+          children: [
+            _buildTagTree(
+              context: context,
+              isDarkMode: isDarkMode,
+              notesJson: notesJson,
+              selectedTagPath: selectedTagPath,
             ),
-            child: Column(
-              children: [
-                _buildTagTree(
-                  context: context,
-                  isDarkMode: isDarkMode,
-                  notesJson: notesJson,
-                  selectedTagPath: selectedTagPath,
-                ),
-              ],
-            ),
-          );
+          ],
+        ),
+      ),
+    );
 
     final combined = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -925,6 +950,7 @@ class _SidebarState extends State<Sidebar> {
     final mutedColor = isDarkMode
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Padding(
       padding:
@@ -951,12 +977,17 @@ class _SidebarState extends State<Sidebar> {
                         child: InkWell(
                           borderRadius: BorderRadius.circular(4),
                           onTap: () => _toggleTagPath(path),
-                          child: Icon(
-                            expanded
-                                ? Icons.keyboard_arrow_down_rounded
-                                : Icons.chevron_right_rounded,
-                            size: 16,
-                            color: isSelected ? activeColor : mutedColor,
+                          child: AnimatedRotation(
+                            turns: expanded ? 0.25 : 0,
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : AppTheme.motionFast,
+                            curve: AppTheme.motionCurve,
+                            child: Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: isSelected ? activeColor : mutedColor,
+                            ),
                           ),
                         ),
                       ),
@@ -1929,6 +1960,98 @@ class _SidebarState extends State<Sidebar> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 折叠区的高度 / 透明度过渡。
+///
+/// 不用 [AnimatedSize]：它按子树实际高度收放，收起时必须先把内容换成空盒子，
+/// 视觉上内容会硬切消失、只剩一段空白在收。这里让内容跟着高度一起淡出，落位
+/// 后才把子树摘出树（不再占高度，也不会再响应点击）。
+///
+/// 系统开启「减弱动态」时两个时长都是 [Duration.zero]，直接落终态。
+class _SidebarFoldBody extends StatefulWidget {
+  const _SidebarFoldBody({
+    required this.expanded,
+    required this.child,
+    super.key,
+  });
+
+  final bool expanded;
+  final Widget child;
+
+  @override
+  State<_SidebarFoldBody> createState() => _SidebarFoldBodyState();
+}
+
+class _SidebarFoldBodyState extends State<_SidebarFoldBody>
+    with TickerProviderStateMixin {
+  /// 高度 220ms、透明度 160ms：两条一起起跑，透明度先落位，收尾不会留一
+  /// 条半透明的残影。
+  late final AnimationController _size = AnimationController(
+    vsync: this,
+    value: widget.expanded ? 1 : 0,
+  );
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    value: widget.expanded ? 1 : 0,
+  );
+
+  late final Animation<double> _height =
+      _size.drive(CurveTween(curve: AppTheme.motionCurve));
+  late final Animation<double> _opacity =
+      _fade.drive(CurveTween(curve: AppTheme.motionCurve));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _size.duration = reduceMotion ? Duration.zero : AppTheme.motionNormal;
+    _fade.duration = reduceMotion ? Duration.zero : AppTheme.motionFast;
+  }
+
+  @override
+  void didUpdateWidget(_SidebarFoldBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expanded == oldWidget.expanded) {
+      return;
+    }
+    if (widget.expanded) {
+      _size.forward();
+      _fade.forward();
+    } else {
+      _size.reverse();
+      _fade.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _size.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _size,
+        child: FadeTransition(opacity: _opacity, child: widget.child),
+        builder: (context, child) {
+          if (_size.isDismissed) {
+            // 收起落位后子树整个摘出：不再占高度，也不会再响应点击。
+            return const SizedBox(width: double.infinity);
+          }
+          return SizeTransition(
+            // 顶部对齐：内容从上往下展开，而不是整块从中间撑开。
+            alignment: AlignmentDirectional.topStart,
+            sizeFactor: _height,
+            child: child,
+          );
+        },
       ),
     );
   }

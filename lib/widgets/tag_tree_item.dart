@@ -184,6 +184,7 @@ class _TagTreeItemState extends State<TagTreeItem> {
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
     final radius = BorderRadius.circular(12);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,12 +223,17 @@ class _TagTreeItemState extends State<TagTreeItem> {
                         child: SizedBox(
                           width: 28,
                           height: 28,
-                          child: Icon(
-                            _isExpanded
-                                ? Icons.keyboard_arrow_down_rounded
-                                : Icons.keyboard_arrow_right_rounded,
-                            size: 22,
-                            color: accent,
+                          child: AnimatedRotation(
+                            turns: _isExpanded ? 0.25 : 0,
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : AppTheme.motionFast,
+                            curve: AppTheme.motionCurve,
+                            child: Icon(
+                              Icons.keyboard_arrow_right_rounded,
+                              size: 22,
+                              color: accent,
+                            ),
                           ),
                         ),
                       )
@@ -300,25 +306,28 @@ class _TagTreeItemState extends State<TagTreeItem> {
             ),
           ),
         ),
-        // 子节点
-        if (hasChildren && _isExpanded)
-          Padding(
-            padding: const EdgeInsets.only(left: 24),
-            child: Column(
-              children: widget.node.children
-                  .map(
-                    (child) => TagTreeItem(
-                      key: ValueKey(child.fullPath),
-                      node: child,
-                      selectedTag: widget.selectedTag,
-                      onTagSelect: widget.onTagSelect,
-                      onTagTap: widget.onTagTap,
-                      expandAll: widget.expandAll,
-                      expandedPaths: widget.expandedPaths,
-                      onExpansionChanged: widget.onExpansionChanged,
-                    ),
-                  )
-                  .toList(),
+        // 子节点：收起后子树整个摘出，不再占高度也不参与命中测试。
+        if (hasChildren)
+          _TagTreeFoldBody(
+            expanded: _isExpanded,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 24),
+              child: Column(
+                children: widget.node.children
+                    .map(
+                      (child) => TagTreeItem(
+                        key: ValueKey(child.fullPath),
+                        node: child,
+                        selectedTag: widget.selectedTag,
+                        onTagSelect: widget.onTagSelect,
+                        onTagTap: widget.onTagTap,
+                        expandAll: widget.expandAll,
+                        expandedPaths: widget.expandedPaths,
+                        onExpansionChanged: widget.onExpansionChanged,
+                      ),
+                    )
+                    .toList(),
+              ),
             ),
           ),
       ],
@@ -344,5 +353,96 @@ class _TagTreeItemState extends State<TagTreeItem> {
 
   void _openTag() {
     widget.onTagTap(widget.node.fullPath);
+  }
+}
+
+/// 子节点容器的高度 / 透明度过渡。
+///
+/// 直接 `if (expanded)` 挂载子节点是硬切；[AnimatedSize] 又必须先把内容换成
+/// 空盒子才能收高度，内容会先消失、只剩空白在收。这里让子树跟着高度一起淡出，
+/// 动画落位后才摘出树（不再占高度，也不会再响应点击）。
+///
+/// 系统开启「减弱动态」时时长为 [Duration.zero]，直接落终态。
+class _TagTreeFoldBody extends StatefulWidget {
+  const _TagTreeFoldBody({
+    required this.expanded,
+    required this.child,
+  });
+
+  final bool expanded;
+  final Widget child;
+
+  @override
+  State<_TagTreeFoldBody> createState() => _TagTreeFoldBodyState();
+}
+
+class _TagTreeFoldBodyState extends State<_TagTreeFoldBody>
+    with TickerProviderStateMixin {
+  /// 高度 220ms、透明度 160ms：两条一起起跑，透明度先落位，收尾不会留一
+  /// 条半透明的残影。
+  late final AnimationController _size = AnimationController(
+    vsync: this,
+    value: widget.expanded ? 1 : 0,
+  );
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    value: widget.expanded ? 1 : 0,
+  );
+
+  late final Animation<double> _height =
+      _size.drive(CurveTween(curve: AppTheme.motionCurve));
+  late final Animation<double> _opacity =
+      _fade.drive(CurveTween(curve: AppTheme.motionCurve));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _size.duration = reduceMotion ? Duration.zero : AppTheme.motionNormal;
+    _fade.duration = reduceMotion ? Duration.zero : AppTheme.motionFast;
+  }
+
+  @override
+  void didUpdateWidget(_TagTreeFoldBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expanded == oldWidget.expanded) {
+      return;
+    }
+    if (widget.expanded) {
+      _size.forward();
+      _fade.forward();
+    } else {
+      _size.reverse();
+      _fade.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _size.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _size,
+        child: FadeTransition(opacity: _opacity, child: widget.child),
+        builder: (context, child) {
+          if (_size.isDismissed) {
+            // 收起落位后子节点整个摘出：不再占高度，也不会再响应点击。
+            return const SizedBox(width: double.infinity);
+          }
+          return SizeTransition(
+            // 顶部对齐：子节点从上往下展开，而不是整块从中间撑开。
+            alignment: AlignmentDirectional.topStart,
+            sizeFactor: _height,
+            child: child,
+          );
+        },
+      ),
+    );
   }
 }
