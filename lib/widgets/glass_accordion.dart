@@ -5,12 +5,12 @@
 // 上下裂开）共用一套折叠契约：状态、节奏、无障碍与材质全在这里，业务页只
 // 提供 items。
 //
-// 材质分两路：
-// - tiles（帮助中心 FAQ）沿用 `liquid_glass_renderer` 的 iOS 27 regular 预
-//   设，把倒角折射收窄到小控件尺度，再叠一层极轻的主色 tint。
-// - pills（AI 洞察视角）用胶囊自己的盒模型绘制半透明玻璃。整组捕获折射在
-//   窄屏 / 滚动 / 位移祖先下会把底面画到组原点，出现脱离内容位置的深灰底，
-//   所以这一路不引入捕获式 shader。
+// 材质分两路，都是纯盒模型绘制：
+// - tiles（帮助中心 FAQ）用半透纸底 + 发丝描边 + 展开态轻投影的砖块，圆角
+//   随折叠进度逐角形变。曾经用 `liquid_glass_renderer` 的整组捕获式折射，但在
+//   帮助中心这类滚动页上，捕获会把底面画到组原点，滚走后只剩一块深灰黑框。
+// - pills（AI 洞察视角）用胶囊自己的盒模型绘制半透明玻璃。同理不引入捕获式
+//   shader，才不会被窄屏 / 滚动 / 位移祖先带跑。
 // ============================================================
 
 import 'dart:math' as math;
@@ -20,7 +20,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
-import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 
 // 底纹与圆钮已经收口到 glass_surface.dart；这里继续 export，保证历史导入
 // `package:inkpaper/widgets/glass_accordion.dart` 的业务页和测试零破坏。
@@ -476,8 +475,6 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Focus(
       focusNode: _escapeFocusNode,
       onKeyEvent: _handleKeyEvent,
@@ -497,38 +494,14 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
                       context,
                       math.min(widget.maxWidth, available),
                     ),
-                  GlassAccordionVariant.tiles => _buildTileGlassLayer(
-                      isDark: isDark,
-                      child: _buildTiles(context, available),
-                    ),
+                  GlassAccordionVariant.tiles =>
+                    _buildTiles(context, available),
                 };
               },
             ),
           );
         },
       ),
-    );
-  }
-
-  /// tiles 的整组折射层。
-  ///
-  /// 与首页底部输入条同源的 iOS 27 regular 预设；小控件把折射倒角收窄到
-  /// 14/40，避免 44dp 的胶囊边缘糊成放大镜。
-  Widget _buildTileGlassLayer({required bool isDark, required Widget child}) {
-    final brightness = isDark ? Brightness.dark : Brightness.light;
-    final settings = LiquidGlassSettings.ios27Regular(
-      brightness: brightness,
-      tintAmount: isDark ? 0.30 : 0.20,
-    ).copyWith(refractionHeight: 14, refractionAmount: 40);
-    final appearance = LiquidGlassAppearance.ios27Regular(
-      brightness: brightness,
-      tint: (isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor)
-          .withValues(alpha: isDark ? 0.16 : 0.10),
-    );
-    return LiquidGlassLayer(
-      settings: settings,
-      defaultAppearance: appearance,
-      child: child,
     );
   }
 
@@ -814,73 +787,77 @@ class _GlassAccordionState<V extends Object> extends State<GlassAccordion<V>>
       curve: Curves.easeOutCubic,
     ).transform(t);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final corners = BorderRadius.only(
+      topLeft: Radius.circular(topRadius),
+      topRight: Radius.circular(topRadius),
+      bottomLeft: Radius.circular(bottomRadius),
+      bottomRight: Radius.circular(bottomRadius),
+    );
     final shadowAlpha = (isDark ? 0.34 : 0.06) * t;
 
-    return ClipRRect(
-      key: ValueKey<String>('glassAccordionClip_${item.value}'),
-      borderRadius: BorderRadius.only(
-        topLeft: Radius.circular(topRadius),
-        topRight: Radius.circular(topRadius),
-        bottomLeft: Radius.circular(bottomRadius),
-        bottomRight: Radius.circular(bottomRadius),
-      ),
-      child: Stack(
-        children: <Widget>[
-          LiquidGlass(
-            shape: LiquidRoundedSuperellipse(
-              borderRadius: math.max(topRadius, bottomRadius),
-            ),
-            shadows: shadowAlpha < 0.004
-                ? const <BoxShadow>[]
-                : <BoxShadow>[
-                    BoxShadow(
-                      color: const Color(0xFF000000).withValues(
-                        alpha: shadowAlpha,
-                      ),
-                      blurRadius: 18 * t,
-                      offset: Offset(0, 6 * t),
-                    ),
-                  ],
-            child: Material(
-              color: Colors.transparent,
-              child: SizedBox(
-                width: width,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _buildTileHeader(context, index, item, enabled, t),
-                    ClipRect(
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        heightFactor: heightFactor,
-                        child: (t > 0 || item.keepMounted)
-                            ? _buildContent(context, item, contentReveal, 6)
-                            : const SizedBox.shrink(),
-                      ),
-                    ),
-                  ],
+    return DecoratedBox(
+      // 投影画在裁切外的圆角矩形上，否则会被 ClipRRect 一并裁掉。
+      decoration: BoxDecoration(
+        borderRadius: corners,
+        boxShadow: shadowAlpha < 0.004
+            ? const <BoxShadow>[]
+            : <BoxShadow>[
+                BoxShadow(
+                  color: const Color(0xFF000000).withValues(alpha: shadowAlpha),
+                  blurRadius: 18 * t,
+                  offset: Offset(0, 6 * t),
                 ),
-              ),
-            ),
-          ),
-          // 发丝线分隔：缝隙撑开时随之淡出，闭合时正好落在两块砖的接缝上。
-          if (index > 0)
-            Positioned(
-              top: 0,
-              left: 16,
-              right: 16,
-              child: IgnorePointer(
-                child: Opacity(
-                  opacity: 1 - _splitBetween(previous, t),
-                  child: Container(
-                    height: 0.75,
-                    color: AppTheme.hairlineColor(isDark),
+              ],
+      ),
+      child: ClipRRect(
+        key: ValueKey<String>('glassAccordionClip_${item.value}'),
+        borderRadius: corners,
+        child: Stack(
+          children: <Widget>[
+            _GlassTileSurface(
+              topRadius: topRadius,
+              bottomRadius: bottomRadius,
+              child: Material(
+                color: Colors.transparent,
+                child: SizedBox(
+                  width: width,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      _buildTileHeader(context, index, item, enabled, t),
+                      ClipRect(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          heightFactor: heightFactor,
+                          child: (t > 0 || item.keepMounted)
+                              ? _buildContent(context, item, contentReveal, 6)
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-        ],
+            // 发丝线分隔：缝隙撑开时随之淡出，闭合时正好落在两块砖的接缝上。
+            if (index > 0)
+              Positioned(
+                top: 0,
+                left: 16,
+                right: 16,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: 1 - _splitBetween(previous, t),
+                    child: Container(
+                      height: 0.75,
+                      color: AppTheme.hairlineColor(isDark),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1041,6 +1018,65 @@ class _GlassPillSurface extends StatelessWidget {
                   offset: Offset(0, 6 * progress),
                 ),
               ],
+      ),
+      child: child,
+    );
+  }
+}
+
+/// 玻璃砖的素纸半透明表面。
+///
+/// 与 [_GlassPillSurface] 同源：只靠自身盒模型半透填充 + 发丝描边画出「一片
+/// 透过来的纸」，不采样背景。上下圆角逐角传入，闭合时中段为 0 才能和邻居
+/// 平接成一整块砖；投影由外层未裁切的圆角矩形单独绘制。
+class _GlassTileSurface extends StatelessWidget {
+  const _GlassTileSurface({
+    required this.topRadius,
+    required this.bottomRadius,
+    required this.child,
+  });
+
+  /// 上边圆角（首项与展开项为 18，闭合中段为 0）。
+  final double topRadius;
+
+  /// 下边圆角（末项与展开项为 18，闭合中段为 0）。
+  final double bottomRadius;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tint = (isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor)
+        .withValues(alpha: isDark ? 0.16 : 0.10);
+    Color paper(double whiteAlpha) => Color.alphaBlend(
+          tint,
+          const Color(0xFFFFFFFF).withValues(alpha: whiteAlpha),
+        );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(topRadius),
+          bottom: Radius.circular(bottomRadius),
+        ),
+        // 顶沿高光 → 主色淡染的半透纸底。
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const <double>[0, 0.32, 1],
+          colors: <Color>[
+            paper(isDark ? 0.16 : 0.82),
+            paper(isDark ? 0.11 : 0.68),
+            paper(isDark ? 0.05 : 0.52),
+          ],
+        ),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFFFFFFFF).withValues(alpha: 0.16)
+              : AppTheme.hairlineColor(isDark),
+          width: 0.75,
+        ),
       ),
       child: child,
     );

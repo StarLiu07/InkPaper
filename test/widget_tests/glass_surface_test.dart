@@ -3,7 +3,9 @@
 //
 // 锁定全站设计底座的渲染与交互契约：素纸底纹默认不画网格线、玻璃脚手架
 // 全透明、玻璃卡片 / 胶囊 / 圆钮 / 主按钮的点击行为、长列表纸卡与分组发丝
-// 线，以及弹窗 / 对话框的统一外壳。
+// 线，以及弹窗 / 对话框的统一外壳。另锁定触屏高亮契约（主题 focus / hover
+// 透明）、滚动容器用纸胶囊 [PaperPill]，以及各原语 InkWell 不吃焦点 / hover
+// 叠层。
 // ============================================================
 
 import 'dart:ui' as ui;
@@ -15,6 +17,8 @@ import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 
 const Size _viewport = Size(600, 900);
+
+void _noop() {}
 
 Future<void> _pump(
   WidgetTester tester,
@@ -34,6 +38,21 @@ Future<void> _pump(
 }
 
 void main() {
+  group('AppTheme · 触屏高亮', () {
+    test('亮 / 暗主题都关闭 focus 与 hover 叠层', () {
+      for (final theme in <ThemeData>[
+        AppTheme.lightTheme(),
+        AppTheme.darkTheme(),
+      ]) {
+        // InkPaper 只跑 Android 触屏：硬件键 / 返回键 / IME 一旦把
+        // FocusHighlightMode 切成 traditional，Material 默认的灰黑 focus /
+        // hover 叠层会在任意 InkWell / ListTile 上留一块常驻框。
+        expect(theme.focusColor, Colors.transparent);
+        expect(theme.hoverColor, Colors.transparent);
+      }
+    });
+  });
+
   group('GlassPaperBackdrop', () {
     testWidgets('默认不画网格线，保留素纸底与水墨晕染', (tester) async {
       await _pump(
@@ -231,6 +250,222 @@ void main() {
           tester.widget<LiquidGlass>(find.byType(LiquidGlass)).appearance;
       expect(appearance, isNotNull);
       expect(appearance!.tint.a, closeTo(0.24, 1e-6));
+    });
+  });
+
+  group('PaperPill', () {
+    testWidgets('滚动容器里的胶囊不引入真玻璃，图标 / 尾部件 / 回调都生效', (tester) async {
+      var taps = 0;
+      var longs = 0;
+      const surfaceKey = ValueKey<String>('paperPillSurface');
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: PaperPill(
+              surfaceKey: surfaceKey,
+              icon: Icons.auto_awesome_outlined,
+              label: '视角',
+              trailing: const Text('3'),
+              onTap: () => taps++,
+              onLongPress: () => longs++,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(GlassIconBadge), findsOneWidget);
+      expect(find.text('视角'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      // 捕获式折射在滚动 / 位移祖先下会把底面画到组原点。
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(find.byType(LiquidGlassLayer), findsNothing);
+
+      // 底面就是胶囊自己的盒模型，尺寸完全同框。
+      expect(
+        tester.getRect(find.byKey(surfaceKey)),
+        tester.getRect(find.byType(PaperPill)),
+      );
+      expect(
+        tester.getSize(find.byType(PaperPill)).height,
+        greaterThanOrEqualTo(40),
+      );
+
+      await tester.tap(find.text('视角'));
+      expect(taps, 1);
+      await tester.longPress(find.text('视角'));
+      expect(longs, 1);
+
+      final semantics = tester.widget<Semantics>(
+        find
+            .ancestor(
+              of: find.byKey(surfaceKey),
+              matching: find.byType(Semantics),
+            )
+            .first,
+      );
+      expect(semantics.properties.button, isTrue);
+      expect(semantics.properties.selected, isFalse);
+    });
+
+    testWidgets('选中态在亮 / 暗主题下叠青瓷淡染与青瓷描边', (tester) async {
+      const surfaceKey = ValueKey<String>('paperPillSelected');
+      for (final dark in <bool>[false, true]) {
+        await _pump(
+          tester,
+          const Scaffold(
+            body: Center(
+              child: PaperPill(
+                surfaceKey: surfaceKey,
+                label: '选中',
+                selected: true,
+                onTap: _noop,
+              ),
+            ),
+          ),
+          dark: dark,
+        );
+
+        final accent =
+            dark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+        final paper = dark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+        final decoration = tester
+            .widget<AnimatedContainer>(find.byKey(surfaceKey))
+            .decoration! as BoxDecoration;
+        expect(
+          decoration.color,
+          Color.alphaBlend(
+            accent.withValues(alpha: dark ? 0.18 : 0.12),
+            paper.withValues(alpha: dark ? 0.82 : 0.88),
+          ),
+        );
+        expect(
+          decoration.border,
+          Border.fromBorderSide(
+            BorderSide(
+              color: accent.withValues(alpha: dark ? 0.36 : 0.28),
+              width: 0.75,
+            ),
+          ),
+        );
+        expect(find.byType(LiquidGlass), findsNothing);
+        final semantics = tester.widget<Semantics>(
+          find
+              .ancestor(
+                of: find.byKey(surfaceKey),
+                matching: find.byType(Semantics),
+              )
+              .first,
+        );
+        expect(semantics.properties.selected, isTrue);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('未选中态用素纸底，自定义 leading 优先于 icon', (tester) async {
+      const surfaceKey = ValueKey<String>('paperPillPlain');
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Center(
+            child: PaperPill(
+              surfaceKey: surfaceKey,
+              leading: Icon(Icons.tag_rounded),
+              icon: Icons.auto_awesome_outlined,
+              label: '标签',
+            ),
+          ),
+        ),
+      );
+
+      final decoration = tester
+          .widget<AnimatedContainer>(find.byKey(surfaceKey))
+          .decoration! as BoxDecoration;
+      expect(
+        decoration.color,
+        AppTheme.surfaceColor.withValues(alpha: 0.78),
+      );
+      expect(
+        decoration.border,
+        Border.fromBorderSide(AppTheme.hairlineBorder(false)),
+      );
+      expect(find.byIcon(Icons.tag_rounded), findsOneWidget);
+      expect(find.byType(GlassIconBadge), findsNothing);
+      // 无回调时不进按钮语义，也不插 InkWell。
+      final semantics = tester.widget<Semantics>(
+        find
+            .ancestor(
+              of: find.byKey(surfaceKey),
+              matching: find.byType(Semantics),
+            )
+            .first,
+      );
+      expect(semantics.properties.button, isFalse);
+      expect(find.byType(InkWell), findsNothing);
+    });
+  });
+
+  group('InkWell · 焦点与按压加固', () {
+    testWidgets('亮色：都不吃焦点 / hover，真玻璃与纸胶囊不产生涟漪', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              GlassPanel(onTap: _noop, child: Text('玻璃卡')),
+              GlassPill(label: '玻璃胶囊', onTap: _noop),
+              PaperPill(label: '纸胶囊', onTap: _noop),
+              PaperSurfaceCard(onTap: _noop, child: Text('纸卡')),
+            ],
+          ),
+        ),
+      );
+
+      final wells = tester.widgetList<InkWell>(find.byType(InkWell)).toList();
+      expect(wells, hasLength(4));
+      for (final well in wells) {
+        expect(well.canRequestFocus, isFalse);
+        expect(well.focusColor, Colors.transparent);
+        expect(well.hoverColor, Colors.transparent);
+      }
+
+      // Material 3 默认的 InkSparkle 是自定义片元着色器，与 LiquidGlass 同层
+      // 叠画会在点击 / 弹窗时留下黑灰残影。
+      for (final well in wells.take(3)) {
+        expect(well.splashFactory, NoSplash.splashFactory);
+        expect(
+          well.highlightColor,
+          AppTheme.textPrimaryColor.withValues(alpha: 0.06),
+        );
+      }
+    });
+
+    testWidgets('暗色：玻璃与纸胶囊的按压高光改用白色淡叠', (tester) async {
+      await _pump(
+        tester,
+        const Scaffold(
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              GlassPanel(onTap: _noop, child: Text('玻璃卡')),
+              GlassPill(label: '玻璃胶囊', onTap: _noop),
+              PaperPill(label: '纸胶囊', onTap: _noop),
+            ],
+          ),
+        ),
+        dark: true,
+      );
+
+      final wells = tester.widgetList<InkWell>(find.byType(InkWell)).toList();
+      expect(wells, hasLength(3));
+      for (final well in wells) {
+        expect(well.canRequestFocus, isFalse);
+        expect(well.focusColor, Colors.transparent);
+        expect(well.hoverColor, Colors.transparent);
+        expect(well.splashFactory, NoSplash.splashFactory);
+        expect(well.highlightColor, Colors.white.withValues(alpha: 0.08));
+      }
     });
   });
 

@@ -9,6 +9,8 @@
 //   有滚动内容的背景上，负责英雄卡、筛选栏、悬浮条、引导卡这类少量控件。
 // - 长列表、设置行、表单区一律走轻量纸卡（[PaperSurfaceCard] /
 //   [PaperGroupContainer]），不付全屏背景读回的代价，保证 120fps 滚动。
+// - 会随列表滚走的胶囊标签（筛选栏、快捷入口）走 [PaperPill]：纯盒模型
+//   绘制，不会像捕获式折射那样把底面画到组原点留下深灰黑框。
 // - [GlassCircleButton] 这类 30dp 小圆片用同一套光学语言手绘：小控件上的
 //   倒角折射几乎不可见，却要多付一次整屏采样，不值得。
 //
@@ -319,12 +321,23 @@ class GlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     Widget content = Padding(padding: padding, child: child);
     if (onTap != null || onLongPress != null) {
       content = Material(
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(borderRadius),
+          // 玻璃内部不再叠 Material 默认的 focus / hover / 涟漪：InkSparkle 的
+          // 自定义片元着色器与 LiquidGlass 同层叠画会在点击 / 弹窗时留下黑灰
+          // 残影，小控件上也读不出水花，只保留一层柔和按压高光。
+          canRequestFocus: false,
+          focusColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
           onTap: onTap,
           onLongPress: onLongPress,
           child: content,
@@ -447,6 +460,13 @@ class GlassPill extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           customBorder: const StadiumBorder(),
+          canRequestFocus: false,
+          focusColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
           onTap: onTap,
           onLongPress: onLongPress,
           child: content,
@@ -477,6 +497,157 @@ class GlassPill extends StatelessWidget {
       useBackdropGroup: useBackdropGroup,
       floating: floating,
       child: pill,
+    );
+  }
+}
+
+/// 滚动容器内的素纸青瓷胶囊。
+///
+/// 视觉对齐期回顾页已验证过的素纸胶囊：半透纸底、选中态青瓷淡染 + 青瓷发丝
+/// 描边，纯盒模型绘制。它**不能**用 [GlassPill]：[GlassLayerScope] 的捕获式
+/// 折射在滚动 / 位移祖先下会把底面画到组原点，留下脱离内容的深灰半截框，所以
+/// 筛选标签、快捷胶囊这类会随列表滚走的控件一律用它。
+class PaperPill extends StatelessWidget {
+  /// 创建素纸胶囊。
+  const PaperPill({
+    super.key,
+    this.leading,
+    this.icon,
+    this.label,
+    this.trailing,
+    this.selected = false,
+    this.onTap,
+    this.onLongPress,
+    this.borderRadius = 24,
+    this.minHeight = 40,
+    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    this.surfaceKey,
+  });
+
+  /// 自定义前置部件；优先于 [icon]。
+  final Widget? leading;
+
+  /// 前置图标，自动套一层 [GlassIconBadge]。
+  final IconData? icon;
+
+  /// 主标签。
+  final String? label;
+
+  /// 尾部部件（数值、箭头、关闭键等）。
+  final Widget? trailing;
+
+  /// 青瓷高亮态。
+  final bool selected;
+
+  /// 点按回调。
+  final VoidCallback? onTap;
+
+  /// 长按回调。
+  final VoidCallback? onLongPress;
+
+  /// 圆角，默认 `24`。
+  final double borderRadius;
+
+  /// 最小高度，默认 `40`。
+  final double minHeight;
+
+  /// 内容内边距。
+  final EdgeInsetsGeometry padding;
+
+  /// 挂在底面容器上的定位 Key，供测试与业务页断言。
+  final Key? surfaceKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final paper = isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    final radius = BorderRadius.circular(borderRadius);
+    final fill = selected
+        ? Color.alphaBlend(
+            accent.withValues(alpha: isDark ? 0.18 : 0.12),
+            paper.withValues(alpha: isDark ? 0.82 : 0.88),
+          )
+        : paper.withValues(alpha: isDark ? 0.72 : 0.78);
+    final border = selected
+        ? BorderSide(
+            color: accent.withValues(alpha: isDark ? 0.36 : 0.28),
+            width: 0.75,
+          )
+        : AppTheme.hairlineBorder(isDark);
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: 13.5,
+      height: 1.2,
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      color: selected ? accent : theme.colorScheme.onSurface,
+    );
+
+    final children = <Widget>[
+      if (leading != null) leading!,
+      if (leading == null && icon != null) GlassIconBadge(icon: icon!),
+      if (leading != null || icon != null) const SizedBox(width: 8),
+      if (label != null)
+        Flexible(
+          child: Text(
+            label!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: labelStyle,
+          ),
+        ),
+      if (trailing != null) ...<Widget>[
+        const SizedBox(width: 8),
+        trailing!,
+      ],
+    ];
+
+    Widget content = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Padding(
+        padding: padding,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      ),
+    );
+
+    if (onTap != null || onLongPress != null) {
+      content = InkWell(
+        borderRadius: radius,
+        canRequestFocus: false,
+        focusColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: isDark
+            ? Colors.white.withValues(alpha: 0.08)
+            : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: content,
+      );
+    }
+
+    return Semantics(
+      button: onTap != null || onLongPress != null,
+      selected: selected,
+      child: AnimatedContainer(
+        key: surfaceKey,
+        duration: AppTheme.motionFast,
+        curve: AppTheme.motionCurve,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: radius,
+          border: Border.fromBorderSide(border),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: content,
+        ),
+      ),
     );
   }
 }
@@ -519,6 +690,9 @@ class PaperSurfaceCard extends StatelessWidget {
     if (onTap != null || onLongPress != null) {
       content = InkWell(
         borderRadius: radius,
+        canRequestFocus: false,
+        focusColor: Colors.transparent,
+        hoverColor: Colors.transparent,
         onTap: onTap,
         onLongPress: onLongPress,
         child: content,
@@ -735,6 +909,9 @@ class GlassCircleButton extends StatelessWidget {
   Widget _buildTapTarget(Color foreground) {
     return InkWell(
       customBorder: const CircleBorder(),
+      canRequestFocus: false,
+      focusColor: Colors.transparent,
+      hoverColor: Colors.transparent,
       onTap: onTap,
       child: Icon(icon, size: iconSize, color: foreground),
     );
