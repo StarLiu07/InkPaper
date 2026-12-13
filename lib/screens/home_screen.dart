@@ -1262,13 +1262,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildOnThisDayCard() {
-    if (_onThisDayDismissed || _onThisDayNotes.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return OnThisDayCard(
-      notes: _onThisDayNotes,
-      onClose: _dismissOnThisDay,
-      onOpenNote: (note) => context.push('/note/${note.id}'),
+    final visible = !_onThisDayDismissed && _onThisDayNotes.isNotEmpty;
+    // 包一层进出场过渡：数据晚到时卡片是长出来的，关闭时收回去，
+    // 否则下面的笔记会被硬顶 / 硬拉一段。
+    return MotionReveal(
+      key: const ValueKey<String>('home-on-this-day-reveal'),
+      visible: visible,
+      child: visible
+          ? OnThisDayCard(
+              notes: _onThisDayNotes,
+              onClose: _dismissOnThisDay,
+              onOpenNote: (note) => context.push('/note/${note.id}'),
+            )
+          : const SizedBox.shrink(),
     );
   }
 
@@ -1523,10 +1529,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildNotificationBanner() => Selector<AppProvider, int>(
         selector: (_, provider) => provider.unreadAnnouncementsCount,
         builder: (context, unreadCount, child) {
-          if (unreadCount <= 0) {
-            return const SizedBox.shrink();
-          }
-          return _buildNotificationBannerBody(context, unreadCount);
+          final visible = unreadCount > 0;
+          // 未读数归零（读完通知回来）时也走收场过渡，不把列表硬拉一下。
+          return MotionReveal(
+            key: const ValueKey<String>('home-notification-banner-reveal'),
+            visible: visible,
+            child: visible
+                ? _buildNotificationBannerBody(context, unreadCount)
+                : const SizedBox.shrink(),
+          );
         },
       );
 
