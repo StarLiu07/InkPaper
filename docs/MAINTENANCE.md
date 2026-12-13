@@ -90,6 +90,42 @@ Release flow:
 
 The tag must match the version in `pubspec.yaml`. For `version: 1.1.117+10217`, the release tag is `v1.1.117`.
 
+### One-click release
+
+`一键上线.cmd` (or `python -B scripts/release_current.py`) automates the flow:
+
+- Compare `pubspec.yaml` with the newest stable tag on `origin` (annotated tags
+  are dereferenced). If that version is already released and `main` has new
+  commits, suggest the next patch and build (`x.y.z+1`); no new commits is a
+  successful no-op.
+- On a console run, show the last stable tag and the suggestion, then accept
+  Enter for the suggestion or a higher `x.y.z` / `vx.y.z`. Invalid, regressed, or
+  already-tagged versions re-prompt; Ctrl+C or EOF cancels without changes. A
+  prepared-but-unpublished version keeps its build number on retry.
+- Keep an already-prepared unpublished version and its existing `CHANGELOG.md`
+  section; otherwise generate concise Chinese category notes from commits since
+  the last tag, dropping engineering-only commits.
+- Require a unique official `origin`, clean `main`, a fast-forwardable remote,
+  and no tag conflict. Update `pubspec.yaml`, `CHANGELOG.md`, and both the
+  current-version section and example `version:` line in `README.md` /
+  `README.en.md`, then run `dart tool/inkpaper.dart store-check` and `verify`.
+  Commit only those four files, push `main`, call
+  `dart tool/inkpaper.dart release vX.Y.Z`, and verify the remote tag.
+
+Use `一键上线.cmd --dry-run [--version x.y.z]` for a read-only, non-interactive
+plan; `--version x.y.z` also skips the prompt in a real run. Without a TTY the
+script stays automatic and uses the suggestion.
+
+If anything fails before the release commit (writing the files, `store-check`,
+`verify`, `git add`, or `git commit`), the four generated files are rolled back
+byte for byte, so CRLF and mixed line endings survive exactly. The rollback is
+best-effort: when a file cannot be written back, the script lists every failed
+path with the original error, says the rollback is incomplete, and exits
+non-zero instead of claiming the files were restored. A failed `git add` or
+`git commit` unstages only those four paths; anything else you staged stays
+untouched. Later failures stop with the recovery commands; nothing is retried
+automatically.
+
 GitHub Actions publishes the release assets after all release jobs pass.
 
 Release builds require these GitHub Actions secrets:
