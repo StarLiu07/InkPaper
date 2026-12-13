@@ -4,11 +4,13 @@
 所有测试都在临时目录里建真实的本地 git 仓库与 bare origin（通过
 url.<file>.insteadOf 把官方 GitHub 地址重写到临时仓库），远端写入不会
 离开本机；dart 用本地假脚本替代，只记录调用并在需要时模拟失败。
+假 store-check 复刻真实命令的 README 版本小节校验，README 没同步就会失败。
 """
 
 from __future__ import annotations
 
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,7 +40,42 @@ InkPaper 的版本变更记录，面向使用者。
 
 """
 
+README_ZH = """# InkPaper
+
+## 当前版本
+
+`1.1.168`
+
+## 功能
+
+- 本地笔记。
+
+## 构建版本
+
+```yaml
+version: 1.1.168+10271
+```
+"""
+
+README_EN = """# InkPaper
+
+## Current Version
+
+`1.1.168`
+
+## Features
+
+- Local notes.
+
+## Build version
+
+```yaml
+version: 1.1.168+10271
+```
+"""
+
 FAKE_DART = '''#!/usr/bin/env python3
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,22 +89,85 @@ def log(kind, args):
         handle.write(kind + " " + " ".join(args) + "\\n")
 
 
-args = sys.argv[1:]
-if args[:2] == ["tool/inkpaper.dart", "verify"]:
-    log("verify", args)
+def declared_version():
+    for line in Path("pubspec.yaml").read_text(encoding="utf-8").splitlines():
+        if line.startswith("version:"):
+            return line.split(":", 1)[1].strip().split("+")[0]
+    return ""
+
+
+def store_check():
+    log("store-check", ARGS)
+    if (CONTROL / "storecheck.fail").exists():
+        sys.exit(1)
+    version = declared_version()
+    for name, heading in (
+        ("README.md", "## 当前版本"),
+        ("README.en.md", "## Current Version"),
+    ):
+        lines = Path(name).read_text(encoding="utf-8").split("\\n")
+        stripped = [line.strip() for line in lines]
+        if heading not in stripped:
+            print(name + " missing " + heading, file=sys.stderr)
+            sys.exit(1)
+        start = stripped.index(heading)
+        declared = ""
+        for line in lines[start + 1:]:
+            if line.strip().startswith("## "):
+                break
+            match = re.search("`([^`]+)`", line)
+            if match:
+                declared = match.group(1).strip()
+                break
+        if declared != version:
+            print(
+                name + " version " + declared + " != " + version,
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    sys.exit(0)
+
+
+ARGS = sys.argv[1:]
+if ARGS[:2] == ["tool/inkpaper.dart", "store-check"]:
+    store_check()
+if ARGS[:2] == ["tool/inkpaper.dart", "verify"]:
+    log("verify", ARGS)
     sys.exit(1 if (CONTROL / "verify.fail").exists() else 0)
-if len(args) >= 3 and args[:2] == ["tool/inkpaper.dart", "release"]:
-    tag = args[2]
-    log("release", args)
+if len(ARGS) >= 3 and ARGS[:2] == ["tool/inkpaper.dart", "release"]:
+    tag = ARGS[2]
+    log("release", ARGS)
     if (CONTROL / "release.fail").exists():
         sys.exit(1)
     subprocess.run(["git", "tag", "-a", tag, "-m", "InkPaper " + tag], check=True)
     if not (CONTROL / "release.skip_push").exists():
         subprocess.run(["git", "push", "origin", tag], check=True)
     sys.exit(0)
-print("unexpected fake dart args: " + " ".join(args), file=sys.stderr)
+print("unexpected fake dart args: " + " ".join(ARGS), file=sys.stderr)
 sys.exit(2)
 '''
+
+RELEASE_FILES = ("CHANGELOG.md", "README.en.md", "README.md", "pubspec.yaml")
+
+
+class _InterruptingInput:
+    """模拟用户在版本输入阶段按 Ctrl+C。"""
+
+    def readline(self):
+        raise KeyboardInterrupt
+
+    def isatty(self):
+        return True
+
+
+class _UnreadableInput:
+    """非交互场景不应读取 stdin；读到就立刻失败。"""
+
+    def readline(self):
+        raise AssertionError("non-interactive run must not read stdin")
+
+    def isatty(self):
+        return True
 
 
 class ReleaseCurrentEndToEndTest(unittest.TestCase):
@@ -106,6 +206,8 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
             + f"## [{VERSION}] - 2026-12-13\n\n"
             "### 优化\n\n- **标签样式**：改为素纸胶囊。\n",
         )
+        self.write("README.md", README_ZH)
+        self.write("README.en.md", README_EN)
         self.write("tool/inkpaper.dart", "// fake tool for release tests\n")
         self.commit_all("chore: init")
         self.git("tag", "-a", TAG, "-m", f"InkPaper {TAG}", cwd=self.work)
@@ -145,6 +247,9 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
 
     def read(self, relpath):
         return (self.work / relpath).read_text(encoding="utf-8")
+
+    def snapshot(self):
+        return {name: self.read(name) for name in RELEASE_FILES}
 
     def commit_all(self, message):
         self.git("add", "-A")
@@ -195,11 +300,51 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
     def fail_verify(self):
         (self.control / "verify.fail").write_text("1", encoding="utf-8")
 
+    def fail_store_check(self):
+        (self.control / "storecheck.fail").write_text("1", encoding="utf-8")
+
     def fail_release(self):
         (self.control / "release.fail").write_text("1", encoding="utf-8")
 
     def skip_release_push(self):
         (self.control / "release.skip_push").write_text("1", encoding="utf-8")
+
+    def reject_push(self):
+        hook = self.origin / "hooks" / "pre-receive"
+        hook.write_text(
+            "#!/bin/sh\necho 'rejected by test' >&2\nexit 1\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+        return hook
+
+    def changed_files(self):
+        result = self.git("show", "--pretty=format:", "--name-only", "HEAD")
+        return sorted(line for line in result.stdout.splitlines() if line.strip())
+
+    def assert_readme_synced(self, version, build):
+        expected = f"`{version}`"
+        for name, heading in (
+            ("README.md", "## 当前版本"),
+            ("README.en.md", "## Current Version"),
+        ):
+            content = self.read(name)
+            lines = content.split("\n")
+            stripped = [line.strip() for line in lines]
+            self.assertIn(heading, stripped, name)
+            start = stripped.index(heading)
+            declared = ""
+            for line in lines[start + 1 :]:
+                if line.strip().startswith("## "):
+                    break
+                match = re.search(r"`([^`]+)`", line)
+                if match:
+                    declared = match.group(1).strip()
+                    break
+            self.assertEqual(declared, version, name)
+            self.assertIn(expected, content, name)
+            self.assertIn(f"version: {version}+{build}", content, name)
+            self.assertNotIn(f"version: {VERSION}+10271", content, name)
 
     def runner(self, args, cwd, timeout):
         # 测试仓库用 url.<file>.insteadOf 把官方地址指到本地 bare origin。
@@ -226,13 +371,17 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
             return subprocess.CompletedProcess(args, 1, "", "")
         return release_current._default_runner(args, cwd, timeout)
 
-    def run_release(self, *argv, work=None):
+    def run_release(
+        self, *argv, stdin_text="", interactive=False, stdin=None, work=None
+    ):
         stream = io.StringIO()
         code = release_current.main(
             list(argv),
             root=work or self.work,
             runner=self.runner,
             stream=stream,
+            stdin=stdin if stdin is not None else io.StringIO(stdin_text),
+            interactive=interactive,
             dart_cmd=(sys.executable, str(self.fake)),
             today=TODAY,
         )
@@ -246,7 +395,9 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
 
         code, output = self.run_release()
         self.assertEqual(code, 0, output)
-        self.assertEqual(self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272")
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272"
+        )
 
         changelog = self.read("CHANGELOG.md")
         self.assertIn("## [1.1.169] - 2026-12-13", changelog)
@@ -260,21 +411,16 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         )
         self.assertNotIn("skip docs job", changelog)
         self.assertNotIn("chore(ci)", changelog)
+        self.assert_readme_synced("1.1.169", 10272)
 
-        changed = [
-            line
-            for line in self.git(
-                "show", "--pretty=format:", "--name-only", "HEAD"
-            ).stdout.splitlines()
-            if line.strip()
-        ]
-        self.assertEqual(sorted(changed), ["CHANGELOG.md", "pubspec.yaml"])
+        self.assertEqual(self.changed_files(), list(RELEASE_FILES))
         self.assertEqual(self.status(), "")
         self.assertEqual(self.remote_refs()["refs/heads/main"], self.head())
         self.assertEqual(self.remote_tag_commit("v1.1.169"), self.head())
         self.assertEqual(
             self.fake_calls(),
             [
+                "store-check tool/inkpaper.dart store-check",
                 "verify tool/inkpaper.dart verify",
                 "release tool/inkpaper.dart release v1.1.169",
             ],
@@ -285,33 +431,57 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("已发布且没有新提交", output)
         self.assertEqual(self.head(), before)
-        self.assertEqual(self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272")
-        self.assertEqual(self.fake_calls()[-1], "release tool/inkpaper.dart release v1.1.169")
-        self.assertEqual(len(self.fake_calls()), 2)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272"
+        )
+        self.assertEqual(
+            self.fake_calls()[-1], "release tool/inkpaper.dart release v1.1.169"
+        )
+        self.assertEqual(len(self.fake_calls()), 3)
 
     def test_dry_run_is_read_only_and_shows_notes(self):
         self.add_user_changes()
         before_head = self.head()
-        before_pubspec = self.read("pubspec.yaml")
-        before_changelog = self.read("CHANGELOG.md")
+        before = self.snapshot()
         before_remote = self.remote_refs()
 
         code, output = self.run_release("--dry-run")
         self.assertEqual(code, 0, output)
         self.assertIn("试运行", output)
         self.assertIn("1.1.168+10271 -> 1.1.169+10272", output)
+        self.assertIn("上次远端稳定版：v1.1.168", output)
+        self.assertIn("自动建议：1.1.169", output)
         self.assertIn("启动画面", output)
         self.assertIn("周期回顾", output)
         self.assertIn("release v1.1.169", output)
         self.assertIn("未修改文件", output)
 
-        self.assertEqual(self.read("pubspec.yaml"), before_pubspec)
-        self.assertEqual(self.read("CHANGELOG.md"), before_changelog)
+        self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.head(), before_head)
         self.assertEqual(self.remote_refs(), before_remote)
         self.assertFalse(self.local_tag_exists("v1.1.169"))
         self.assertEqual(self.fake_calls(), [])
         self.assertEqual(self.status(), "")
+
+    def test_dry_run_with_version_is_read_only_and_never_prompts(self):
+        self.add_user_changes()
+        before = self.snapshot()
+        before_head = self.head()
+
+        code, output = self.run_release(
+            "--dry-run",
+            "--version",
+            "1.1.172",
+            interactive=True,
+            stdin=_UnreadableInput(),
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("1.1.168+10271 -> 1.1.172+10272", output)
+        self.assertIn("试运行", output)
+        self.assertNotIn("版本号（回车用", output)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.fake_calls(), [])
 
     def test_prepared_unpublished_version_keeps_existing_notes(self):
         custom = (
@@ -334,8 +504,11 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         code, output = self.run_release()
         self.assertEqual(code, 0, output)
         self.assertIn("续发已准备但未发布的版本", output)
-        self.assertEqual(self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272")
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272"
+        )
         self.assertEqual(self.read("CHANGELOG.md"), custom)
+        self.assert_readme_synced("1.1.169", 10272)
         self.assertEqual(self.remote_tag_commit("v1.1.169"), self.head())
         self.assertEqual(self.remote_refs()["refs/heads/main"], self.head())
 
@@ -348,6 +521,171 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.assertIn("### 新增", changelog)
         self.assertIn("**新增功能**：新增一项功能，使用体验更完整。", changelog)
         self.assertNotIn("calendar heatmap", changelog)
+
+    # ---- version selection ----------------------------------------------
+
+    def test_interactive_enter_uses_suggestion(self):
+        self.add_user_changes()
+
+        code, output = self.run_release(stdin_text="\n", interactive=True)
+        self.assertEqual(code, 0, output)
+        self.assertIn("[选择] 上次远端稳定版：v1.1.168", output)
+        self.assertIn("[选择] 自动建议：1.1.169（构建号 10272）", output)
+        self.assertIn("版本号（回车用 1.1.169", output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272"
+        )
+        self.assert_readme_synced("1.1.169", 10272)
+        self.assertEqual(self.remote_tag_commit("v1.1.169"), self.head())
+        self.assertEqual(self.changed_files(), list(RELEASE_FILES))
+
+    def test_interactive_accepts_custom_version_with_v_prefix(self):
+        self.add_user_changes()
+
+        code, output = self.run_release(stdin_text="v1.2.0\n", interactive=True)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.2.0+10272"
+        )
+        self.assertIn("## [1.2.0] - 2026-12-13", self.read("CHANGELOG.md"))
+        self.assert_readme_synced("1.2.0", 10272)
+        self.assertEqual(self.remote_tag_commit("v1.2.0"), self.head())
+        self.assertEqual(
+            self.fake_calls(),
+            [
+                "store-check tool/inkpaper.dart store-check",
+                "verify tool/inkpaper.dart verify",
+                "release tool/inkpaper.dart release v1.2.0",
+            ],
+        )
+
+    def test_interactive_reprompts_until_valid_choice(self):
+        self.add_user_changes()
+        self.git("tag", "-a", "v1.1.169", "-m", "stale local tag")
+
+        code, output = self.run_release(
+            stdin_text="oops\n1.1.168\n\n1.1.170\n", interactive=True
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("格式无效", output)
+        self.assertIn("必须高于上次稳定版 v1.1.168", output)
+        self.assertIn("本地存在标签 v1.1.169", output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.170+10272"
+        )
+        self.assert_readme_synced("1.1.170", 10272)
+        self.assertEqual(self.remote_tag_commit("v1.1.170"), self.head())
+        self.assertTrue(self.local_tag_exists("v1.1.169"))
+
+    def test_interactive_eof_cancels_without_changes(self):
+        self.add_user_changes()
+        before = self.snapshot()
+        before_head = self.head()
+        before_remote = self.remote_refs()
+
+        code, output = self.run_release(stdin_text="", interactive=True)
+        self.assertEqual(code, 1)
+        self.assertIn("[取消]", output)
+        self.assertIn("未修改任何文件", output)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.remote_refs(), before_remote)
+        self.assertEqual(self.fake_calls(), [])
+        self.assertEqual(self.status(), "")
+
+    def test_interactive_ctrl_c_cancels_without_changes(self):
+        self.add_user_changes()
+        before = self.snapshot()
+        before_head = self.head()
+
+        code, output = self.run_release(
+            interactive=True, stdin=_InterruptingInput()
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("[取消]", output)
+        self.assertIn("Ctrl+C", output)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.fake_calls(), [])
+
+    def test_version_flag_uses_requested_version_without_prompt(self):
+        self.add_user_changes()
+
+        code, output = self.run_release("--version", "v1.1.171")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("[选择] 上次远端稳定版", output)
+        self.assertNotIn("版本号（回车用", output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.171+10272"
+        )
+        self.assert_readme_synced("1.1.171", 10272)
+        self.assertEqual(self.remote_tag_commit("v1.1.171"), self.head())
+
+    def test_version_flag_rejects_invalid_regressed_and_occupied(self):
+        self.add_user_changes()
+        before = self.snapshot()
+        before_head = self.head()
+
+        code, output = self.run_release("--version", "1.1")
+        self.assertEqual(code, 1)
+        self.assertIn("格式无效", output)
+
+        code, output = self.run_release("--version", "1.1.168")
+        self.assertEqual(code, 1)
+        self.assertIn("必须高于上次稳定版 v1.1.168", output)
+
+        self.git("tag", "-a", "v1.1.169", "-m", "stale local tag")
+        code, output = self.run_release("--version", "1.1.169")
+        self.assertEqual(code, 1)
+        self.assertIn("本地存在标签 v1.1.169", output)
+
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.fake_calls(), [])
+        self.assertEqual(self.status(), "")
+
+    def test_auto_mode_without_tty_uses_suggestion(self):
+        self.add_user_changes()
+        code, output = self.run_release(stdin=_UnreadableInput())
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("[选择]", output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.169+10272"
+        )
+        self.assert_readme_synced("1.1.169", 10272)
+
+    def test_prepared_custom_version_retry_keeps_build(self):
+        self.add_user_changes()
+        hook = self.reject_push()
+
+        code, output = self.run_release(stdin_text="1.1.171\n", interactive=True)
+        self.assertEqual(code, 1)
+        self.assertIn("推送 main 失败", output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.171+10272"
+        )
+        self.assert_readme_synced("1.1.171", 10272)
+        self.assertNotIn("refs/tags/v1.1.171", self.remote_refs())
+
+        hook.unlink()
+        code, output = self.run_release()
+        self.assertEqual(code, 0, output)
+        self.assertIn("续发已准备但未发布的版本 1.1.171+10272", output)
+        self.assertEqual(
+            self.read("pubspec.yaml").splitlines()[1], "version: 1.1.171+10272"
+        )
+        self.assert_readme_synced("1.1.171", 10272)
+        self.assertEqual(self.remote_tag_commit("v1.1.171"), self.head())
+        self.assertEqual(
+            self.fake_calls(),
+            [
+                "store-check tool/inkpaper.dart store-check",
+                "verify tool/inkpaper.dart verify",
+                "store-check tool/inkpaper.dart store-check",
+                "verify tool/inkpaper.dart verify",
+                "release tool/inkpaper.dart release v1.1.171",
+            ],
+        )
 
     # ---- protection / failure paths -------------------------------------
 
@@ -404,11 +742,30 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.assertEqual(self.head(), before)
         self.assertEqual(self.fake_calls(), [])
 
+    def test_store_check_failure_restores_files_and_stops_before_push(self):
+        self.add_user_changes()
+        before = self.snapshot()
+        before_head = self.head()
+        before_remote = self.remote_refs()
+        self.fail_store_check()
+
+        code, output = self.run_release()
+        self.assertEqual(code, 1)
+        self.assertIn("store-check 未通过", output)
+        self.assertIn("已恢复", output)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.head(), before_head)
+        self.assertEqual(self.remote_refs(), before_remote)
+        self.assertFalse(self.local_tag_exists("v1.1.169"))
+        self.assertEqual(self.status(), "")
+        self.assertEqual(
+            self.fake_calls(), ["store-check tool/inkpaper.dart store-check"]
+        )
+
     def test_verify_failure_restores_generated_files(self):
         self.add_user_changes()
+        before = self.snapshot()
         before_head = self.head()
-        before_pubspec = self.read("pubspec.yaml")
-        before_changelog = self.read("CHANGELOG.md")
         before_remote = self.remote_refs()
         self.fail_verify()
 
@@ -416,24 +773,24 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("verify 未通过", output)
         self.assertIn("已恢复", output)
-        self.assertEqual(self.read("pubspec.yaml"), before_pubspec)
-        self.assertEqual(self.read("CHANGELOG.md"), before_changelog)
+        self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.head(), before_head)
         self.assertEqual(self.remote_refs(), before_remote)
         self.assertFalse(self.local_tag_exists("v1.1.169"))
         self.assertEqual(self.status(), "")
-        self.assertEqual(self.fake_calls(), ["verify tool/inkpaper.dart verify"])
+        self.assertEqual(
+            self.fake_calls(),
+            [
+                "store-check tool/inkpaper.dart store-check",
+                "verify tool/inkpaper.dart verify",
+            ],
+        )
 
     def test_push_failure_keeps_commit_for_recovery(self):
         self.add_user_changes()
         before_head = self.head()
         before_remote_main = self.remote_refs()["refs/heads/main"]
-        hook = self.origin / "hooks" / "pre-receive"
-        hook.write_text(
-            "#!/bin/sh\necho 'rejected by test' >&2\nexit 1\n",
-            encoding="utf-8",
-        )
-        hook.chmod(0o755)
+        self.reject_push()
 
         code, output = self.run_release()
         self.assertEqual(code, 1)
@@ -445,7 +802,13 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         )
         self.assertNotIn("refs/tags/v1.1.169", self.remote_refs())
         self.assertEqual(self.status(), "")
-        self.assertEqual(self.fake_calls(), ["verify tool/inkpaper.dart verify"])
+        self.assertEqual(
+            self.fake_calls(),
+            [
+                "store-check tool/inkpaper.dart store-check",
+                "verify tool/inkpaper.dart verify",
+            ],
+        )
 
     def test_missing_remote_tag_is_reported(self):
         self.add_user_changes()
@@ -460,6 +823,7 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.assertEqual(
             self.fake_calls(),
             [
+                "store-check tool/inkpaper.dart store-check",
                 "verify tool/inkpaper.dart verify",
                 "release tool/inkpaper.dart release v1.1.169",
             ],
@@ -482,6 +846,7 @@ class ReleaseCurrentEndToEndTest(unittest.TestCase):
         self.assertEqual(
             self.fake_calls(),
             [
+                "store-check tool/inkpaper.dart store-check",
                 "verify tool/inkpaper.dart verify",
                 "release tool/inkpaper.dart release v1.1.169",
             ],

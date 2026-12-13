@@ -25,10 +25,13 @@ if not defined PY (
 )
 
 set "DRYRUN="
-for %%A in (%*) do (
-  if /i "%%~A"=="--dry-run" set "DRYRUN=1"
-)
+:parse
+if "%~1"=="" goto run
+if /i "%~1"=="--dry-run" set "DRYRUN=1"
+shift
+goto parse
 
+:run
 "%PY%" -B "%~dp0scripts\release_current.py" %*
 set "RC=%ERRORLEVEL%"
 if not defined DRYRUN pause

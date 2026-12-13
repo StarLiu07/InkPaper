@@ -6,9 +6,12 @@
 1. 以 origin/main 与远端稳定版本标签（annotated 标签解引用到提交）判断版本；
 2. 当前版本已发布且 HEAD 有后续提交时 patch/build 各 +1；
    没有新提交则直接成功跳过；已准备但未发布的版本原样续发；
-3. 按 CHANGELOG 写作规范生成中文分类日志；
-4. 只改 pubspec.yaml 与 CHANGELOG.md，运行 dart tool/inkpaper.dart verify；
-5. 验证通过才提交、普通推送 main，再调用既有 release 命令并核实标签。
+3. 交互运行时先展示上次稳定版与建议版本，可直接回车或输入更高的 x.y.z；
+   非交互调用（无 TTY、--dry-run 或 --version）自动采用建议值；
+4. 按 CHANGELOG 写作规范生成中文分类日志；
+5. 同步 pubspec.yaml、CHANGELOG.md、README.md、README.en.md；
+6. 验证（store-check + verify）通过才提交、推送 main，再调用既有 release
+   命令并核实标签。
 
 --dry-run 只读展示版本计划与生成日志，不修改文件、不执行验证/提交/推送。
 """
@@ -45,6 +48,17 @@ VERSION_LINE_RE = re.compile(
     r"^version:[ \t]*\d+\.\d+\.\d+\+\d+[ \t]*$", re.M
 )
 TAG_RE = re.compile(r"^v(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$")
+REQUESTED_RE = re.compile(
+    r"^v?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$", re.I
+)
+
+# README 顶部的版本入口必须与 pubspec 同步，store-check 会强制校验。
+README_SECTIONS = (
+    ("README.md", "## 当前版本"),
+    ("README.en.md", "## Current Version"),
+)
+# 发版只提交这些文件，避免把无关改动带进发布提交。
+RELEASE_FILES = ("pubspec.yaml", "CHANGELOG.md", "README.md", "README.en.md")
 
 # 检查类 git 命令 60 秒足够；verify / release / push 不设超时。
 CHECK_TIMEOUT = 60
@@ -96,6 +110,10 @@ class ReleaseFailed(ReleaseError):
     """发布命令本身失败，远端状态未知。"""
 
 
+class ReleaseCancelled(Exception):
+    """用户在选版本阶段取消；此时还没有任何文件改动。"""
+
+
 @dataclass(frozen=True)
 class Version:
     major: int
@@ -137,6 +155,8 @@ class Plan:
     target: Version
     new_commits: int
     notes: str
+    latest_tag: str | None = None
+    suggestion: Version | None = None
     skip: bool = False
     preserve_notes: bool = False
 
@@ -186,6 +206,50 @@ def parse_tag_version(tag: str) -> tuple[int, int, int] | None:
         int(match.group("minor")),
         int(match.group("patch")),
     )
+
+
+def parse_requested(text: str) -> tuple[int, int, int]:
+    """解析用户输入的版本号，允许 x.y.z 或 vx.y.z。"""
+    match = REQUESTED_RE.fullmatch(text.strip())
+    if not match:
+        raise ReleaseError("版本号格式无效，请用 x.y.z 或 vx.y.z。")
+    return (
+        int(match.group("major")),
+        int(match.group("minor")),
+        int(match.group("patch")),
+    )
+
+
+def _release_text(release: tuple[int, int, int]) -> str:
+    return ".".join(str(part) for part in release)
+
+
+def _next_build(current: Version, release: tuple[int, int, int]) -> int:
+    """同一版本重试沿用构建号，改版本才 +1。"""
+    return current.build if release == current.release else current.build + 1
+
+
+def _choice_problem(
+    release: tuple[int, int, int],
+    current: Version,
+    latest_version: tuple[int, int, int] | None,
+    latest_tag: str,
+) -> str | None:
+    """校验用户选择；返回给用户看的原因，None 表示可用。"""
+    if latest_version is not None and release <= latest_version:
+        return f"版本必须高于上次稳定版 {latest_tag}。"
+    if release < current.release:
+        return f"版本不能低于当前版本 {current.text}。"
+    if (
+        latest_version is not None
+        and current.release > latest_version
+        and release != current.release
+    ):
+        return (
+            f"当前已准备版本 {current.text}，请直接发布它；"
+            "如需改版本，请先手动回退 pubspec.yaml 与 CHANGELOG.md。"
+        )
+    return None
 
 
 def is_correct_origin(url: str) -> bool:
@@ -491,19 +555,150 @@ def _insert_section(changelog: str, section: str) -> str:
     return changelog.rstrip() + "\n\n" + section
 
 
-def _replace_version(pubspec: str, version: Version) -> str:
+def _replace_version(
+    text: str, version: Version, label: str = "pubspec.yaml"
+) -> str:
     updated, count = VERSION_LINE_RE.subn(
-        f"version: {version.full}", pubspec, count=1
+        f"version: {version.full}", text, count=1
     )
     if count != 1:
-        raise ReleaseError("pubspec.yaml 中没有找到可更新的 version: x.y.z+build。")
+        raise ReleaseError(
+            f"{label} 中没有找到可更新的 version: x.y.z+build。"
+        )
     return updated
+
+
+def _replace_declared_version(
+    text: str, heading: str, version: Version, label: str
+) -> str:
+    """替换 README「当前版本」小节里的第一个反引号版本号。"""
+    lines = text.split("\n")
+    start = next(
+        (index for index, line in enumerate(lines) if line.strip() == heading),
+        None,
+    )
+    if start is None:
+        raise ReleaseError(f"{label} 缺少「{heading}」小节。")
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line.strip().startswith("## "):
+            break
+        match = re.search(r"`([^`]*)`", line)
+        if match is None:
+            continue
+        lines[index] = (
+            f"{line[: match.start(1)]}{version.text}"
+            f"{line[match.end(1):]}"
+        )
+        return "\n".join(lines)
+    raise ReleaseError(f"{label} 的「{heading}」小节里没有写版本号。")
+
+
+def _update_readme(
+    text: str, heading: str, version: Version, label: str
+) -> str:
+    """同步 README 的版本小节与示例 version: 行。"""
+    updated = _replace_declared_version(text, heading, version, label)
+    return _replace_version(updated, version, label)
+
+
+def _tag_conflict(
+    runner: Runner, root: Path, remote: RemoteState, target: Version
+) -> str | None:
+    """返回目标版本不可用的原因，None 表示标签可用。"""
+    if target.tag in remote.raw_tags:
+        return f"远端已存在标签 {target.tag}，请先确认是否需要删除后重发。"
+    local_tag = _git(
+        runner, root, "rev-parse", "-q", "--verify", f"refs/tags/{target.tag}"
+    )
+    if local_tag.returncode == 0:
+        return (
+            f"本地存在标签 {target.tag}，但远端没有；为避免重复或误发布，"
+            "本次不执行。\n"
+            f"请确认该标签是否还需要；如确认无用，可删除后重试：\n"
+            f"  git tag -d {target.tag}"
+        )
+    return None
+
+
+def _prompt_target(
+    ask: Callable[[str], str],
+    say: Callable[[str], None],
+    current: Version,
+    suggestion: Version,
+    latest_version: tuple[int, int, int] | None,
+    latest_tag: str,
+    conflict: Callable[[Version], str | None],
+) -> Version:
+    """交互选版本：回车用建议值，非法/倒退/已占用重输，EOF/Ctrl+C 取消。"""
+    say("")
+    if latest_version is None:
+        say("[选择] 远端还没有稳定版本标签，本次是首次发布。")
+    else:
+        say(f"[选择] 上次远端稳定版：{latest_tag}")
+    say(f"[选择] 自动建议：{suggestion.text}（构建号 {suggestion.build}）")
+    prompt = f"版本号（回车用 {suggestion.text}，或输入更高的 x.y.z / vx.y.z）："
+    while True:
+        try:
+            answer = ask(prompt)
+        except EOFError as exc:
+            raise ReleaseCancelled("输入结束（EOF），已取消发布。") from exc
+        except KeyboardInterrupt as exc:
+            raise ReleaseCancelled("已按 Ctrl+C 取消发布。") from exc
+
+        text = answer.strip()
+        if not text:
+            target = suggestion
+        else:
+            try:
+                release = parse_requested(text)
+            except ReleaseError as exc:
+                say(f"[重输] {exc}")
+                continue
+            problem = _choice_problem(
+                release, current, latest_version, latest_tag
+            )
+            if problem:
+                say(f"[重输] {problem}")
+                continue
+            target = Version(*release, _next_build(current, release))
+
+        problem = conflict(target)
+        if problem:
+            say(f"[重输] {problem}")
+            continue
+        return target
+
+
+def _plan_reason(
+    target: Version,
+    suggestion: Version,
+    current: Version,
+    latest_tag: str | None,
+    latest_version: tuple[int, int, int] | None,
+    new_commits: int,
+) -> str:
+    if target.text == current.text:
+        if latest_version is None:
+            return f"没有远端稳定标签，按首次发布处理 {target.full}"
+        return f"续发已准备但未发布的版本 {target.full}"
+    if target == suggestion and latest_version is not None:
+        return (
+            f"{latest_tag} 已发布，检测到 {new_commits} 个新提交，"
+            f"版本提升到 {target.full}"
+        )
+    if latest_tag is None:
+        return f"按指定版本首次发布 {target.full}"
+    return f"按选择发布 {target.full}（上次稳定版 {latest_tag}）"
 
 
 def _build_plan(
     root: Path,
     runner: Runner,
     say: Callable[[str], None],
+    *,
+    requested: tuple[int, int, int] | None = None,
+    ask: Callable[[str], str] | None = None,
 ) -> Plan:
     pubspec = _read_text(root / "pubspec.yaml", "pubspec.yaml")
     current = parse_version(pubspec)
@@ -546,7 +741,8 @@ def _build_plan(
         )
     say("[5/6] 远端 main 可快进")
 
-    latest_tag = ""
+    latest_tag: str | None = None
+    latest_version: tuple[int, int, int] | None = None
     latest_commit: str | None = None
     if remote.tags:
         latest_tag = max(
@@ -568,35 +764,58 @@ def _build_plan(
     else:
         new_commits = _count_commits(runner, root, None)
 
-    if latest_commit and current.release == parse_tag_version(latest_tag):
-        if new_commits == 0:
-            return Plan(current=current, target=current, new_commits=0, notes="", skip=True)
-        target = current.bumped()
-        reason = (
-            f"{latest_tag} 已发布，检测到 {new_commits} 个新提交，"
-            f"版本提升到 {target.full}"
+    if (
+        latest_version is not None
+        and current.release == latest_version
+        and new_commits == 0
+    ):
+        return Plan(
+            current=current,
+            target=current,
+            new_commits=0,
+            notes="",
+            latest_tag=latest_tag,
+            suggestion=current,
+            skip=True,
         )
-    elif latest_commit:
-        target = current
-        reason = f"续发已准备但未发布的版本 {target.full}"
-    else:
-        target = current
-        reason = f"没有远端稳定标签，按首次发布处理 {target.full}"
 
-    if target.tag in remote.raw_tags:
-        raise ReleaseError(
-            f"远端已存在标签 {target.tag}，请先确认是否需要删除后重发。"
+    if latest_version is None:
+        suggestion = current
+    elif current.release == latest_version:
+        suggestion = current.bumped()
+    else:
+        suggestion = current
+
+    def conflict(version: Version) -> str | None:
+        return _tag_conflict(runner, root, remote, version)
+
+    if requested is not None:
+        problem = _choice_problem(
+            requested, current, latest_version, latest_tag or ""
         )
-    local_tag = _git(
-        runner, root, "rev-parse", "-q", "--verify", f"refs/tags/{target.tag}"
-    )
-    if local_tag.returncode == 0:
-        raise ReleaseError(
-            f"本地存在标签 {target.tag}，但远端没有；为避免重复或误发布，"
-            "本次不执行。\n"
-            f"请确认该标签是否还需要；如确认无用，可删除后重试：\n"
-            f"  git tag -d {target.tag}"
+        if problem:
+            raise ReleaseError(
+                f"指定版本 v{_release_text(requested)} 不可用：{problem}"
+            )
+        target = Version(*requested, _next_build(current, requested))
+        problem = conflict(target)
+        if problem:
+            raise ReleaseError(problem)
+    elif ask is not None:
+        target = _prompt_target(
+            ask,
+            say,
+            current,
+            suggestion,
+            latest_version,
+            latest_tag or "",
+            conflict,
         )
+    else:
+        target = suggestion
+        problem = conflict(target)
+        if problem:
+            raise ReleaseError(problem)
 
     changelog = _read_text(root / "CHANGELOG.md", "CHANGELOG.md")
     sections = release_notes.parse_sections(changelog)
@@ -608,18 +827,24 @@ def _build_plan(
             )
         notes = existing
         preserve = True
-        say(f"[6/6] 版本计划：{reason}；保留已有 CHANGELOG 段落")
+        notes_label = "保留已有 CHANGELOG 段落"
     else:
-        base = latest_commit
-        notes = generate_notes(_commit_subjects(runner, root, base))
+        notes = generate_notes(_commit_subjects(runner, root, latest_commit))
         preserve = False
-        say(f"[6/6] 版本计划：{reason}；将生成中文日志")
+        notes_label = "将生成中文日志"
+
+    reason = _plan_reason(
+        target, suggestion, current, latest_tag, latest_version, new_commits
+    )
+    say(f"[6/6] 版本计划：{reason}；{notes_label}")
 
     return Plan(
         current=current,
         target=target,
         new_commits=new_commits,
         notes=notes,
+        latest_tag=latest_tag,
+        suggestion=suggestion,
         preserve_notes=preserve,
     )
 
@@ -632,6 +857,14 @@ def _show_dry_run(plan: Plan, say: Callable[[str], None], today: str) -> None:
         )
         return
     say("")
+    suggested = plan.suggestion or plan.target
+    if plan.latest_tag is None:
+        say(f"[版本] 远端没有稳定版本标签；自动建议：{suggested.text}")
+    else:
+        say(
+            f"[版本] 上次远端稳定版：{plan.latest_tag}；"
+            f"自动建议：{suggested.text}"
+        )
     say(
         f"[计划] {plan.current.full} -> {plan.target.full}"
         f"（{plan.new_commits} 个新提交）"
@@ -648,19 +881,14 @@ def _show_dry_run(plan: Plan, say: Callable[[str], None], today: str) -> None:
         say(_section_text(plan.target, today, plan.notes).rstrip())
     say("")
     say(
-        "[计划] 通过后仅提交 pubspec.yaml 与 CHANGELOG.md，"
-        f"推送 main，再执行 release {plan.target.tag}。"
+        "[计划] 通过后仅提交 pubspec.yaml、CHANGELOG.md、README.md 与 "
+        f"README.en.md，推送 main，再执行 release {plan.target.tag}。"
     )
     say("[试运行] 未修改文件、未执行验证、未提交、未推送、未创建标签。")
 
 
-def _restore_files(
-    pubspec_path: Path, changelog_path: Path, pubspec: str, changelog: str
-) -> None:
-    for path, content in (
-        (pubspec_path, pubspec),
-        (changelog_path, changelog),
-    ):
+def _restore_files(root: Path, originals: dict[Path, str]) -> None:
+    for path, content in originals.items():
         try:
             path.write_text(content, encoding="utf-8")
         except OSError:
@@ -670,9 +898,9 @@ def _restore_files(
 def _commit_release(
     runner: Runner, root: Path, target: Version
 ) -> bool:
-    add = _git(runner, root, "add", "--", "pubspec.yaml", "CHANGELOG.md")
+    add = _git(runner, root, "add", "--", *RELEASE_FILES)
     if add.returncode != 0:
-        raise ReleaseError(f"暂存版本与日志失败：\n  {_detail(add)}")
+        raise ReleaseError(f"暂存版本、日志与 README 失败：\n  {_detail(add)}")
 
     staged = _git(runner, root, "diff", "--cached", "--name-only")
     if staged.returncode != 0:
@@ -682,19 +910,19 @@ def _commit_release(
     )
     if not names:
         return False
-    allowed = {"CHANGELOG.md", "pubspec.yaml"}
+    allowed = set(RELEASE_FILES)
     if any(name not in allowed for name in names):
-        _git(runner, root, "reset", "-q", "--", "pubspec.yaml", "CHANGELOG.md")
+        _git(runner, root, "reset", "-q", "--", *RELEASE_FILES)
         raise ReleaseError(
-            "暂存内容不是预期的版本与日志，已取消提交：\n  "
+            "暂存内容不是预期的版本、日志与 README，已取消提交：\n  "
             + "\n  ".join(names)
         )
 
     commit = _git(runner, root, "commit", "-m", f"chore(release): {target.tag}")
     if commit.returncode != 0:
-        _git(runner, root, "reset", "-q", "--", "pubspec.yaml", "CHANGELOG.md")
+        _git(runner, root, "reset", "-q", "--", *RELEASE_FILES)
         raise ReleaseError(
-            f"提交版本与日志失败：\n  {_detail(commit)}"
+            f"提交版本、日志与 README 失败：\n  {_detail(commit)}"
         )
     return True
 
@@ -734,31 +962,56 @@ def _execute(
     dart_cmd: Sequence[str],
     today: str,
 ) -> None:
+    originals: dict[Path, str] = {}
+    for name in RELEASE_FILES:
+        path = root / name
+        originals[path] = _read_text(path, name)
     pubspec_path = root / "pubspec.yaml"
     changelog_path = root / "CHANGELOG.md"
-    original_pubspec = _read_text(pubspec_path, "pubspec.yaml")
-    original_changelog = _read_text(changelog_path, "CHANGELOG.md")
     generated = False
     committed = False
 
     try:
         say("")
-        say(f"[执行] 写入版本 {plan.target.full} 与 CHANGELOG.md")
+        say(f"[执行] 写入版本 {plan.target.full} 与 CHANGELOG.md、README 版本小节")
         generated = True
         try:
             pubspec_path.write_text(
-                _replace_version(original_pubspec, plan.target), encoding="utf-8"
+                _replace_version(originals[pubspec_path], plan.target),
+                encoding="utf-8",
             )
             if plan.preserve_notes:
-                changelog = original_changelog
+                changelog = originals[changelog_path]
             else:
                 section = _section_text(plan.target, today, plan.notes)
-                changelog = _insert_section(original_changelog, section)
+                changelog = _insert_section(originals[changelog_path], section)
             changelog_path.write_text(changelog, encoding="utf-8")
+            for name, heading in README_SECTIONS:
+                path = root / name
+                path.write_text(
+                    _update_readme(
+                        originals[path], heading, plan.target, name
+                    ),
+                    encoding="utf-8",
+                )
         except OSError as exc:
             raise ReleaseError(
-                f"写入版本或日志失败，已恢复原内容：{exc}"
+                f"写入版本、日志或 README 失败，已恢复原内容：{exc}"
             ) from exc
+
+        say(f"[检查] {' '.join(dart_cmd)} tool/inkpaper.dart store-check")
+        store = _run(
+            runner,
+            root,
+            [*dart_cmd, "tool/inkpaper.dart", "store-check"],
+            timeout=None,
+        )
+        if store.returncode != 0:
+            raise ReleaseError(
+                "dart tool/inkpaper.dart store-check 未通过，已恢复 "
+                "pubspec.yaml、CHANGELOG.md 与 README。\n"
+                f"  {_detail(store)}"
+            )
 
         say(f"[验证] {' '.join(dart_cmd)} tool/inkpaper.dart verify")
         verify = _run(
@@ -770,15 +1023,15 @@ def _execute(
         if verify.returncode != 0:
             raise ReleaseError(
                 "dart tool/inkpaper.dart verify 未通过，"
-                "已恢复 pubspec.yaml 与 CHANGELOG.md。\n"
+                "已恢复 pubspec.yaml、CHANGELOG.md 与 README。\n"
                 f"  {_detail(verify)}"
             )
 
-        say(f"[提交] chore(release): {plan.target.tag}（仅版本与日志）")
+        say(f"[提交] chore(release): {plan.target.tag}（仅版本、日志与 README）")
         if _commit_release(runner, root, plan.target):
             committed = True
         else:
-            say("[提交] 版本与日志已是目标内容，无需新提交")
+            say("[提交] 版本、日志与 README 已是目标内容，无需新提交")
 
         say("[推送] git push origin main")
         push = _git(runner, root, "push", "origin", "main", timeout=None)
@@ -815,12 +1068,30 @@ def _execute(
         say("注意：这里只代表标签已推送，Actions 构建结果请打开上面的链接确认。")
     finally:
         if generated and not committed:
-            _restore_files(
-                pubspec_path,
-                changelog_path,
-                original_pubspec,
-                original_changelog,
-            )
+            _restore_files(root, originals)
+
+
+def _is_tty(reader: TextIO) -> bool:
+    isatty = getattr(reader, "isatty", None)
+    if not callable(isatty):
+        return False
+    try:
+        return bool(isatty())
+    except (OSError, ValueError):
+        return False
+
+
+def _make_ask(reader: TextIO, writer: TextIO) -> Callable[[str], str]:
+    """交互读取一行；EOF 抛 EOFError，供选版本阶段安全取消。"""
+
+    def ask(prompt: str) -> str:
+        print(prompt, file=writer, end="", flush=True)
+        line = reader.readline()
+        if line == "":
+            raise EOFError
+        return line.rstrip("\r\n")
+
+    return ask
 
 
 def main(
@@ -829,11 +1100,18 @@ def main(
     runner: Runner | None = None,
     root: Path | None = None,
     stream: TextIO | None = None,
+    stdin: TextIO | None = None,
     dart_cmd: Sequence[str] | None = None,
     today: str | None = None,
+    interactive: bool | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(
         description="自动准备版本与日志，验证后提交、推送并触发发布。"
+    )
+    parser.add_argument(
+        "--version",
+        metavar="x.y.z",
+        help="指定发布版本（可带 v 前缀）；省略时使用自动建议。",
     )
     parser.add_argument(
         "--dry-run",
@@ -845,20 +1123,39 @@ def main(
     repo_root = Path(root) if root is not None else REPO_ROOT
     run = runner or _default_runner
     output = stream or sys.stdout
+    reader = stdin if stdin is not None else sys.stdin
     release_date = today or date.today().isoformat()
 
     def say(message: str = "") -> None:
         print(message, file=output)
 
+    requested: tuple[int, int, int] | None = None
+    if options.version is not None:
+        try:
+            requested = parse_requested(options.version)
+        except ReleaseError as exc:
+            say(f"[失败] {exc}")
+            return 1
+
+    if interactive is None:
+        interactive = not options.dry_run and _is_tty(reader)
+    ask = None
+    if interactive and not options.dry_run and requested is None:
+        ask = _make_ask(reader, output)
+
     target_tag = ""
     try:
-        plan = _build_plan(repo_root, run, say)
+        plan = _build_plan(
+            repo_root, run, say, requested=requested, ask=ask
+        )
         target_tag = plan.target.tag
         if plan.skip:
             say(
                 f"[跳过] 当前版本 {plan.current.tag} 已发布且没有新提交，"
                 "无需发布。"
             )
+            if requested is not None:
+                say("[跳过] 没有新提交，--version 指定的版本未使用。")
             return 0
 
         if options.dry_run:
@@ -868,6 +1165,11 @@ def main(
         commands = tuple(dart_cmd) if dart_cmd is not None else (find_dart(),)
         _execute(plan, repo_root, run, say, commands, release_date)
         return 0
+    except ReleaseCancelled as exc:
+        say("")
+        say(f"[取消] {exc}")
+        say("未修改任何文件，也未提交、推送或发布。")
+        return 1
     except ReleaseFailed as exc:
         say("")
         say("[失败] 发布命令执行失败，发布状态未知（可能已创建标签或触发 Actions）。")
