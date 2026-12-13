@@ -231,13 +231,20 @@ void main() {
     await _selectExpandMenu(tester, '展开所有');
     expect(find.text('子层'), findsOneWidget);
 
+    // 展开态不再换图标，而是把同一枚箭头转到 90°：这里校验旋转状态。
+    final expandArrow = find
+        .descendant(
+          of: _tagTreeItemFor('目标根'),
+          matching: find.byType(AnimatedRotation),
+        )
+        .first;
+    expect(tester.widget<AnimatedRotation>(expandArrow).turns, 0.25);
+
     await tester.tap(
-      find
-          .descendant(
-            of: _tagTreeItemFor('目标根'),
-            matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
-          )
-          .first,
+      find.descendant(
+        of: expandArrow,
+        matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('子层'), findsNothing);
