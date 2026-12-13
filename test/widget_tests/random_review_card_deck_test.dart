@@ -4,7 +4,7 @@
 // 锁定牌堆的可观察契约：年龄胶囊的档位边界、首屏三层叠放、左滑翻到下一张 /
 // 右滑撤销上一页（含短距离 fling 与首张无历史）、不足阈值回弹、控制器首尾
 // 边界、完成态的两个出口与右滑回末张、长文本内部滚动与双主题无溢出、删除
-// 当前笔记后的下标夹紧，以及页面侧首帧状态、底栏说明与删末卡。
+// 当前笔记后的下标夹紧，以及页面侧首帧状态与删末卡。
 // ============================================================
 
 import 'dart:math' as math;
@@ -253,19 +253,6 @@ Future<void> _pumpReviewScreen(WidgetTester tester, List<Note> notes) async {
     ),
   );
   await tester.pumpAndSettle();
-}
-
-/// 底栏按钮的启用态挂在 [Semantics] 上（置灰时 `onTap` 为空）。
-Semantics _actionButton(WidgetTester tester, String label) {
-  final finder = find.byWidgetPredicate(
-    (widget) =>
-        widget is Semantics &&
-        (widget.properties.button ?? false) &&
-        widget.properties.label == label,
-    description: '底栏「$label」按钮',
-  );
-  expect(finder, findsOneWidget, reason: '底栏应当有且只有一个「$label」按钮');
-  return tester.widget<Semantics>(finder);
 }
 
 void main() {
@@ -834,7 +821,36 @@ void main() {
       ];
     }
 
-    testWidgets('RRD-G01 首批落地的那一帧就是 1/N，主按钮是「下一张」', (tester) async {
+    /// 页面已移除底部悬浮操作栏：旧按钮与提示都不能再出现。
+    void expectNoBottomBar(WidgetTester tester) {
+      expect(find.text('下一张 →'), findsNothing);
+      expect(find.text('完成本批 →'), findsNothing);
+      expect(
+        find.text('左滑下一张 · 右滑上一张 · 点击卡片查看详情'),
+        findsNothing,
+        reason: '底栏手势提示随底栏一起移除',
+      );
+      expect(
+        find.text('右滑回到最后一张'),
+        findsNothing,
+        reason: '底栏完成态提示随底栏一起移除',
+      );
+      for (final label in const <String>['上一张', '置顶', '编辑']) {
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                (widget.properties.button ?? false) &&
+                widget.properties.label == label,
+            description: '底栏「$label」按钮',
+          ),
+          findsNothing,
+          reason: '底栏「$label」按钮已移除',
+        );
+      }
+    }
+
+    testWidgets('RRD-G01 首批落地的那一帧就是 1/N，且页面没有底部操作栏', (tester) async {
       await _pumpReviewScreen(tester, batchOf(3));
 
       // 回归：牌堆控制器的条数要等子组件 initState 才填，页面首帧若按它算
@@ -845,33 +861,13 @@ void main() {
         reason: '首帧进度应当是第 1 张 / 共 3 张',
       );
       expect(find.text('3/3'), findsNothing);
-      expect(
-        find.text('下一张 →'),
-        findsOneWidget,
-        reason: '没翻完时主按钮是「下一张」',
-      );
       expect(find.text('换一批'), findsNothing, reason: '首帧不应出现完成态的主按钮');
       expect(find.text('这 3 张卡片都翻完啦'), findsNothing);
-
-      expect(
-        _actionButton(tester, '置顶').properties.enabled,
-        isTrue,
-        reason: '有当前卡片时置顶按钮应当可用',
-      );
-      expect(
-        _actionButton(tester, '编辑').properties.enabled,
-        isTrue,
-        reason: '有当前卡片时编辑按钮应当可用',
-      );
-      expect(
-        find.text('左滑下一张 · 右滑上一张 · 点击卡片查看详情'),
-        findsOneWidget,
-        reason: '页底说明按左滑下一张 / 右滑上一张的实际动作标注',
-      );
+      expectNoBottomBar(tester);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('RRD-G03 完成态的页底说明提示右滑回末张', (tester) async {
+    testWidgets('RRD-G03 完成态卡片保留右滑回末张，页面不再有底栏提示', (tester) async {
       await _pumpReviewScreen(tester, batchOf(2));
       final deck = tester.widget<RandomReviewCardDeck>(
         find.byType(RandomReviewCardDeck),
@@ -882,8 +878,8 @@ void main() {
         await future;
       }
       expect(deck.controller.isFinished, isTrue);
-      expect(find.text('右滑回到最后一张'), findsOneWidget);
-      expect(find.text('左滑下一张 · 右滑上一张 · 点击卡片查看详情'), findsNothing);
+      expect(find.text('这 2 张卡片都翻完啦'), findsOneWidget);
+      expectNoBottomBar(tester);
 
       // 完成页右滑回到最后一张。
       await tester.fling(
@@ -901,7 +897,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('RRD-G04 「下一张」按钮让卡片沿左侧飞出', (tester) async {
+    testWidgets('RRD-G04 左滑切卡沿左侧飞出并更新进度', (tester) async {
       await _pumpReviewScreen(tester, batchOf(2));
 
       final deck = tester.widget<RandomReviewCardDeck>(
@@ -915,14 +911,18 @@ void main() {
       expect(topCard, findsOneWidget, reason: '当前顶层卡片应当已挂到树上');
       final before = tester.getCenter(topCard);
 
-      await tester.tap(find.text('下一张 →'));
+      await tester.fling(
+        find.byType(RandomReviewCardDeck),
+        const Offset(-160, 0),
+        1600,
+      );
       await tester.pump();
       await tester.pump(AppTheme.motionNormal ~/ 2);
 
       expect(
         tester.getCenter(topCard).dx,
         lessThan(before.dx),
-        reason: '「下一张」应当把卡片往左侧送走',
+        reason: '左滑切卡应当把卡片往左侧送走',
       );
 
       await tester.pumpAndSettle();
@@ -946,13 +946,9 @@ void main() {
         await future;
       }
       expect(controller.index, batch.length - 1);
-      expect(
-        find.text('完成本批 →'),
-        findsOneWidget,
-        reason: '最后一张的主按钮是「完成本批」',
-      );
+      expectNoBottomBar(tester);
 
-      // 回归：删的是最后一张，页面同一帧构建底栏时若还用旧下标裸访问就会越界。
+      // 回归：删的是最后一张，页面同一帧重建时若还用旧下标裸访问就会越界。
       final lastNote = batch.last;
       final topCard = find.byKey(
         ValueKey<String>('random_review_card_${lastNote.id}'),
@@ -980,7 +976,12 @@ void main() {
         findsOneWidget,
         reason: '删末卡后落到完成态',
       );
-      expect(find.text('换一批'), findsNWidgets(2));
+      expect(
+        find.text('换一批'),
+        findsOneWidget,
+        reason: '「换一批」只来自完成态卡片本身，页面没有底栏按钮',
+      );
+      expectNoBottomBar(tester);
 
       // 删除后的撤销窗口、SnackBar 都还挂着定时器：先拆树再把时间推完，
       // 否则测试结束时会报「A Timer is still pending」。
