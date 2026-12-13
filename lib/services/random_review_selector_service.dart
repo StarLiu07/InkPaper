@@ -10,6 +10,9 @@ abstract final class RandomReviewSelectorService {
 
   /// [customStart] / [customEnd] 非空时优先用自定义区间（左闭右开），
   /// 忽略 [reviewDays]——设置页的「自定义」走这条。
+  ///
+  /// [requireTags] 默认为 true：随机回顾只回顾带标签的笔记，任何回退路径
+  /// 都不会把无标签笔记重新放进结果。
   static List<Note> select({
     required List<Note> notes,
     int reviewDays = allDays,
@@ -20,6 +23,7 @@ abstract final class RandomReviewSelectorService {
     Set<String> excludeIds = const {},
     Random? random,
     bool requireVisibleText = false,
+    bool requireTags = true,
   }) =>
       selectWhere<Note>(
         notes: notes,
@@ -35,14 +39,20 @@ abstract final class RandomReviewSelectorService {
         excludeIds: excludeIds,
         random: random,
         requireVisibleText: requireVisibleText,
+        requireTags: requireTags,
       );
 
   /// [select] 的窄列版本：候选不必是完整 [Note]。
   ///
   /// 随机回顾从库里只读「id / displayTime（+ 标签筛选时的正文与 tags）」，
   /// 抽中后再回库还原完整笔记。[contentOf] 与 [tagsOf] 只在
-  /// [requireVisibleText] 或 [selectedTags] 生效时被调用——没开标签筛选时
-  /// 调用方传的候选可以没有正文。
+  /// 有标签判定、[requireVisibleText] 或 [selectedTags] 生效时被调用——没开
+  /// 标签筛选时调用方传的候选可以没有正文。
+  ///
+  /// [requireTags] 为 true 时先筛出「有标签」的候选，时间窗、标签筛选、
+  /// [excludeIds] 与空筛选回退都只在它们之间进行。有标签的口径由
+  /// [hasTagsOf] 决定（调用方已经算好时传它），否则按 [tagsOf] 与
+  /// [contentOf] 现算，见 [_hasAnyTag]。
   static List<T> selectWhere<T>({
     required List<T> notes,
     required String Function(T note) idOf,
@@ -57,20 +67,35 @@ abstract final class RandomReviewSelectorService {
     Set<String> excludeIds = const {},
     Random? random,
     bool requireVisibleText = false,
+    bool requireTags = true,
+    bool Function(T note)? hasTagsOf,
   }) {
     if (notes.isEmpty || reviewCount <= 0) {
       return <T>[];
     }
 
-    final sourceNotes = requireVisibleText
+    final tagEligibleNotes = requireTags
         ? notes
+            .where(
+              (note) =>
+                  hasTagsOf?.call(note) ??
+                  _hasAnyTag(tagsOf(note), contentOf(note)),
+            )
+            .toList()
+        : notes;
+    if (tagEligibleNotes.isEmpty) {
+      return <T>[];
+    }
+
+    final sourceNotes = requireVisibleText
+        ? tagEligibleNotes
             .where(
               (note) => MemosContentHelper.previewVisibleText(contentOf(note))
                   .trim()
                   .isNotEmpty,
             )
             .toList()
-        : notes;
+        : tagEligibleNotes;
     if (sourceNotes.isEmpty) {
       return <T>[];
     }
@@ -92,7 +117,9 @@ abstract final class RandomReviewSelectorService {
         // 标签既可能在库里的 tags 字段，也可能只写在正文的 # 后面，
         // 只看正文的话，靠 tags 字段存标签的笔记会被整批筛掉。
         final noteTags = <String>{
-          ...tagsOf(note),
+          ...tagsOf(note)
+              .map((tag) => tag.trim())
+              .where((tag) => tag.isNotEmpty),
           ...tag_utils.extractTagsFromContent(contentOf(note)),
         };
         return selectedTags.every(noteTags.contains);
@@ -127,12 +154,15 @@ abstract final class RandomReviewSelectorService {
   /// 洗牌，1500 条的库上一次快照构建就是 600ms 级的开销。而「洗牌后取前 N 个
   /// 满足条件的」和「先筛出满足条件的再洗牌取前 N 个」分布相同，所以只要
   /// 抽到的前几条带文字，解析量就从整库降到十几条。
+  ///
+  /// 与 [select] 同一口径：只回顾带标签的笔记（[requireTags] 默认 true）。
   static List<Note> selectWidgetCandidates({
     required List<Note> notes,
     int reviewDays = allDays,
     int reviewCount = 8,
     Random? random,
     DateTime? now,
+    bool requireTags = true,
   }) =>
       selectWidgetCandidatesFrom<Note>(
         notes: notes,
@@ -142,6 +172,8 @@ abstract final class RandomReviewSelectorService {
         now: now,
         displayTimeKey: (note) => noteWallClockKey(note.displayTime),
         contentOf: (note) => note.content,
+        tagsOf: (note) => note.tags,
+        requireTags: requireTags,
       );
 
   /// [selectWidgetCandidates] 的通用版本：不关心调用方拿的是完整 [Note] 还是
@@ -158,27 +190,48 @@ abstract final class RandomReviewSelectorService {
   /// 约 45µs）的代价，靠 ISO 串前 23 位比较就能拿到——见
   /// [noteWallClockKey]，与列表排序 `noteTimeKeySql` 同一口径。
   /// [now] 只给测试固定「此刻」用，生产不传。
+  ///
+  /// [requireTags] 为 true 时先按 [tagsOf]（缺省视为没有存储标签）与
+  /// [contentOf] 里的 `#标签` 筛出带标签的候选，之后的时间窗、可见文字
+  /// 兜底与「退回任意笔记」全部只在它们之间回退。全库都没有带标签的
+  /// 笔记时返回空列表，绝不拿无标签笔记凑数。
   static List<T> selectWidgetCandidatesFrom<T>({
     required List<T> notes,
     required String Function(T note) displayTimeKey,
     required String Function(T note) contentOf,
+    Iterable<String> Function(T note)? tagsOf,
     int reviewDays = allDays,
     int reviewCount = 8,
     Random? random,
     DateTime? now,
+    bool requireTags = true,
   }) {
     if (notes.isEmpty || reviewCount <= 0) {
       return <T>[];
     }
 
+    final eligibleNotes = requireTags
+        ? notes
+            .where(
+              (note) => _hasAnyTag(
+                tagsOf?.call(note) ?? const <String>[],
+                contentOf(note),
+              ),
+            )
+            .toList()
+        : notes;
+    if (eligibleNotes.isEmpty) {
+      return <T>[];
+    }
+
     final rng = random ?? Random();
     final inRange = _withinDays<T>(
-      notes,
+      eligibleNotes,
       reviewDays,
       displayTimeKey,
       now ?? DateTime.now(),
     );
-    final primary = inRange.isEmpty ? notes : inRange;
+    final primary = inRange.isEmpty ? eligibleNotes : inRange;
 
     final picked = _takeWithVisibleText<T>(
       primary,
@@ -190,18 +243,29 @@ abstract final class RandomReviewSelectorService {
       return picked;
     }
 
-    // 范围内的笔记全是没有可见文字的（图片型日记）：回到全库找带文字的，
-    // 和旧口径「范围内筛不到就退回全库文本笔记」一致。
-    if (primary.length < notes.length) {
-      final wider = _takeWithVisibleText<T>(notes, reviewCount, rng, contentOf);
+    // 范围内的笔记全是没有可见文字的（图片型日记）：回到带标签的候选里找
+    // 带文字的，和旧口径「范围内筛不到就退回全库文本笔记」一致。
+    if (primary.length < eligibleNotes.length) {
+      final wider = _takeWithVisibleText<T>(
+        eligibleNotes,
+        reviewCount,
+        rng,
+        contentOf,
+      );
       if (wider.isNotEmpty) {
         return wider;
       }
     }
 
-    // 全库都没有可见文字：退回任意笔记，别让回顾卡片空着。
+    // 带标签的候选都没有可见文字：退回任意带标签笔记，别让回顾卡片空着。
     return (List<T>.from(primary)..shuffle(rng)).take(reviewCount).toList();
   }
+
+  /// 随机回顾的「有标签」统一口径：存储 `tags` 里至少一个非空白，或正文
+  /// 里有至少一个有效 `#标签`（自动排除 URL 里的 `#anchor` 与 `##` 标题）。
+  static bool _hasAnyTag(Iterable<String> storedTags, String content) =>
+      storedTags.any((tag) => tag.trim().isNotEmpty) ||
+      tag_utils.tagMatchesOutsideUrls(content).isNotEmpty;
 
   static List<T> _withinDays<T>(
     List<T> notes,

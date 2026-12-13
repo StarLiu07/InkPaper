@@ -29,6 +29,7 @@ void main() {
     DateTime? createdAt,
     DateTime? displayTime,
     String rowStatus = 'NORMAL',
+    List<String> tags = const <String>[],
   }) =>
       Note(
         id: id,
@@ -37,6 +38,7 @@ void main() {
         updatedAt: updatedAt,
         displayTime: displayTime,
         rowStatus: rowStatus,
+        tags: tags,
       );
 
   group('RandomReviewSelectorService', () {
@@ -115,10 +117,15 @@ void main() {
     test('窄列候选的显式 displayTime 保留微秒边界', () {
       final anchor = DateTime(2026, 1, 2, 3, 4, 5, 6, 7);
       final candidates = [
-        _Candidate(id: 'in', displayTime: anchor),
+        _Candidate(
+          id: 'in',
+          displayTime: anchor,
+          tags: const <String>['时间'],
+        ),
         _Candidate(
           id: 'out',
           displayTime: anchor.subtract(const Duration(microseconds: 1)),
+          tags: const <String>['时间'],
         ),
       ];
 
@@ -171,8 +178,16 @@ void main() {
     test('窄列候选无匹配时退回原池，小池排除后也退回', () {
       final old = DateTime.now().subtract(const Duration(days: 900));
       final candidates = [
-        _Candidate(id: 'old-1', displayTime: old),
-        _Candidate(id: 'old-2', displayTime: old),
+        _Candidate(
+          id: 'old-1',
+          displayTime: old,
+          tags: const <String>['旧'],
+        ),
+        _Candidate(
+          id: 'old-2',
+          displayTime: old,
+          tags: const <String>['旧'],
+        ),
       ];
 
       final narrowed = RandomReviewSelectorService.selectWhere<_Candidate>(
@@ -208,6 +223,7 @@ void main() {
             id: 'note-$i',
             content: '第 $i 条',
             updatedAt: now.subtract(Duration(hours: i)),
+            tags: const <String>['换批'],
           ),
       ];
 
@@ -241,11 +257,13 @@ void main() {
           id: 'only-a',
           content: '库里只有两条',
           updatedAt: now.subtract(const Duration(days: 1)),
+          tags: const <String>['小库'],
         ),
         note(
           id: 'only-b',
           content: '第二条',
           updatedAt: now.subtract(const Duration(days: 2)),
+          tags: const <String>['小库'],
         ),
       ];
 
@@ -326,11 +344,13 @@ void main() {
             createdAt: now.subtract(const Duration(days: 120)),
             displayTime: now.subtract(const Duration(days: 120)),
             updatedAt: now,
+            tags: const <String>['时间'],
           ),
           note(
             id: 'recent-created',
             content: '近期真正写下的笔记',
             updatedAt: now.subtract(const Duration(days: 2)),
+            tags: const <String>['时间'],
           ),
         ],
         reviewDays: 30,
@@ -348,11 +368,13 @@ void main() {
           id: 'image-only',
           content: '![](https://example.com/a.png)',
           updatedAt: now,
+          tags: const <String>['小组件'],
         ),
         note(
           id: 'text',
           content: '这条能显示在小组件',
           updatedAt: now,
+          tags: const <String>['小组件'],
         ),
       ];
 
@@ -373,6 +395,7 @@ void main() {
           id: 'image-only',
           content: '![](https://example.com/a.png)',
           updatedAt: now,
+          tags: const <String>['小组件'],
         ),
       ];
 
@@ -397,12 +420,14 @@ void main() {
           content: '刚好在界内',
           updatedAt: now,
           displayTime: DateTime(2026, 11, 17, 19),
+          tags: const <String>['时间'],
         ),
         note(
           id: 'before',
           content: '差一小时，界外',
           updatedAt: now,
           displayTime: DateTime(2026, 11, 17, 9),
+          tags: const <String>['时间'],
         ),
       ];
 
@@ -429,6 +454,7 @@ void main() {
           content: '正好 168 小时前',
           updatedAt: now,
           displayTime: DateTime(2026, 11, 17, 18),
+          tags: const <String>['时间'],
         ),
       ];
 
@@ -450,6 +476,7 @@ void main() {
           content: '7 天前 23:30',
           updatedAt: now,
           displayTime: DateTime(2026, 11, 17, 23, 30),
+          tags: const <String>['时间'],
         ),
       ];
 
@@ -473,18 +500,21 @@ void main() {
           content: '远端 19:00',
           updatedAt: now,
           displayTime: DateTime.utc(2026, 11, 17, 19),
+          tags: const <String>['时间'],
         ),
         note(
           id: 'local-outside',
           content: '本地 09:00',
           updatedAt: now,
           displayTime: DateTime(2026, 11, 17, 9),
+          tags: const <String>['时间'],
         ),
         note(
           id: 'remote-outside',
           content: '远端 02:00',
           updatedAt: now,
           displayTime: DateTime.utc(2026, 11, 17, 2),
+          tags: const <String>['时间'],
         ),
         // 这条是分叉点：墙钟 14:00 在下界之前（排除），但按绝对时刻算就是
         // 17 日 22:00（纳入）。两种口径只在这一带给出不同结果。
@@ -493,6 +523,7 @@ void main() {
           content: '远端 14:00，墙钟在界外',
           updatedAt: now,
           displayTime: DateTime.utc(2026, 11, 17, 14),
+          tags: const <String>['时间'],
         ),
       ];
 
@@ -518,6 +549,7 @@ void main() {
             createdAtIso: '2026-11-17T00:00:00.000',
             updatedAtIso: '2026-11-17T00:00:00.000',
             displayTimeIso: displayIso,
+            tags: const <String>['时间'],
           );
 
       final rows = <WidgetStatNote>[
@@ -538,6 +570,7 @@ void main() {
         now: now,
         displayTimeKey: (note) => note.displayTimeKey,
         contentOf: (note) => note.content,
+        tagsOf: (note) => note.tags,
       );
 
       expect(
@@ -557,12 +590,14 @@ void main() {
         content: '时间字段是空的',
         createdAtIso: '',
         updatedAtIso: '',
+        tags: const <String>['时间'],
       );
       final good = WidgetStatNote(
         id: 'good',
         content: '正常一条',
         createdAtIso: '2026-11-20T10:00:00.000',
         updatedAtIso: '2026-11-20T10:00:00.000',
+        tags: const <String>['时间'],
       );
 
       final picked = RandomReviewSelectorService.selectWidgetCandidatesFrom<
@@ -574,6 +609,7 @@ void main() {
         now: now,
         displayTimeKey: (note) => note.displayTimeKey,
         contentOf: (note) => note.content,
+        tagsOf: (note) => note.tags,
       );
 
       expect(picked.map((n) => n.id), <String>['good']);
@@ -589,6 +625,7 @@ void main() {
             id: 'image-only',
             content: '![](https://example.com/a.png)',
             updatedAt: now,
+            tags: const <String>['回顾'],
           ),
         ],
       );
@@ -608,6 +645,7 @@ void main() {
             content: '旧数据也应该进入小组件随机回顾',
             updatedAt: now,
             rowStatus: 'ROW_STATUS_UNSPECIFIED',
+            tags: const <String>['回顾'],
           ),
         ],
       );
@@ -626,12 +664,241 @@ void main() {
             content: '归档笔记不应该出现在桌面小组件',
             updatedAt: now,
             rowStatus: 'ARCHIVED',
+            tags: const <String>['回顾'],
           ),
         ],
       );
 
       final reviewNotes = snapshot['reviewNotes']! as List;
       expect(reviewNotes, isEmpty);
+    });
+  });
+
+  group('随机回顾只回顾带标签笔记', () {
+    final now = DateTime(2026, 11, 24, 18);
+
+    List<Note> mixed() => [
+          note(
+            id: 'tagged-stored',
+            content: '只有存储标签',
+            updatedAt: now,
+            tags: const <String>['读书'],
+          ),
+          note(
+            id: 'tagged-content',
+            content: '只有正文 #随笔',
+            updatedAt: now,
+          ),
+          note(id: 'plain', content: '纯文本没有标签', updatedAt: now),
+          note(id: 'heading', content: '## 二级标题', updatedAt: now),
+          note(
+            id: 'url',
+            content: 'https://example.com/#section',
+            updatedAt: now,
+          ),
+          note(
+            id: 'blank-tags',
+            content: '标签只有空白',
+            updatedAt: now,
+            tags: const <String>['', '   '],
+          ),
+        ];
+
+    test('RRS-07 无标签笔记不会被 select / selectWhere 抽中', () {
+      for (var seed = 0; seed < 10; seed++) {
+        final picked = RandomReviewSelectorService.select(
+          notes: mixed(),
+          reviewCount: 10,
+          random: Random(seed),
+        );
+        expect(
+          picked.map((note) => note.id).toSet(),
+          <String>{'tagged-stored', 'tagged-content'},
+          reason: '种子 $seed：纯文本 / ## 标题 / URL # / 空白 tags 都不能进来',
+        );
+      }
+
+      final candidates = [
+        for (final item in mixed())
+          _Candidate(
+            id: item.id,
+            displayTime: item.displayTime,
+            content: item.content,
+            tags: item.tags,
+          ),
+      ];
+      final pickedFrom = RandomReviewSelectorService.selectWhere<_Candidate>(
+        notes: candidates,
+        idOf: (candidate) => candidate.id,
+        displayTimeOf: (candidate) => candidate.displayTime,
+        contentOf: (candidate) => candidate.content,
+        tagsOf: (candidate) => candidate.tags,
+        reviewCount: 10,
+        random: Random(0),
+      );
+      expect(
+        pickedFrom.map((candidate) => candidate.id).toSet(),
+        <String>{'tagged-stored', 'tagged-content'},
+      );
+    });
+
+    test('RRS-08 时间窗 / 标签 / 换批的无匹配回退只落在带标签笔记上', () {
+      final notes = [
+        note(
+          id: 'tagged-old',
+          content: '旧笔记 #生活',
+          updatedAt: now.subtract(const Duration(days: 900)),
+        ),
+        note(
+          id: 'untagged-old',
+          content: '旧的无标签笔记',
+          updatedAt: now.subtract(const Duration(days: 900)),
+        ),
+        note(
+          id: 'tagged-new',
+          content: '新笔记 #生活',
+          updatedAt: now,
+        ),
+      ];
+      const tagged = <String>{'tagged-old', 'tagged-new'};
+
+      final narrowed = RandomReviewSelectorService.select(
+        notes: notes,
+        reviewDays: 7,
+        reviewCount: 5,
+        random: Random(1),
+      );
+      expect(
+        narrowed.map((note) => note.id).toSet(),
+        tagged,
+        reason: '时间窗无匹配要退回带标签笔记，而不是无标签笔记',
+      );
+
+      final tagMiss = RandomReviewSelectorService.select(
+        notes: notes,
+        selectedTags: const <String>{'不存在的标签'},
+        reviewCount: 5,
+        random: Random(2),
+      );
+      expect(
+        tagMiss.map((note) => note.id).toSet(),
+        tagged,
+        reason: '标签筛选无匹配也不能回退到无标签笔记',
+      );
+
+      final exhausted = RandomReviewSelectorService.select(
+        notes: notes,
+        reviewCount: 5,
+        excludeIds: tagged,
+        random: Random(3),
+      );
+      expect(
+        exhausted.map((note) => note.id).toSet(),
+        tagged,
+        reason: '换批排空后回退的仍只能是带标签笔记',
+      );
+    });
+
+    test('RRS-09 全库均无标签时返回空列表', () {
+      final untagged = [
+        note(id: 'plain', content: '纯文本', updatedAt: now),
+        note(id: 'heading', content: '## 标题', updatedAt: now),
+      ];
+      expect(
+        RandomReviewSelectorService.select(
+          notes: untagged,
+          reviewCount: 5,
+          random: Random(0),
+        ),
+        isEmpty,
+      );
+      expect(
+        RandomReviewSelectorService.selectWidgetCandidates(
+          notes: untagged,
+          random: Random(0),
+        ),
+        isEmpty,
+      );
+
+      final candidates = [
+        for (final item in untagged)
+          _Candidate(
+            id: item.id,
+            displayTime: item.displayTime,
+            content: item.content,
+          ),
+      ];
+      expect(
+        RandomReviewSelectorService.selectWhere<_Candidate>(
+          notes: candidates,
+          idOf: (candidate) => candidate.id,
+          displayTimeOf: (candidate) => candidate.displayTime,
+          contentOf: (candidate) => candidate.content,
+          tagsOf: (candidate) => candidate.tags,
+          reviewCount: 5,
+          random: Random(0),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('RRS-10 小组件候选同样跳过无标签笔记', () {
+      final notes = mixed();
+      final picked = RandomReviewSelectorService.selectWidgetCandidates(
+        notes: notes,
+        random: Random(0),
+      );
+      expect(
+        picked.map((note) => note.id).toSet(),
+        <String>{'tagged-stored', 'tagged-content'},
+      );
+
+      final rows = [
+        for (final item in notes)
+          WidgetStatNote(
+            id: item.id,
+            content: item.content,
+            createdAtIso: item.createdAt.toIso8601String(),
+            updatedAtIso: item.updatedAt.toIso8601String(),
+            displayTimeIso: item.displayTime.toIso8601String(),
+            tags: item.tags,
+          ),
+      ];
+      final pickedFrom = RandomReviewSelectorService.selectWidgetCandidatesFrom<
+          WidgetStatNote>(
+        notes: rows,
+        random: Random(0),
+        displayTimeKey: (note) => note.displayTimeKey,
+        contentOf: (note) => note.content,
+        tagsOf: (note) => note.tags,
+      );
+      expect(
+        pickedFrom.map((note) => note.id).toSet(),
+        <String>{'tagged-stored', 'tagged-content'},
+      );
+    });
+
+    test('RRS-11 快照构建跳过无标签笔记，全无标签时 reviewNotes 为空', () {
+      final snapshot = WidgetSnapshotService.debugBuildSnapshot(
+        notes: mixed(),
+        random: Random(0),
+      );
+      final reviewNotes = snapshot['reviewNotes']! as List;
+      expect(
+        reviewNotes
+            .map((item) => (item! as Map<String, Object?>)['id'])
+            .toSet(),
+        <String>{'tagged-stored', 'tagged-content'},
+      );
+
+      final emptySnapshot = WidgetSnapshotService.debugBuildSnapshot(
+        notes: [
+          note(id: 'plain', content: '纯文本', updatedAt: now),
+          note(id: 'heading', content: '## 标题', updatedAt: now),
+        ],
+        random: Random(0),
+      );
+      expect(emptySnapshot['reviewNotes'], isEmpty);
     });
   });
 }

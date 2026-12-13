@@ -180,10 +180,12 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
         notes: candidates,
         idOf: (candidate) => candidate.id,
         displayTimeOf: (candidate) => candidate.displayTime,
-        // 真库候选已把正文 #标签并入 tags（正文不回传）；假库/旧候选
-        // 若带 content，选择器仍按原来的「存储标签 ∪ 正文标签」口径补扫。
+        // 真库候选已把正文 #标签并入 tags（正文不回传）；
+        // [RandomReviewCandidate.hasTags] 由后台解码时算好，避免 UI isolate
+        // 为整库再扫一遍标签正则。
         contentOf: (candidate) => candidate.content ?? '',
         tagsOf: (candidate) => candidate.tags,
+        hasTagsOf: (candidate) => candidate.hasTags,
         reviewDays: reviewDays,
         customStart: customStart,
         customEnd: customEnd,
@@ -1096,7 +1098,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              '换个时间范围或标签再试试',
+              '仅回顾带标签的笔记，换个时间范围或标签再试试',
               style: theme.textTheme.bodySmall?.copyWith(
                 fontSize: 12.5,
                 color: theme.colorScheme.onSurfaceVariant,

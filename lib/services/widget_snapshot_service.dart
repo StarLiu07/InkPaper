@@ -224,6 +224,7 @@ abstract final class WidgetSnapshotService {
       random: random ?? Random(),
       displayTimeKey: (note) => note.displayTimeKey,
       contentOf: (note) => note.content,
+      tagsOf: (note) => note.tags,
     );
   }
 

@@ -51,12 +51,16 @@ List<Note> decodeNotesRows(List<Map<String, Object?>> rows) =>
 /// 三个本地 `DateTime`，而 1500 条里最终只留 1~50 条——这里只搬选择要用的
 /// 列，正文与标签也只在开了标签筛选时才装载。
 class RandomReviewCandidate {
-  const RandomReviewCandidate({
+  RandomReviewCandidate({
     required this.id,
     required this.displayTime,
     this.content,
     this.tags = const <String>[],
-  });
+    bool? hasTags,
+  }) : hasTags = hasTags ??
+            (tags.any((tag) => tag.trim().isNotEmpty) ||
+                (content != null &&
+                    tag_utils.tagMatchesOutsideUrls(content).isNotEmpty));
 
   final String id;
 
@@ -73,6 +77,14 @@ class RandomReviewCandidate {
   /// 只有 [DatabaseService.getRandomReviewCandidates] 的 `includeTagFields`
   /// 为 true 时才装载，避免不开标签筛选时白搬整库正文。
   final List<String> tags;
+
+  /// 这条候选是否「有标签」：存储 `tags` 里至少一个非空白，或正文里有
+  /// 至少一个有效 `#标签`（排除 URL 里的 `#anchor` 与 `##` 标题）。
+  ///
+  /// 窄列路径会把正文抽成标签后丢掉正文，所以由解码方显式告知，默认按
+  /// [tags] 与 [content] 推断。随机回顾选择器用它做硬过滤：无标签笔记
+  /// 不进入任何回退路径。
+  final bool hasTags;
 }
 
 /// 解码随机回顾窄列行（大库交给 [compute]，小库直接调用）。
@@ -80,6 +92,10 @@ class RandomReviewCandidate {
 /// 每行只解析一次 `displayTime` 所需的本地时间；开启标签筛选时顺带扫描
 /// 正文里的 `#标签` 并与存储标签合并，正文本身不进入返回值，避免 UI
 /// isolate 再为整库跑一遍标签正则。
+///
+/// 无标签行在这里被二次排除：SQL 的预筛（存储标签非空或正文含 `#`）只是
+/// 粗筛，`## 标题`、URL 里的 `#anchor`、只有空白/逗号的 `tags` 都会漏进
+/// 来，必须在解码时按与选择器一致的 `#标签` 口径再判一次。
 List<RandomReviewCandidate> decodeRandomReviewCandidates(
   (List<Map<String, Object?>>, bool) input,
 ) {
@@ -96,22 +112,41 @@ List<RandomReviewCandidate> decodeRandomReviewCandidates(
       displayTime = updatedAt.isBefore(createdAt) ? createdAt : updatedAt;
     }
 
-    final storedTags = includeTagFields ? row['tags'] as String? : null;
-    final tags = includeTagFields
-        ? <String>{
-            if (storedTags != null && storedTags.isNotEmpty)
-              ...storedTags.split(','),
-            ...tag_utils.extractTagsFromContent(
-              row['content'] as String? ?? '',
-            ),
-          }.toList(growable: false)
-        : const <String>[];
+    final storedTags = <String>[
+      for (final tag in (row['tags'] as String? ?? '').split(','))
+        if (tag.trim().isNotEmpty) tag.trim(),
+    ];
+    // `includeTagFields == false` 时，有存储标签的行正文已在 SQL 里被换成
+    // NULL（不搬运正文）；只有存储标签为空的行才会真的带出正文。
+    final content = row['content'] as String? ?? '';
+    if (includeTagFields) {
+      final tags = <String>{
+        ...storedTags,
+        ...tag_utils.extractTagsFromContent(content),
+      }.toList(growable: false);
+      if (tags.isEmpty) {
+        continue;
+      }
+      candidates.add(
+        RandomReviewCandidate(
+          id: row['id']! as String,
+          displayTime: displayTime,
+          tags: tags,
+          hasTags: true,
+        ),
+      );
+      continue;
+    }
 
+    if (storedTags.isEmpty &&
+        tag_utils.tagMatchesOutsideUrls(content).isEmpty) {
+      continue;
+    }
     candidates.add(
       RandomReviewCandidate(
         id: row['id']! as String,
         displayTime: displayTime,
-        tags: tags,
+        hasTags: true,
       ),
     );
   }
@@ -1008,6 +1043,11 @@ class DatabaseService {
   /// 筛选要看「库里的 tags ∪ 正文里的 #标签」，没开筛选时整库正文纯属白搬。
   /// 正文只在解码时用来抽标签，不进入返回的候选；大库把这段解码与正则
   /// 扫描交给后台 isolate，避免开屏时卡住 UI。
+  ///
+  /// 无论是否开标签筛选，SQL 都在库里先预筛掉「存储标签为空且正文不含
+  /// `#`」的行；不开筛选时带存储标签的行连正文都不读（CASE 直接给
+  /// NULL）。`## 标题`、URL `#anchor` 这类假阳性由
+  /// [decodeRandomReviewCandidates] 按真实标签口径再滤一次。
   Future<List<RandomReviewCandidate>> getRandomReviewCandidates({
     bool includeTagFields = false,
     DatabaseExecutor? executor,
@@ -1016,10 +1056,15 @@ class DatabaseService {
     final db = executor ?? await database;
     final columns = includeTagFields
         ? 'id, content, tags, displayTime, createdAt, updatedAt'
-        : 'id, displayTime, createdAt, updatedAt';
+        : 'id, CASE WHEN '
+            "REPLACE(TRIM(IFNULL(tags, '')), ',', '') = '' "
+            'THEN content ELSE NULL END AS content, '
+            'tags, displayTime, createdAt, updatedAt';
     final rows = await db.rawQuery(
       'SELECT $columns FROM $viewActiveNotes '
-      "WHERE IFNULL(rowStatus, 'NORMAL') = 'NORMAL'",
+      "WHERE IFNULL(rowStatus, 'NORMAL') = 'NORMAL' "
+      "AND (REPLACE(TRIM(IFNULL(tags, '')), ',', '') != '' "
+      "OR INSTR(IFNULL(content, ''), '#') > 0)",
     );
 
     final input = (rows, includeTagFields);
