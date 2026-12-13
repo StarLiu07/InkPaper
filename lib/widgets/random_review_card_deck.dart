@@ -695,6 +695,33 @@ class _RandomReviewCardDeckState extends State<RandomReviewCardDeck>
   }
 
   Widget _buildFinishedCard(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    // 最后一张飞走后，收官卡自己走进场：减弱动态下只留 100ms 纯淡入。
+    return TweenAnimationBuilder<double>(
+      key: const ValueKey<String>('random_review_finished_card_enter'),
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: reduceMotion
+          ? const Duration(milliseconds: 100)
+          : AppTheme.motionSlow,
+      curve: AppTheme.motionCurve,
+      child: _buildFinishedCardBody(context),
+      builder: (context, value, child) => Opacity(
+        key: const ValueKey<String>('random_review_finished_card_opacity'),
+        opacity: value,
+        child: Transform.translate(
+          key: const ValueKey<String>('random_review_finished_card_translate'),
+          offset: Offset(0, reduceMotion ? 0 : 10 * (1 - value)),
+          child: Transform.scale(
+            key: const ValueKey<String>('random_review_finished_card_scale'),
+            scale: reduceMotion ? 1 : 0.95 + 0.05 * value,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFinishedCardBody(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final paper = isDark ? _kPaperColorsDark[0] : _kPaperColorsLight[0];
@@ -854,7 +881,8 @@ double _stackFrameValue(List<double> frames, double depth) {
   return frames[lower] + (frames[upper] - frames[lower]) * fraction;
 }
 
-/// 手势提示胶囊：拖过阈值才浮出，方向跟着位移走。
+/// 手势提示胶囊：拖动刚过 [0.12] 卡宽就随跟手位移连续渐现，到
+/// [0.28] 卡宽完全显形；不再在松手阈值处硬闪。
 class _SwipeHintMotion extends StatelessWidget {
   const _SwipeHintMotion({
     required this.offset,
@@ -863,6 +891,10 @@ class _SwipeHintMotion extends StatelessWidget {
     required this.hintBuilder,
   });
 
+  /// 胶囊开始浮现与完全显形的进度（相对卡宽）。
+  static const double _hintFadeStart = 0.12;
+  static const double _hintFadeEnd = 0.28;
+
   final ValueListenable<double> offset;
   final ValueListenable<bool> dragging;
   final double cardWidth;
@@ -870,15 +902,30 @@ class _SwipeHintMotion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 减弱动态只省缩放，透明度渐变照旧。
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[offset, dragging]),
       builder: (context, _) {
         final value = offset.value;
-        final progress = math.min(value.abs() / cardWidth, 1.0);
-        if (!dragging.value || progress <= _kDismissDistanceRatio) {
+        final progress =
+            cardWidth > 0 ? (value.abs() / cardWidth).clamp(0.0, 1.0) : 0.0;
+        final t =
+            ((progress - _hintFadeStart) / (_hintFadeEnd - _hintFadeStart))
+                .clamp(0.0, 1.0);
+        if (!dragging.value || t <= 0) {
           return const SizedBox.shrink();
         }
-        return hintBuilder(value >= 0);
+        return Opacity(
+          key: const ValueKey<String>('random_review_swipe_hint_opacity'),
+          opacity: t,
+          child: Transform.scale(
+            key: const ValueKey<String>('random_review_swipe_hint_scale'),
+            scale: reduceMotion ? 1 : 0.94 + 0.06 * t,
+            alignment: Alignment.centerLeft,
+            child: hintBuilder(value >= 0),
+          ),
+        );
       },
     );
   }
