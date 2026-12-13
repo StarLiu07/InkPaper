@@ -35,6 +35,14 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
+/// 编辑器底部工具栏的上浮子条。三者互斥，同一时间最多展开一个。
+enum _ToolbarDrawer {
+  none,
+  media,
+  format,
+  ai,
+}
+
 class NoteEditor extends StatefulWidget {
   // 当前编辑的笔记ID，用于建立引用关系
 
@@ -109,8 +117,8 @@ class _NoteEditorState extends State<NoteEditor>
   /// 逐帧落位，不能追着动画跑，否则卡片和图片区会各用一套进度。
   Duration _imageSectionSnapDuration = Duration.zero;
 
-  // 是否显示更多选项
-  bool _showingMoreOptions = false;
+  // 底部工具栏当前展开的子条：媒体 / 排版 / AI 三者互斥，最多开一个
+  _ToolbarDrawer _toolbarDrawer = _ToolbarDrawer.none;
 
   /// 全屏编辑：图片区是否已展开。默认只露一行九宫格（正文永远可见），
   /// 上滑展开看全部、下滑收起；卡片新建模式没有这个两态。
@@ -122,7 +130,6 @@ class _NoteEditorState extends State<NoteEditor>
   // ✨ AI 功能相关
   final AIEnhancedService _aiService = AIEnhancedService();
   bool _isAIProcessing = false;
-  bool _showingAIOptions = false;
 
   // 🚀 标志：是否是新建笔记（用于判断是否需要保存/加载草稿）
   late bool _isNewNote;
@@ -1732,371 +1739,23 @@ class _NoteEditorState extends State<NoteEditor>
                                             _imageGridBottomPadding,
                               ),
 
-                            // 更多选项栏（条件显示）
-                            if (_showingMoreOptions)
-                              Container(
-                                margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                                decoration: BoxDecoration(
-                                  color: panelColor,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.fromBorderSide(
-                                    AppTheme.hairlineBorder(isDarkMode),
-                                  ),
-                                  boxShadow: AppTheme.paperCardShadow(
-                                    isDark: isDarkMode,
-                                  ),
-                                ),
-                                child: SizedBox(
-                                  height: 48,
-                                  child: SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(
-                                      children: [
-                                        const SizedBox(width: 8),
-
-                                        // 下划线
-                                        _buildMoreOptionButton(
-                                          icon: Icons.format_underlined,
-                                          onPressed: () {
-                                            _wrapSelectedText('<u>', '</u>');
-                                            setState(
-                                              () => _showingMoreOptions = false,
-                                            );
-                                          },
-                                          secondaryTextColor:
-                                              secondaryTextColor,
-                                        ),
-
-                                        // 链接
-                                        _buildMoreOptionButton(
-                                          icon: Icons.link,
-                                          onPressed: () {
-                                            setState(
-                                              () => _showingMoreOptions = false,
-                                            );
-                                            _showLinkDialog();
-                                          },
-                                          secondaryTextColor:
-                                              secondaryTextColor,
-                                        ),
-
-                                        // 引用格式
-                                        _buildMoreOptionButton(
-                                          icon: Icons.format_quote,
-                                          onPressed: () {
-                                            _insertQuoteLine();
-                                            setState(
-                                              () => _showingMoreOptions = false,
-                                            );
-                                          },
-                                          secondaryTextColor:
-                                              secondaryTextColor,
-                                        ),
-
-                                        // 标题
-                                        _buildMoreOptionButton(
-                                          icon: Icons.title,
-                                          onPressed: () {
-                                            _toggleHeading();
-                                            setState(
-                                              () => _showingMoreOptions = false,
-                                            );
-                                          },
-                                          secondaryTextColor:
-                                              secondaryTextColor,
-                                        ),
-
-                                        // 代码
-                                        _buildMoreOptionButton(
-                                          icon: Icons.code,
-                                          onPressed: () {
-                                            _wrapSelectedText('`', '`');
-                                            setState(
-                                              () => _showingMoreOptions = false,
-                                            );
-                                          },
-                                          secondaryTextColor:
-                                              secondaryTextColor,
-                                        ),
-
-                                        // 笔记引用（使用@图标）
-                                        _buildMoreOptionButton(
-                                          icon: Icons.alternate_email,
-                                          onPressed: () {
-                                            _showNoteReferenceDialog();
-                                            setState(
-                                              () => _showingMoreOptions = false,
-                                            );
-                                          },
-                                          secondaryTextColor:
-                                              secondaryTextColor,
-                                        ),
-
-                                        const SizedBox(width: 8),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                            // 媒体 / 排版 / AI 子条：三者共用同一条上浮胶囊，
+                            // 同一时间只展开一个，避免叠成两层把正文挤没。
+                            if (_toolbarDrawer != _ToolbarDrawer.none)
+                              _buildToolbarDrawer(
+                                isDarkMode: isDarkMode,
+                                panelColor: panelColor,
+                                iconColor: iconColor,
+                                secondaryTextColor: secondaryTextColor,
                               ),
 
-                            // AI 选项栏（条件显示）
-                            if (_showingAIOptions)
-                              Container(
-                                margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                                decoration: BoxDecoration(
-                                  color: panelColor,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.fromBorderSide(
-                                    AppTheme.hairlineBorder(isDarkMode),
-                                  ),
-                                  boxShadow: AppTheme.paperCardShadow(
-                                    isDark: isDarkMode,
-                                  ),
-                                ),
-                                child: SizedBox(
-                                  height: 48,
-                                  child: Row(
-                                    children: [
-                                      const SizedBox(width: 8),
-
-                                      // AI 续写 - 用「续写行」图标表达生成，不再用魔法棒
-                                      _buildMoreOptionButton(
-                                        icon: Icons.notes_rounded,
-                                        onPressed: () {
-                                          setState(
-                                            () => _showingAIOptions = false,
-                                          );
-                                          _aiContinueWriting();
-                                        },
-                                        secondaryTextColor: secondaryTextColor,
-                                      ),
-
-                                      // 智能标签 - 使用价签图标表示标签
-                                      _buildMoreOptionButton(
-                                        icon: Icons.local_offer_outlined,
-                                        onPressed: () {
-                                          setState(
-                                            () => _showingAIOptions = false,
-                                          );
-                                          _aiGenerateTags();
-                                        },
-                                        secondaryTextColor: secondaryTextColor,
-                                      ),
-
-                                      const SizedBox(width: 8),
-                                    ],
-                                  ),
-                                ),
-                              ),
-
-                            // 底部功能栏和发送按钮
-                            Container(
-                              height: toolbarHeight,
-                              decoration: BoxDecoration(
-                                color: panelColor,
-                                border: Border(
-                                  top: BorderSide(
-                                    color: dividerColor,
-                                    width: 0.5,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  // 功能按钮容器
-                                  Expanded(
-                                    child: SingleChildScrollView(
-                                      scrollDirection: Axis.horizontal,
-                                      child: Row(
-                                        children: [
-                                          const SizedBox(width: 12),
-
-                                          // # 标签按钮
-                                          _buildToolbarIconButton(
-                                            icon: Text(
-                                              '#',
-                                              style: TextStyle(
-                                                fontSize: 20,
-                                                fontWeight: FontWeight.bold,
-                                                color: secondaryTextColor,
-                                              ),
-                                            ),
-                                            onPressed: () => _insertText('#'),
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                          ),
-
-                                          // 图片按钮
-                                          _buildToolbarIconButton(
-                                            icon: Icon(
-                                              Icons.photo_outlined,
-                                              size: 20,
-                                              color: secondaryTextColor,
-                                            ),
-                                            onPressed: _pickImage,
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                          ),
-
-                                          // 视频按钮（与图片互斥）
-                                          _buildToolbarIconButton(
-                                            icon: Icon(
-                                              Icons.videocam_outlined,
-                                              size: 20,
-                                              color: secondaryTextColor,
-                                            ),
-                                            onPressed: _pickVideo,
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                          ),
-
-                                          // 🎯 待办按钮
-                                          _buildToolbarIconButton(
-                                            icon: Icon(
-                                              Icons.check_box_outlined,
-                                              size: 20,
-                                              color: secondaryTextColor,
-                                            ),
-                                            onPressed: _insertTodoItem,
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                          ),
-
-                                          // AI 按钮 - 与工具栏统一，点击展开/收起选项
-                                          _buildToolbarIconButton(
-                                            icon: Icon(
-                                              _showingAIOptions
-                                                  ? Icons.keyboard_arrow_down
-                                                  : Icons.edit_note_rounded,
-                                              size: 20,
-                                              color: secondaryTextColor,
-                                            ),
-                                            onPressed: () {
-                                              setState(() {
-                                                _showingAIOptions =
-                                                    !_showingAIOptions;
-                                              });
-                                            },
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                            isActive: _showingAIOptions,
-                                          ),
-
-                                          // B 粗体按钮
-                                          _buildToolbarIconButton(
-                                            icon: Text(
-                                              'B',
-                                              style: TextStyle(
-                                                fontSize: 20,
-                                                fontWeight: FontWeight.bold,
-                                                color: secondaryTextColor,
-                                              ),
-                                            ),
-                                            onPressed: _toggleBold,
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                            isActive:
-                                                _textController.isMarkActive(
-                                              MemoTextMark.bold,
-                                            ),
-                                          ),
-
-                                          // 列表按钮
-                                          _buildToolbarIconButton(
-                                            icon: Icon(
-                                              Icons.format_list_bulleted,
-                                              size: 20,
-                                              color: secondaryTextColor,
-                                            ),
-                                            onPressed: _insertBulletItem,
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                          ),
-
-                                          // 更多按钮
-                                          _buildToolbarIconButton(
-                                            icon: Icon(
-                                              _showingMoreOptions
-                                                  ? Icons.keyboard_arrow_down
-                                                  : Icons.more_horiz,
-                                              size: 20,
-                                              color: secondaryTextColor,
-                                            ),
-                                            onPressed: _showMoreOptions,
-                                            iconColor: secondaryTextColor,
-                                            activeColor: iconColor,
-                                            isActive: _showingMoreOptions,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-
-                                  // 发送按钮
-                                  // 直接监听输入内容，不再依赖外层 build 重建：
-                                  // 首行打字不改变行数，原先按钮会一直保持灰色。
-                                  // 全屏模式的保存入口是右上「完成」，这里不再重复
-                                  if (!widget.fullScreen)
-                                    ValueListenableBuilder<TextEditingValue>(
-                                      valueListenable: _textController,
-                                      builder: (context, textValue, _) {
-                                        final canSave =
-                                            textValue.text.trim().isNotEmpty ||
-                                                _imageList.isNotEmpty;
-                                        return Container(
-                                          padding:
-                                              const EdgeInsets.only(right: 12),
-                                          child: Container(
-                                            width: 70,
-                                            height: 32,
-                                            decoration: BoxDecoration(
-                                              color: canSave
-                                                  ? (isDarkMode
-                                                      ? AppTheme
-                                                          .primaryLightColor
-                                                      : AppTheme.primaryColor)
-                                                  : (isDarkMode
-                                                      ? AppTheme
-                                                          .darkSurfaceRaisedColor
-                                                      : AppTheme
-                                                          .surfaceSubtleColor),
-                                              borderRadius:
-                                                  BorderRadius.circular(16),
-                                            ),
-                                            child: IconButton(
-                                              // 保存期间给个转圈：之前只是把按钮
-                                              // 置灰，用户点完看不到任何反馈，主观上
-                                              // 就会把几百毫秒的写入放大成「卡死」。
-                                              icon: _isSaving
-                                                  ? const SizedBox(
-                                                      width: 16,
-                                                      height: 16,
-                                                      child:
-                                                          CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                        valueColor:
-                                                            AlwaysStoppedAnimation<
-                                                                Color>(
-                                                          Colors.white,
-                                                        ),
-                                                      ),
-                                                    )
-                                                  : const Icon(
-                                                      Icons.send,
-                                                      color: Colors.white,
-                                                      size: 18,
-                                                    ),
-                                              padding: EdgeInsets.zero,
-                                              onPressed: (canSave && !_isSaving)
-                                                  ? _saveNote
-                                                  : null,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                ],
-                              ),
+                            // 底部悬浮岛：左侧功能胶囊 + 右侧青瓷印章发送钮。
+                            // 高度仍是 _editorToolbarHeight，`#` 候选条 Overlay
+                            // 与图片九宫格的高度预算都不受影响。
+                            _buildEditorToolbar(
+                              isDarkMode: isDarkMode,
+                              iconColor: iconColor,
+                              secondaryTextColor: secondaryTextColor,
                             ),
                           ],
                         ),
@@ -2353,6 +2012,15 @@ class _NoteEditorState extends State<NoteEditor>
 
   /// 底部工具栏高度。
   static const double _editorToolbarHeight = 50;
+
+  /// 悬浮岛内容高度：工具栏 50 减去顶部 2 与底部 8 的留白。
+  static const double _toolbarIslandHeight = 40;
+
+  /// 上浮子条的内容高度（图形按钮 34 高 + 上下各 6 留白）。
+  static const double _toolbarDrawerHeight = 46;
+
+  static const double _toolbarDrawerGlyphWidth = 36;
+  static const double _toolbarDrawerGlyphHeight = 34;
 
   /// 全屏编辑时展开图片区后给正文保留的最低高度（约 5 行），
   /// 图片再多正文也不被挤没。
@@ -3189,12 +2857,22 @@ class _NoteEditorState extends State<NoteEditor>
     );
   }
 
-  void _showMoreOptions() {
+  /// 展开 / 收起某个子条。同一时间只开一个，再点同一个则收起。
+  void _toggleToolbarDrawer(_ToolbarDrawer drawer) {
     _preserveCurrentSelection();
     setState(() {
-      _showingMoreOptions = !_showingMoreOptions;
+      _toolbarDrawer = _toolbarDrawer == drawer ? _ToolbarDrawer.none : drawer;
     });
     _keepEditorFocused();
+  }
+
+  void _closeToolbarDrawer() {
+    if (_toolbarDrawer == _ToolbarDrawer.none) {
+      return;
+    }
+    setState(() {
+      _toolbarDrawer = _ToolbarDrawer.none;
+    });
   }
 
   void _preserveCurrentSelection() {
@@ -3583,73 +3261,471 @@ class _NoteEditorState extends State<NoteEditor>
     }
   }
 
-  Widget _buildMoreOptionButton({
-    required IconData icon,
-    required VoidCallback onPressed,
-    required Color secondaryTextColor,
-  }) =>
-      Listener(
-        onPointerDown: (_) => _preserveCurrentSelection(),
-        child: IconButton(
-          icon: Icon(
-            icon,
-            size: 20,
-            color: secondaryTextColor,
-          ),
-          onPressed: () {
-            onPressed();
-            _keepEditorFocused();
-          },
-          padding: const EdgeInsets.all(8),
-          constraints: const BoxConstraints(),
-          visualDensity: VisualDensity.compact,
-        ),
-      );
-
-  Widget _buildToolbarIconButton({
-    required Widget icon,
-    required VoidCallback onPressed,
+  // ── 底部悬浮岛（方案 A「素纸悬浮岛」）──────────────────────────────
+  //
+  // 旧版是「全宽分割线 + 8 键横向滚动条 + 70dp 胶囊发送钮」：窄屏上最后一个
+  // 键永远在屏幕外，分割线又把纸面切成两截。现在左侧是一枚 40 高的圆角微暖
+  // 胶囊（5 键 spaceAround，不滚动、不裁切），右侧是一枚独立的 40×40 青瓷
+  // 印章发送钮。总高仍是 [_editorToolbarHeight]：`#` 候选条 Overlay 与图片
+  // 九宫格的高度预算都按这个值算，不能动。
+  Widget _buildEditorToolbar({
+    required bool isDarkMode,
     required Color iconColor,
-    Color? activeColor,
-    bool isActive = false,
+    required Color secondaryTextColor,
   }) {
-    final effectiveActiveColor = activeColor ?? iconColor;
-    return Container(
-      width: 36,
-      height: 36,
-      margin: const EdgeInsets.symmetric(horizontal: 1),
-      decoration: BoxDecoration(
-        color: isActive ? effectiveActiveColor.withValues(alpha: 0.12) : null,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Listener(
-        onPointerDown: (_) => _preserveCurrentSelection(),
-        child: IconButton(
-          icon: IconTheme(
-            data: IconThemeData(
-              color: isActive ? effectiveActiveColor : iconColor,
-              size: 20,
-            ),
-            child: DefaultTextStyle.merge(
-              style: TextStyle(
-                color: isActive ? effectiveActiveColor : iconColor,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+    final isBoldActive = _textController.isMarkActive(MemoTextMark.bold);
+    return SizedBox(
+      height: _editorToolbarHeight,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                key: const Key('note_editor_toolbar_island'),
+                height: _toolbarIslandHeight,
+                decoration: BoxDecoration(
+                  color: isDarkMode
+                      ? AppTheme.darkSurfaceRaisedColor
+                      : AppTheme.surfaceSubtleColor,
+                  borderRadius: BorderRadius.circular(
+                    _toolbarIslandHeight / 2,
+                  ),
+                  border: Border.fromBorderSide(
+                    AppTheme.hairlineBorder(isDarkMode),
+                  ),
+                  boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _buildToolbarGlyphButton(
+                      buttonKey: const Key('note_editor_tag_button'),
+                      glyph: const Icon(Icons.tag_rounded),
+                      onPressed: () => _insertText('#'),
+                      color: secondaryTextColor,
+                      activeColor: iconColor,
+                    ),
+                    _buildToolbarGlyphButton(
+                      buttonKey: const Key('note_editor_media_button'),
+                      glyph: const Icon(Icons.photo_outlined),
+                      onPressed: () =>
+                          _toggleToolbarDrawer(_ToolbarDrawer.media),
+                      color: secondaryTextColor,
+                      activeColor: iconColor,
+                      isActive: _toolbarDrawer == _ToolbarDrawer.media,
+                    ),
+                    _buildToolbarGlyphButton(
+                      buttonKey: const Key('note_editor_todo_button'),
+                      glyph: const Icon(Icons.check_box_outlined),
+                      onPressed: _insertTodoItem,
+                      color: secondaryTextColor,
+                      activeColor: iconColor,
+                    ),
+                    _buildToolbarGlyphButton(
+                      buttonKey: const Key('note_editor_format_button'),
+                      glyph: const Text('Aa'),
+                      onPressed: () =>
+                          _toggleToolbarDrawer(_ToolbarDrawer.format),
+                      color: secondaryTextColor,
+                      activeColor: iconColor,
+                      // 子条打开、或光标/选区正落在粗体字上，都算「排版激活」
+                      isActive: _toolbarDrawer == _ToolbarDrawer.format ||
+                          isBoldActive,
+                      glyphFontSize: 15,
+                    ),
+                    _buildToolbarGlyphButton(
+                      buttonKey: const Key('note_editor_ai_button'),
+                      glyph: const Icon(Icons.auto_awesome_outlined),
+                      onPressed: () => _toggleToolbarDrawer(_ToolbarDrawer.ai),
+                      color: secondaryTextColor,
+                      activeColor: iconColor,
+                      isActive: _toolbarDrawer == _ToolbarDrawer.ai,
+                    ),
+                  ],
+                ),
               ),
-              child: icon,
             ),
-          ),
-          onPressed: () {
-            onPressed();
-            _keepEditorFocused();
-          },
-          padding: const EdgeInsets.all(8),
-          constraints: const BoxConstraints(),
-          visualDensity: VisualDensity.compact,
+            if (!widget.fullScreen) ...[
+              const SizedBox(width: 10),
+              _buildSendButton(isDarkMode: isDarkMode),
+            ],
+          ],
         ),
       ),
     );
   }
+
+  /// 悬浮岛与子条里的单个图形按钮。
+  ///
+  /// 激活时是一枚内嵌的软圆角卡片（亮色换纸面底 + 极轻投影，暗色只换底色、
+  /// 不加阴影），前景转成青瓷主色，一眼看出当前打开的是哪个子条。
+  Widget _buildToolbarGlyphButton({
+    required Widget glyph,
+    required VoidCallback onPressed,
+    required Color color,
+    required Color activeColor,
+    bool isActive = false,
+    double width = 34,
+    double height = 32,
+    double iconSize = 20,
+    double glyphFontSize = 20,
+    Key? buttonKey,
+  }) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final foreground = isActive ? activeColor : color;
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: isActive
+            ? (isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow:
+            isActive ? AppTheme.paperCardShadow(isDark: isDarkMode) : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: Listener(
+          onPointerDown: (_) => _preserveCurrentSelection(),
+          child: InkWell(
+            key: buttonKey,
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              onPressed();
+              _keepEditorFocused();
+            },
+            child: IconTheme(
+              data: IconThemeData(color: foreground, size: iconSize),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: glyphFontSize,
+                  fontWeight: FontWeight.w600,
+                  height: 1,
+                ),
+                child: Center(child: glyph),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 青瓷印章发送钮：40×40 正圆，空态是一枚淡墨箭头，有内容时落成印泥。
+  ///
+  /// 监听输入内容而不是等外层 build：首行打字不改变行数，按钮会一直是灰的。
+  Widget _buildSendButton({required bool isDarkMode}) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _textController,
+        builder: (context, textValue, _) {
+          final canSave =
+              textValue.text.trim().isNotEmpty || _imageList.isNotEmpty;
+          final foreground = canSave
+              ? AppTheme.buttonForegroundColor(isDark: isDarkMode)
+              : (isDarkMode
+                  ? AppTheme.darkTextTertiaryColor
+                  : AppTheme.textTertiaryColor);
+          return SizedBox(
+            key: const Key('note_editor_send_button'),
+            width: _toolbarIslandHeight,
+            height: _toolbarIslandHeight,
+            child: AnimatedContainer(
+              duration: AppTheme.motionFast,
+              curve: AppTheme.motionCurve,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: canSave
+                    ? AppTheme.buttonBackgroundColor(isDark: isDarkMode)
+                    : (isDarkMode
+                        ? AppTheme.darkSurfaceRaisedColor
+                        : AppTheme.surfaceSubtleColor),
+                border: Border.fromBorderSide(
+                  AppTheme.hairlineBorder(isDarkMode),
+                ),
+                // 暗色模式靠表面层级表达深度，不叠阴影
+                boxShadow: canSave && !isDarkMode
+                    ? [
+                        BoxShadow(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Material(
+                color: Colors.transparent,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: (canSave && !_isSaving) ? _saveNote : null,
+                  child: Center(
+                    child: _isSaving
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                foreground,
+                              ),
+                            ),
+                          )
+                        : Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 20,
+                            color: foreground,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+
+  /// 上浮子条的外框：与悬浮岛同族的纸面，只换内容那一行。
+  Widget _buildToolbarDrawer({
+    required bool isDarkMode,
+    required Color panelColor,
+    required Color iconColor,
+    required Color secondaryTextColor,
+  }) =>
+      Listener(
+        onPointerDown: (_) => _preserveCurrentSelection(),
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          decoration: BoxDecoration(
+            color: panelColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
+            boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+          ),
+          child: SizedBox(
+            height: _toolbarDrawerHeight,
+            child: switch (_toolbarDrawer) {
+              _ToolbarDrawer.none => const SizedBox.shrink(),
+              _ToolbarDrawer.media => _buildMediaDrawer(
+                  isDarkMode: isDarkMode,
+                  iconColor: iconColor,
+                  secondaryTextColor: secondaryTextColor,
+                ),
+              _ToolbarDrawer.format => _buildFormatDrawer(
+                  secondaryTextColor: secondaryTextColor,
+                  iconColor: iconColor,
+                ),
+              _ToolbarDrawer.ai => _buildAiDrawer(
+                  isDarkMode: isDarkMode,
+                  iconColor: iconColor,
+                  secondaryTextColor: secondaryTextColor,
+                ),
+            },
+          ),
+        ),
+      );
+
+  /// 媒体子条：图片与视频互斥，已有视频时「选图片」只弱化不隐藏 ——
+  /// 点下去仍走 [_pickImage] 自己的互斥提示，用户能知道为什么点不动。
+  Widget _buildMediaDrawer({
+    required bool isDarkMode,
+    required Color iconColor,
+    required Color secondaryTextColor,
+  }) {
+    final dimmed = secondaryTextColor.withValues(alpha: 0.45);
+    return Row(
+      children: [
+        const SizedBox(width: 10),
+        _buildDrawerChip(
+          icon: Icons.photo_outlined,
+          label: '选图片',
+          color: _hasVideo ? dimmed : iconColor,
+          isDarkMode: isDarkMode,
+          onPressed: () {
+            _closeToolbarDrawer();
+            unawaited(_pickImage());
+          },
+        ),
+        const SizedBox(width: 8),
+        _buildDrawerChip(
+          icon: Icons.videocam_outlined,
+          label: '选视频',
+          color: _hasVideo || _imageList.isNotEmpty ? dimmed : iconColor,
+          isDarkMode: isDarkMode,
+          onPressed: () {
+            _closeToolbarDrawer();
+            unawaited(_pickVideo());
+          },
+        ),
+        const Spacer(),
+      ],
+    );
+  }
+
+  /// 排版子条：8 项能力横向排开，放不下就滚动，但一项都不藏。
+  Widget _buildFormatDrawer({
+    required Color secondaryTextColor,
+    required Color iconColor,
+  }) {
+    Widget glyph({
+      required Widget child,
+      required VoidCallback onPressed,
+      bool isActive = false,
+    }) =>
+        _buildToolbarGlyphButton(
+          glyph: child,
+          onPressed: onPressed,
+          color: secondaryTextColor,
+          activeColor: iconColor,
+          isActive: isActive,
+          width: _toolbarDrawerGlyphWidth,
+          height: _toolbarDrawerGlyphHeight,
+          iconSize: 19,
+        );
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          const SizedBox(width: 6),
+          // 粗体：不收起子条，方便看着高亮连续调
+          glyph(
+            child: const Icon(Icons.format_bold_rounded),
+            isActive: _textController.isMarkActive(MemoTextMark.bold),
+            onPressed: _toggleBold,
+          ),
+          glyph(
+            child: const Icon(Icons.format_underlined),
+            onPressed: () {
+              _wrapSelectedText('<u>', '</u>');
+              _closeToolbarDrawer();
+            },
+          ),
+          glyph(
+            child: const Icon(Icons.title),
+            onPressed: () {
+              _toggleHeading();
+              _closeToolbarDrawer();
+            },
+          ),
+          glyph(
+            child: const Icon(Icons.format_list_bulleted),
+            onPressed: () {
+              _insertBulletItem();
+              _closeToolbarDrawer();
+            },
+          ),
+          glyph(
+            child: const Icon(Icons.format_quote),
+            onPressed: () {
+              _insertQuoteLine();
+              _closeToolbarDrawer();
+            },
+          ),
+          glyph(
+            child: const Icon(Icons.code),
+            onPressed: () {
+              _wrapSelectedText('`', '`');
+              _closeToolbarDrawer();
+            },
+          ),
+          glyph(
+            child: const Icon(Icons.link),
+            onPressed: () {
+              _closeToolbarDrawer();
+              unawaited(_showLinkDialog());
+            },
+          ),
+          glyph(
+            child: const Icon(Icons.alternate_email),
+            onPressed: () {
+              _closeToolbarDrawer();
+              unawaited(_showNoteReferenceDialog());
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+    );
+  }
+
+  /// AI 子条：续写与智能标签，都是「点一下就去干活」，不需要再弹层。
+  Widget _buildAiDrawer({
+    required bool isDarkMode,
+    required Color iconColor,
+    required Color secondaryTextColor,
+  }) =>
+      Row(
+        children: [
+          const SizedBox(width: 10),
+          _buildDrawerChip(
+            icon: Icons.notes_rounded,
+            label: 'AI 续写',
+            color: iconColor,
+            isDarkMode: isDarkMode,
+            onPressed: () {
+              _closeToolbarDrawer();
+              unawaited(_aiContinueWriting());
+            },
+          ),
+          const SizedBox(width: 8),
+          _buildDrawerChip(
+            icon: Icons.local_offer_outlined,
+            label: '智能标签',
+            color: iconColor,
+            isDarkMode: isDarkMode,
+            onPressed: () {
+              _closeToolbarDrawer();
+              unawaited(_aiGenerateTags());
+            },
+          ),
+          const Spacer(),
+        ],
+      );
+
+  /// 子条里的纸感芯片：图标 + 中文短标签，底色与纸面同族，只靠发丝边分层。
+  Widget _buildDrawerChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required bool isDarkMode,
+    required VoidCallback onPressed,
+  }) =>
+      Material(
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: AppTheme.hairlineBorder(isDarkMode),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            onPressed();
+            _keepEditorFocused();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 17, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 
   // 录音中的实时脉动圆点：只表达「正在收音」，不再铺大面积光晕。
   Widget _buildListeningDot(Color color) => AnimatedBuilder(
