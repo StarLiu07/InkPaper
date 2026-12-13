@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/note_preview_builder.dart';
 import 'package:inkpaper/utils/note_reference.dart';
 import 'package:inkpaper/utils/tag_utils.dart';
@@ -418,6 +419,10 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     }
     for (final range in tags) {
       cuts.add(range.$1);
+      // `#` 与标签名分开成段：符号弱化透明度，名字用沉稳的青瓷墨色
+      if (range.$1 + 1 < range.$2) {
+        cuts.add(range.$1 + 1);
+      }
       cuts.add(range.$2);
     }
     for (final link in links) {
@@ -479,6 +484,8 @@ class _NotePreviewTextState extends State<NotePreviewText> {
       final tagPath = tag != null && tag.$1 <= start && tag.$2 >= end
           ? text.substring(tag.$1 + 1, tag.$2)
           : null;
+      // `#` 符号那一段只负责弱化透明度，名字段才是青瓷墨色
+      final isTagHash = tag != null && tagPath != null && start == tag.$1;
 
       // 落在某个链接区间内的片段：可点击（外部 URL / 站内引用 ref:）
       while (linkIndex < links.length && links[linkIndex].end <= start) {
@@ -510,6 +517,7 @@ class _NotePreviewTextState extends State<NotePreviewText> {
           brightness,
           isHighlighted,
           isTag: tagPath != null,
+          isTagHash: isTagHash,
         );
       }
 
@@ -565,6 +573,7 @@ class _NotePreviewTextState extends State<NotePreviewText> {
     Brightness brightness,
     bool highlighted, {
     bool isTag = false,
+    bool isTagHash = false,
   }) {
     var style = const TextStyle();
 
@@ -602,11 +611,16 @@ class _NotePreviewTextState extends State<NotePreviewText> {
       );
     }
     if (isTag) {
-      // 正文里的 #标签 用强调色 + 稍重的字重，提示"这里可以点"
-      style = style.copyWith(
-        color: accent,
-        fontWeight: FontWeight.w500,
-      );
+      // 正文里混着的 #标签 也走「沉墨静囊」的克制口径：`#` 只留一点提示，
+      // 名字用更沉稳的青瓷墨色。未搜索高亮时不加底色，保持高亮语义纯净。
+      style = isTagHash
+          ? style.copyWith(color: accent.withValues(alpha: 0.55))
+          : style.copyWith(
+              color: brightness == Brightness.dark
+                  ? AppTheme.primaryLightColor
+                  : AppTheme.primaryDarkColor,
+              fontWeight: FontWeight.w500,
+            );
     }
     if (highlighted) {
       style = style.copyWith(

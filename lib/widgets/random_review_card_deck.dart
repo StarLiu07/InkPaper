@@ -26,6 +26,7 @@ import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_more_options_menu.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
+import 'package:inkpaper/widgets/note_tag_pill.dart';
 import 'package:inkpaper/widgets/note_video_card.dart';
 
 /// 牌堆最多同时可见的层数：当前张 + 后两张。
@@ -1014,7 +1015,14 @@ class _ReviewCardState extends State<_ReviewCard> {
     final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final note = _note;
     final media = MemosContentHelper.extractNoteMediaPaths(note);
-    final tags = _collectTags(note);
+    // 末尾纯标签行抽成胶囊行；底标不再重复展示同一批标签
+    final split = extractTrailingTags(note.content);
+    final bodyContent = split.bodyContent;
+    final trailingTags = split.trailingTags;
+    final tags =
+        _collectTags(note).where((tag) => !trailingTags.contains(tag)).toList();
+    final hasBody = bodyContent.trim().isNotEmpty;
+    final hasMedia = media.images.isNotEmpty || media.videos.isNotEmpty;
     final radius = BorderRadius.circular(_kCardRadius);
 
     final content = Padding(
@@ -1035,7 +1043,7 @@ class _ReviewCardState extends State<_ReviewCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     NotePreviewText(
-                      content: note.content,
+                      content: bodyContent,
                       style: AppTextStyles.bodyLarge(
                         context,
                         height: 1.65,
@@ -1043,10 +1051,9 @@ class _ReviewCardState extends State<_ReviewCard> {
                             ? AppTheme.darkTextPrimaryColor
                             : AppTheme.textPrimaryColor,
                       ),
-                      parseLimit: note.content.length,
+                      parseLimit: bodyContent.length,
                       accentColor: accent,
-                      trimTrailingWhitespace:
-                          media.images.isNotEmpty || media.videos.isNotEmpty,
+                      trimTrailingWhitespace: hasMedia,
                       onCheckboxTap: _toggleTodo,
                       onTagTap: _openTag,
                       onLinkTap: _openLink,
@@ -1063,6 +1070,16 @@ class _ReviewCardState extends State<_ReviewCard> {
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
                         child: NoteImageGrid(imagePaths: media.images),
+                      ),
+                    if (trailingTags.isNotEmpty)
+                      Padding(
+                        // 纯标签笔记既无正文也无媒体：胶囊从顶端开始
+                        padding:
+                            EdgeInsets.only(top: hasBody || hasMedia ? 8 : 0),
+                        child: NoteTagWrap(
+                          tags: trailingTags,
+                          onTagTap: _openTag,
+                        ),
                       ),
                   ],
                 ),

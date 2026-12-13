@@ -29,6 +29,7 @@ import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_more_options_menu.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
+import 'package:inkpaper/widgets/note_tag_pill.dart';
 import 'package:inkpaper/widgets/note_thumbnail.dart';
 import 'package:inkpaper/widgets/note_video_card.dart';
 import 'package:inkpaper/widgets/saveable_image.dart';
@@ -157,8 +158,13 @@ class _NoteCardState extends State<NoteCard>
     final videoPaths = mediaPaths.videos;
 
     // 轻量预览：一次解析成纯文本 + 样式区间，渲染侧只产出一个 Text.rich。
-    final preview = NotePreviewCache.resolve(note.content);
+    // 末尾的纯标签行抽成胶囊行，正文只留真正要读的内容（不改写原文）。
+    final split = tag_utils.extractTrailingTags(note.content);
+    final bodyContent = split.bodyContent;
+    final trailingTags = split.trailingTags;
+    final preview = NotePreviewCache.resolve(bodyContent);
     final hasTextContent = !preview.isEmpty;
+    final hasMedia = imagePaths.isNotEmpty || videoPaths.isNotEmpty;
 
     // 用实际显示的正文估算行数，避免为了「展开」重新解析原文。
     final expansionText =
@@ -167,7 +173,7 @@ class _NoteCardState extends State<NoteCard>
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth;
-        final needsExpansion = note.content.length > defaultPreviewParseLimit ||
+        final needsExpansion = bodyContent.length > defaultPreviewParseLimit ||
             _shouldOfferExpansion(
               expansionText,
               availableWidth,
@@ -198,11 +204,10 @@ class _NoteCardState extends State<NoteCard>
                   ValueListenableBuilder<bool>(
                     valueListenable: _expandedNotifier,
                     builder: (context, isExpanded, child) => NotePreviewText(
-                      content: note.content,
-                      trimTrailingWhitespace:
-                          imagePaths.isNotEmpty || videoPaths.isNotEmpty,
+                      content: bodyContent,
+                      trimTrailingWhitespace: hasMedia,
                       parseLimit: isExpanded
-                          ? note.content.length
+                          ? bodyContent.length
                           : defaultPreviewParseLimit,
                       style: AppTextStyles.bodyLarge(
                         context,
@@ -348,6 +353,17 @@ class _NoteCardState extends State<NoteCard>
                       );
                     }),
                   ),
+                ),
+              ),
+            if (trailingTags.isNotEmpty)
+              Padding(
+                // 纯标签笔记既无正文也无媒体：胶囊从卡片顶端直接开始
+                padding:
+                    EdgeInsets.only(top: hasTextContent || hasMedia ? 8 : 0),
+                child: NoteTagWrap(
+                  tags: trailingTags,
+                  highlightQuery: widget.highlightQuery,
+                  onTagTap: _openTrailingTag,
                 ),
               ),
           ],
@@ -845,6 +861,22 @@ class _NoteCardState extends State<NoteCard>
     }
     _precacheDetailImages(context);
     context.push('/note/${Uri.encodeComponent(widget.id)}');
+  }
+
+  /// 末尾标签胶囊：优先交给外部回调，否则与行内 `#标签` 走同一条路由。
+  void _openTrailingTag(String tagPath) {
+    final handler = widget.onTagTap;
+    if (handler != null) {
+      handler(tagPath);
+      return;
+    }
+    if (widget.disableTagNavigation) {
+      return;
+    }
+    context.pushNamed(
+      'tag-notes',
+      queryParameters: <String, String>{'tag': tagPath},
+    );
   }
 
   /// 卡片静态内容。
