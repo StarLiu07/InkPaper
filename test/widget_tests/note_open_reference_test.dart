@@ -67,7 +67,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byKey(const Key('note_editor_format_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.alternate_email));
     await tester.pumpAndSettle();
@@ -140,7 +140,7 @@ void main() {
         .controller as MemoEditingController;
     controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
     for (final target in [first, second]) {
-      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.tap(find.byKey(const Key('note_editor_format_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.alternate_email));
       await tester.pumpAndSettle();

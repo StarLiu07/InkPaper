@@ -119,13 +119,13 @@ void main() {
       expect(find.text('完成'), findsOneWidget);
       expect(find.text('编辑笔记'), findsOneWidget);
       // 发送按钮是卡片专属：全屏的保存入口是右上「完成」，底部不该再来一个
-      expect(find.byIcon(Icons.send), findsNothing);
+      expect(find.byKey(const Key('note_editor_send_button')), findsNothing);
     });
 
     testWidgets('FS-02 卡片模式仍是发送按钮，没有完成', (tester) async {
       await _open(tester, fullScreen: false);
 
-      expect(find.byIcon(Icons.send), findsOneWidget);
+      expect(find.byKey(const Key('note_editor_send_button')), findsOneWidget);
       expect(find.text('完成'), findsNothing);
       expect(find.text('编辑笔记'), findsNothing);
     });
@@ -222,7 +222,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('完成'), findsOneWidget);
-      expect(find.byIcon(Icons.send), findsNothing);
+      expect(find.byKey(const Key('note_editor_send_button')), findsNothing);
       final editor = find.byType(NoteEditor);
       final route = ModalRoute.of(tester.element(editor))!;
       expect(route.animation!.isCompleted, isTrue);
@@ -268,8 +268,10 @@ void main() {
       final doneBottom = tester.getBottomLeft(find.text('完成')).dy;
       expect(doneBottom, greaterThan(48));
 
-      // 底部工具栏（# 按钮所在行）不能压进手势条
-      final hashtagBottom = tester.getBottomLeft(find.text('#')).dy;
+      // 底部工具栏（功能胶囊所在行）不能压进手势条
+      final hashtagBottom = tester
+          .getBottomLeft(find.byKey(const Key('note_editor_tag_button')))
+          .dy;
       expect(
         hashtagBottom,
         lessThanOrEqualTo(2742 / 3 - 24 + 0.5),

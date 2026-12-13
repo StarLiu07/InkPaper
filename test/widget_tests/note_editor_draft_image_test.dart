@@ -97,11 +97,14 @@ bool _hasImages(WidgetTester tester) =>
 
 /// 点图片按钮，一直等到图片真的挂进图片区。
 ///
+/// 媒体入口现在是「展开子条 → 选图片」两步，第一步只是开子条。
 /// 落盘是真实文件 IO，编辑器拿到文件后还要再走一次 setState 才挂上 Image；
 /// 固定 `delay(300ms)` 在机器忙的时候会不够，表现为偶发「点了图片没反应」。
 Future<void> _pickImage(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('note_editor_media_button')));
+  await tester.pumpAndSettle();
   await tester.runAsync(() async {
-    await tester.tap(find.byIcon(Icons.photo_outlined));
+    await tester.tap(find.text('选图片'));
     for (var i = 0; i < 60; i++) {
       await tester.pump();
       if (_hasImages(tester)) {

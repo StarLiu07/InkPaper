@@ -52,7 +52,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '第一行\n\n第二行\n\n\n');
     await tester.pump();
 
-    await tester.tap(find.byIcon(Icons.send));
+    await tester.tap(find.byKey(const Key('note_editor_send_button')));
     await tester.pumpAndSettle();
 
     expect(saved, '第一行\n\n第二行');
@@ -69,7 +69,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.send));
+    await tester.tap(find.byKey(const Key('note_editor_send_button')));
     await tester.pumpAndSettle();
 
     expect(saved, '已有内容');
