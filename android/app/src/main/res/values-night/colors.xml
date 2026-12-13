@@ -6,5 +6,8 @@
      沿用 values/colors.xml，不在这里覆盖 —— 免得日夜两套半透明度
      各调一遍还容易漏（曾经就漏了 accent，浅灰配白底几乎看不见）。 -->
 <resources>
+    <!-- 深色模式启动底色：对齐 Flutter 启动封面中心偏下的深墨渐变，
+         避免原生开屏切到 Flutter 首帧时闪白。 -->
+    <color name="splash_brand">#141918</color>
     <color name="inkpaper_primary">#5FC9A6</color>
 </resources>
