@@ -16,7 +16,6 @@ import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
 import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
-import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/on_this_day_card.dart';
 import 'package:inkpaper/widgets/random_review_card_deck.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
@@ -44,7 +43,7 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
   /// 设置/新批次的结果；页面销毁后同样靠 [mounted] 拦住 setState。
   int _reviewLoadRequestId = 0;
 
-  /// 牌堆的下标与切卡动画由控制器统一管理：底部按钮与手势共用一条路径。
+  /// 牌堆的下标与切卡动画由控制器统一管理：手势与页面共用一条路径。
   final RandomReviewDeckController _deckController =
       RandomReviewDeckController();
 
@@ -348,28 +347,6 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     _syncNoteFromProvider(note.id);
   }
 
-  /// 切换当前卡的置顶状态。
-  Future<void> _togglePin(Note note) async {
-    final willPin = !note.isPinned;
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    await appProvider.togglePinStatus(note);
-    if (!mounted) {
-      return;
-    }
-    _syncNoteFromProvider(note.id);
-    // 分页缓存外的老笔记不在 provider.notes 里，同步不到就就地更新快照。
-    final index = _reviewNotes.indexWhere((item) => item.id == note.id);
-    if (index != -1 && _reviewNotes[index].isPinned != willPin) {
-      setState(() {
-        _reviewNotes[index] = _reviewNotes[index].copyWith(
-          isPinned: willPin,
-          updatedAt: DateTime.now(),
-        );
-      });
-    }
-    SnackBarUtils.showSuccess(context, willPin ? '已置顶' : '已取消置顶');
-  }
-
   /// 设置页的标签清单。
   ///
   /// 两个来源取并集：库里的 `tags` 字段（Memos 同步过来的标签常常只存在
@@ -391,37 +368,6 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
       entries.add((tags: tags.toList(), updatedAt: note.updatedAt));
     }
     return rankTagsByUsage(notes: entries);
-  }
-
-  // 编辑已有笔记：走全屏编辑器，卡片只留给新建
-  void _showEditNoteForm(Note note) {
-    NoteEditorPage.open(
-      context,
-      noteId: note.id,
-      initialContent: note.content,
-      onSave: (content) async {
-        if (content.trim().isEmpty) {
-          return;
-        }
-        try {
-          final appProvider = Provider.of<AppProvider>(context, listen: false);
-          await appProvider.updateNote(note, content);
-          if (!mounted || !context.mounted) {
-            return;
-          }
-          // 改完原地换掉这一条，不重新抽签：整批换掉会让用户刚写的
-          // 那一段从眼前消失
-          _syncNoteFromProvider(note.id);
-        } on Object catch (e) {
-          if (mounted && context.mounted) {
-            SnackBarUtils.showError(
-              context,
-              '${AppLocalizationsSimple.of(context)?.updatingFailed ?? '更新失败'}: $e',
-            );
-          }
-        }
-      },
-    );
   }
 
   /// 「那年今日」横条：点击弹出底部弹窗，沿用 OnThisDayCard 的横向滑动。
@@ -943,15 +889,6 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     return total == 0 || _clampedDeckIndex >= total;
   }
 
-  /// 当前顶层卡片；空批或翻完时为 `null`。下标永远先夹紧再访问。
-  Note? get _currentReviewNote {
-    final index = _clampedDeckIndex;
-    if (_reviewNotes.isEmpty || index >= _reviewNotes.length) {
-      return null;
-    }
-    return _reviewNotes[index];
-  }
-
   /// 筛选栏：两枚筛选胶囊 + 右侧进度条与计数。
   Widget _buildFilterBar(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
@@ -1187,119 +1124,6 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
     );
   }
 
-  /// 底部悬浮玻璃操作栏：上一张 / 置顶 / 编辑 + 主按钮。
-  Widget _buildBottomBar(BuildContext context) {
-    final theme = Theme.of(context);
-    final isFinished = _isDeckFinished;
-    final index = _clampedDeckIndex;
-    final note = _currentReviewNote;
-    final isFirst = index <= 0;
-    final isLast = !isFinished && index == _reviewNotes.length - 1;
-    final primaryLabel = isFinished ? '换一批' : (isLast ? '完成本批 →' : '下一张 →');
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-      child: GlassLayerScope(
-        floating: true,
-        child: GlassPanel(
-          inExistingLayer: true,
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 7),
-          borderRadius: 22,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  GlassCircleButton(
-                    icon: Icons.chevron_left_rounded,
-                    size: 34,
-                    label: '上一张',
-                    onTap: isFirst || isFinished
-                        ? null
-                        : () => unawaited(_deckController.previous()),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildPinButton(context, note),
-                  const SizedBox(width: 8),
-                  GlassCircleButton(
-                    icon: Icons.edit_outlined,
-                    size: 34,
-                    label: '编辑',
-                    onTap: note == null ? null : () => _showEditNoteForm(note),
-                  ),
-                  const Spacer(),
-                  GlassPrimaryButton(
-                    label: primaryLabel,
-                    icon: isFinished
-                        ? Icons.shuffle_rounded
-                        : Icons.arrow_forward_rounded,
-                    onPressed: isFinished
-                        ? () => unawaited(_shuffleBatch())
-                        : () => unawaited(_deckController.swipeNext()),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 5),
-              Text(
-                isFinished ? '右滑回到最后一张' : '左滑下一张 · 右滑上一张 · 点击卡片查看详情',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: 10.5,
-                  color: theme.colorScheme.onSurfaceVariant.withValues(
-                    alpha: 0.72,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 置顶圆钮：已置顶时呈青瓷选中态（GlassCircleButton 本身不带选中态）。
-  Widget _buildPinButton(BuildContext context, Note? note) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    if (note == null) {
-      return const GlassCircleButton(
-        icon: Icons.push_pin_rounded,
-        size: 34,
-        label: '置顶',
-      );
-    }
-    if (!note.isPinned) {
-      return GlassCircleButton(
-        icon: Icons.push_pin_rounded,
-        size: 34,
-        label: '置顶',
-        onTap: () => unawaited(_togglePin(note)),
-      );
-    }
-    return Semantics(
-      button: true,
-      selected: true,
-      label: '取消置顶',
-      excludeSemantics: true,
-      child: SizedBox.square(
-        dimension: 34,
-        child: Material(
-          color: accent.withValues(alpha: 0.16),
-          shape: CircleBorder(
-            side: BorderSide(
-              color: accent.withValues(alpha: 0.45),
-              width: 0.75,
-            ),
-          ),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => unawaited(_togglePin(note)),
-            child: Icon(Icons.push_pin_rounded, size: 17, color: accent),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizationsSimple.of(context);
@@ -1335,30 +1159,32 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
 
           return ListenableBuilder(
             listenable: _deckController,
-            builder: (context, _) => Column(
-              children: [
-                _buildFilterBar(context),
-                if (hasOnThisDay) _buildOnThisDayStrip(context),
-                Expanded(
-                  child: _reviewNotes.isEmpty
-                      ? _buildEmptyState(context)
-                      : Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-                          child: RandomReviewCardDeck(
-                            notes: _reviewNotes,
-                            controller: _deckController,
-                            onOpenNote: (note) => unawaited(_openNote(note)),
-                            onDeleteNote: _handleDeleteNote,
-                            onNoteUpdated: _syncNoteFromProvider,
-                            onToggleTodo: (note, content) =>
-                                unawaited(_handleToggleTodo(note, content)),
-                            onRestart: _deckController.reset,
-                            onShuffle: () => unawaited(_shuffleBatch()),
+            builder: (context, _) => SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  _buildFilterBar(context),
+                  if (hasOnThisDay) _buildOnThisDayStrip(context),
+                  Expanded(
+                    child: _reviewNotes.isEmpty
+                        ? _buildEmptyState(context)
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 2, 10, 12),
+                            child: RandomReviewCardDeck(
+                              notes: _reviewNotes,
+                              controller: _deckController,
+                              onOpenNote: (note) => unawaited(_openNote(note)),
+                              onDeleteNote: _handleDeleteNote,
+                              onNoteUpdated: _syncNoteFromProvider,
+                              onToggleTodo: (note, content) =>
+                                  unawaited(_handleToggleTodo(note, content)),
+                              onRestart: _deckController.reset,
+                              onShuffle: () => unawaited(_shuffleBatch()),
+                            ),
                           ),
-                        ),
-                ),
-                if (_reviewNotes.isNotEmpty) _buildBottomBar(context),
-              ],
+                  ),
+                ],
+              ),
             ),
           );
         },
