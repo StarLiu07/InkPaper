@@ -90,6 +90,25 @@ Release flow:
 
 The tag must match the version in `pubspec.yaml`. For `version: 1.1.117+10217`, the release tag is `v1.1.117`.
 
+### One-click release
+
+`一键上线.cmd` (or `python -B scripts/release_current.py`) automates the flow:
+
+- Compare `pubspec.yaml` with the newest stable tag on `origin` (annotated tags
+  are dereferenced). If that version is already released and `main` has new
+  commits, bump patch and build by one; no new commits is a successful no-op.
+- Keep an already-prepared unpublished version and its existing `CHANGELOG.md`
+  section; otherwise generate concise Chinese category notes from commits since
+  the last tag, dropping engineering-only commits.
+- Require a unique official `origin`, clean `main`, a fast-forwardable remote,
+  and no tag conflict. Run `dart tool/inkpaper.dart verify`, commit only
+  `pubspec.yaml` + `CHANGELOG.md`, push `main`, call
+  `dart tool/inkpaper.dart release vX.Y.Z`, and verify the remote tag.
+
+Use `一键上线.cmd --dry-run` for a read-only plan and generated notes. If
+`verify` fails, generated files are restored. Later failures stop with the
+recovery commands; nothing is retried automatically.
+
 GitHub Actions publishes the release assets after all release jobs pass.
 
 Release builds require these GitHub Actions secrets:
