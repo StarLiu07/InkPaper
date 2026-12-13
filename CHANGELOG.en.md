@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.168] - 2026-12-13
+
+### Improved
+
+- **Note tags**: Quiet paper pills that show hierarchy at a glance without competing with the text.
+- **Random review**: Notes without tags no longer come up.
+
+### Removed
+
+- **Random review bottom bar**: The bottom action bar is gone, so reading feels calmer.
+
 ## [1.1.167] - 2026-12-12
 
 ### Improved
