@@ -4,6 +4,6 @@
     <item
         android:drawable="@mipmap/ic_launcher"
         android:gravity="center"
-        android:width="112dp"
-        android:height="112dp" />
+        android:width="96dp"
+        android:height="96dp" />
 </layer-list>
