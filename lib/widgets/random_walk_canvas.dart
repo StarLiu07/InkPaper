@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/services/random_walk_index.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/memos_markdown_renderer.dart';
 
 typedef _WalkReason = ({String label, String evidence});
@@ -241,6 +242,7 @@ class _RandomWalkCanvasState extends State<RandomWalkCanvas>
             );
           });
           _updateCamera(viewport, origin, points[widget.focus]!);
+          final reduceMotion = MediaQuery.disableAnimationsOf(context);
           final walked = <(String, String)>{
             for (var i = 1; i < widget.path.length; i++)
               (widget.path[i - 1], widget.path[i]),
@@ -281,9 +283,15 @@ class _RandomWalkCanvasState extends State<RandomWalkCanvas>
                           for (final note in widget.notes)
                             if (note.id == widget.focus ||
                                 visible.overlaps(cards[note.id]!))
-                              Positioned.fromRect(
+                              // 定位跟着相机缩放一起推拉：阅读态撑开与
+                              // 收拢不再是第 0 帧闪变。
+                              AnimatedPositioned.fromRect(
                                 key: ValueKey(note.id),
                                 rect: cards[note.id]!,
+                                duration: reduceMotion
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 300),
+                                curve: AppTheme.motionCurve,
                                 child: _WalkCard(
                                   note: note,
                                   selected: note.id == widget.focus,
@@ -364,6 +372,7 @@ class _WalkDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final paper = RandomWalkCanvas.paperColor(theme);
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
@@ -382,15 +391,27 @@ class _WalkDock extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (status case final feedback?)
-              Center(
-                child: DefaultTextStyle.merge(
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+            // 状态胶囊显隐不改变点击链路，只做一次轻量淡入淡出。
+            AnimatedSwitcher(
+              key: const ValueKey('walk_dock_status_switcher'),
+              duration: reduceMotion ? Duration.zero : AppTheme.motionFast,
+              switchInCurve: AppTheme.motionCurve,
+              switchOutCurve: AppTheme.motionCurve,
+              child: switch (status) {
+                final feedback? => Center(
+                    key: const ValueKey('walk_dock_status'),
+                    child: DefaultTextStyle.merge(
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                      child: feedback,
+                    ),
                   ),
-                  child: feedback,
-                ),
-              ),
+                null => const SizedBox.shrink(
+                    key: ValueKey('walk_dock_status_empty'),
+                  ),
+              },
+            ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -486,6 +507,7 @@ class _WalkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final l10n = AppLocalizationsSimple.of(context) ??
         AppLocalizationsSimple(Localizations.localeOf(context));
     final style = theme.textTheme;
@@ -547,26 +569,48 @@ class _WalkCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 7),
+                // 摘要 ↔ 完整正文用淡入淡出接住，避免撑开后内容生硬跳切；
+                // layoutBuilder 保持子节点占满原有尺寸，不改旧版排版。
                 Expanded(
-                  child: fullNote == null
-                      ? Text(
-                          preview.isEmpty ? l10n.randomWalkAttachment : preview,
-                          maxLines: selected
-                              ? (reason == null ? 4 : 3)
-                              : _candidatePreviewLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: style.bodyMedium?.copyWith(
-                            height: _previewLineHeight,
-                            color: colors.onSurface,
+                  child: AnimatedSwitcher(
+                    key: const ValueKey('walk_card_body_switcher'),
+                    duration:
+                        reduceMotion ? Duration.zero : AppTheme.motionNormal,
+                    switchInCurve: AppTheme.motionCurve,
+                    switchOutCurve: AppTheme.motionCurve,
+                    transitionBuilder: (child, animation) =>
+                        FadeTransition(opacity: animation, child: child),
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ...previousChildren,
+                        if (currentChild != null) currentChild,
+                      ],
+                    ),
+                    child: fullNote == null
+                        ? Text(
+                            preview.isEmpty
+                                ? l10n.randomWalkAttachment
+                                : preview,
+                            key: const ValueKey('walk_card_preview'),
+                            maxLines: selected
+                                ? (reason == null ? 4 : 3)
+                                : _candidatePreviewLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: style.bodyMedium?.copyWith(
+                              height: _previewLineHeight,
+                              color: colors.onSurface,
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            key: const ValueKey('walk_card_reading'),
+                            primary: false,
+                            child: MemosMarkdownRenderer.fromNote(
+                              note: fullNote!,
+                              gridImages: true,
+                            ),
                           ),
-                        )
-                      : SingleChildScrollView(
-                          primary: false,
-                          child: MemosMarkdownRenderer.fromNote(
-                            note: fullNote!,
-                            gridImages: true,
-                          ),
-                        ),
+                  ),
                 ),
                 if (reason case final reason?) ...[
                   const SizedBox(height: 5),
