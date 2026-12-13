@@ -847,14 +847,14 @@ class _MonthStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 月份条也是悬浮玻璃：去掉渐变底，让下方的地图地形直接透上来。
+    // 月份条横向滚动，胶囊一律用素纸盒模型 [PaperPill]；真玻璃只留给
+    // 不随滚动位移的筛选栏、缩放钮与提示条。
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
       child: Row(
         children: [
-          GlassPill(
-            inExistingLayer: true,
+          PaperPill(
             label: allLabel,
             selected: selected == null,
             onTap: () => onSelect(null),
@@ -864,8 +864,7 @@ class _MonthStrip extends StatelessWidget {
           ),
           for (final month in months) ...[
             const SizedBox(width: 8),
-            GlassPill(
-              inExistingLayer: true,
+            PaperPill(
               label: labelOf(month),
               selected: selected == month,
               onTap: () => onSelect(month),

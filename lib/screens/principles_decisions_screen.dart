@@ -670,23 +670,20 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
 
   /// 单行横向可滚的状态筛选条，避免 Wrap 折出孤儿行。
   ///
-  /// 整条只有一层 [GlassLayerScope]：多枚胶囊共用一次背景采样，滑动时不再
-  /// 每颗胶囊各读一遍屏幕。
+  /// 横向滚动容器里的胶囊用素纸盒模型 [PaperPill]，不引入捕获式折射层。
   Widget _buildFilterStrip({required List<Widget> children}) {
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: GlassLayerScope(
-          child: Row(
-            children: [
-              for (var index = 0; index < children.length; index++) ...[
-                if (index > 0) const SizedBox(width: 8),
-                children[index],
-              ],
+        child: Row(
+          children: [
+            for (var index = 0; index < children.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              children[index],
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -1408,7 +1405,7 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     }
   }
 
-  /// 轻盈筛选胶囊：选中用青瓷玻璃高光与青瓷字，不抢主 CTA。
+  /// 轻盈筛选胶囊：选中用青瓷盒模型高光与青瓷字，不抢主 CTA。
   Widget _filterPill({
     required Key key,
     required String label,
@@ -1424,9 +1421,8 @@ class _PrinciplesDecisionsScreenState extends State<PrinciplesDecisionsScreen>
     final countColor =
         (selected ? accent : idle).withValues(alpha: selected ? 0.85 : 0.62);
 
-    return GlassPill(
+    return PaperPill(
       key: key,
-      inExistingLayer: true,
       minHeight: 34,
       borderRadius: 999,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
