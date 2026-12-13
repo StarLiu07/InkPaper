@@ -200,37 +200,102 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
       (ReviewPeriod.month, l10n?.last30Days ?? '近30天'),
     ];
 
-    // 两颗胶囊共用一层玻璃：切换周期时只有一次背景采样。
-    return GlassLayerScope(
-      floating: true,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (final item in items) ...[
-            GlassPill(
-              inExistingLayer: true,
-              label: item.$2,
-              selected: _period == item.$1,
-              onTap: () => _switchPeriod(item.$1),
-              borderRadius: 18,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 9,
+    // 素纸青瓷胶囊：滚动容器里的 LiquidGlassLayer 会在位移 / 滚动后把底面
+    // 画到组原点，所以这里用纯盒模型自绘。
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (final item in items) ...[
+          _buildPeriodPill(period: item.$1, label: item.$2),
+          if (item.$1 != items.last.$1) const SizedBox(width: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPeriodPill({
+    required ReviewPeriod period,
+    required String label,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final selected = _period == period;
+    final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final radius = BorderRadius.circular(18);
+    final paper = isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor;
+    final fill = selected
+        ? Color.alphaBlend(
+            accent.withValues(alpha: isDark ? 0.18 : 0.12),
+            paper.withValues(alpha: isDark ? 0.82 : 0.88),
+          )
+        : paper.withValues(alpha: isDark ? 0.72 : 0.78);
+    final border = selected
+        ? BorderSide(
+            color: accent.withValues(alpha: isDark ? 0.36 : 0.28),
+            width: 0.75,
+          )
+        : AppTheme.hairlineBorder(isDark);
+
+    return Semantics(
+      key: ValueKey<String>('periodicReviewPeriodPill_${period.name}'),
+      button: true,
+      selected: selected,
+      child: AnimatedContainer(
+        key: ValueKey<String>(
+          'periodicReviewPeriodPillSurface_${period.name}',
+        ),
+        duration: AppTheme.motionFast,
+        curve: AppTheme.motionCurve,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: radius,
+          border: Border.fromBorderSide(border),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => _switchPeriod(period),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 9,
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontSize: 13.5,
+                      height: 1.2,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? accent : theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
               ),
             ),
-            if (item.$1 != items.last.$1) const SizedBox(width: 8),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }
 
-  /// 英雄统计卡：真玻璃面板，压在素纸底纹上读作一块抬起的青瓷玻璃。
+  /// 英雄统计卡：轻量纸卡，随自身盒模型落在滚动容器里。
+  ///
+  /// 这里曾用 [GlassPanel]，`LiquidGlassLayer` 在 ListView 中会把玻璃底面
+  /// 画到捕获时的原点，真机上下移裁切后剩一块深灰半截框。
   Widget _buildStatsCard(PeriodicReviewResult result) {
     final theme = Theme.of(context);
     final stats = result.stats;
 
-    return GlassPanel(
+    return PaperSurfaceCard(
+      key: const ValueKey<String>('periodicReviewStatsCard'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
