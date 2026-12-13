@@ -284,7 +284,8 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
     );
   }
 
-  Widget _buildInfoCard(bool isDarkMode, Color textColor) => GlassPanel(
+  Widget _buildInfoCard(bool isDarkMode, Color textColor) => PaperSurfaceCard(
+        borderRadius: 20,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -681,19 +682,16 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              GlassLayerScope(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: DuplicateHandleMode.values.map((mode) {
-                    return GlassPill(
-                      inExistingLayer: true,
-                      label: _duplicateModeLabel(mode),
-                      selected: _duplicateMode == mode,
-                      onTap: () => _updateDuplicateMode(mode),
-                    );
-                  }).toList(),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: DuplicateHandleMode.values.map((mode) {
+                  return PaperPill(
+                    label: _duplicateModeLabel(mode),
+                    selected: _duplicateMode == mode,
+                    onTap: () => _updateDuplicateMode(mode),
+                  );
+                }).toList(),
               ),
               const SizedBox(height: 8),
               Text(

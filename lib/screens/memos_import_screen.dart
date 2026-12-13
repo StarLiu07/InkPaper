@@ -159,7 +159,8 @@ class _MemosImportScreenState extends State<MemosImportScreen> {
   /// 一句「这东西只读、凭据不留」的说明。放在最前面，省得用户去猜。
   Widget _buildIntroCard(bool isDarkMode) {
     final l10n = AppLocalizationsSimple.of(context);
-    return GlassPanel(
+    return PaperSurfaceCard(
+      borderRadius: 20,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

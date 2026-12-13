@@ -159,7 +159,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   itemCount: _getPages(context).length,
                   itemBuilder: (context, index) {
                     final page = _getPages(context)[index];
-                    return _buildModernPageContent(page, isDarkMode);
+                    return _buildModernPageContent(page);
                   },
                 ),
               ),
@@ -272,19 +272,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         ),
       );
 
-  // 现代化页面内容：真液态玻璃亮点卡 + 大号青瓷徽章。
-  Widget _buildModernPageContent(OnboardingPage page, bool isDarkMode) {
+  // 现代化页面内容：素纸卡 + 大号青瓷徽章。页面在 PageView 与 SlideTransition
+  // 里逐页位移，真玻璃会把底面留在组原点，只能用纯盒模型纸面。
+  Widget _buildModernPageContent(OnboardingPage page) {
     final theme = Theme.of(context);
     return SlideTransition(
       position: _slideAnimation,
       child: Center(
         child: Padding(
           padding: ResponsiveUtils.responsivePadding(context, horizontal: 24),
-          child: GlassPanel(
+          child: PaperSurfaceCard(
             borderRadius: 22,
             padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
-            shadows:
-                isDarkMode ? const <BoxShadow>[] : AppTheme.paperCardShadow(),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -490,13 +489,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
             ),
 
-            // 右侧图文区域：直接落在素纸晕染上，玻璃卡才有可折射的纸纹。
+            // 右侧图文区域：直接落在素纸晕染上，纸卡不再读回背景。
             Expanded(
               flex: 2,
               child: Center(
                 child: _buildModernPageContent(
                   _getPages(context)[_currentPage],
-                  isDarkMode,
                 ),
               ),
             ),

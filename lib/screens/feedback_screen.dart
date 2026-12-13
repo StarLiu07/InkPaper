@@ -368,28 +368,24 @@ ${_feedbackController.text}
             padding: EdgeInsets.zero,
           ),
           SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 10)),
-          GlassLayerScope(
-            child: Wrap(
-              spacing: ResponsiveUtils.responsiveSpacing(context, 8),
-              runSpacing: ResponsiveUtils.responsiveSpacing(context, 8),
-              children: _getQuickFeedbacks(context)
-                  .map(
-                    (feedback) => _buildQuickFeedbackPill(
-                      feedback['text'] as String,
-                      feedback['icon'] as IconData,
-                    ),
-                  )
-                  .toList(),
-            ),
+          Wrap(
+            spacing: ResponsiveUtils.responsiveSpacing(context, 8),
+            runSpacing: ResponsiveUtils.responsiveSpacing(context, 8),
+            children: _getQuickFeedbacks(context)
+                .map(
+                  (feedback) => _buildQuickFeedbackPill(
+                    feedback['text'] as String,
+                    feedback['icon'] as IconData,
+                  ),
+                )
+                .toList(),
           ),
         ],
       );
 
   Widget _buildQuickFeedbackPill(String text, IconData icon) {
     final isSelected = _feedbackController.text.trim() == text;
-    return GlassPill(
-      // 同一平面上的胶囊只读回一次纸纹。
-      inExistingLayer: true,
+    return PaperPill(
       icon: icon,
       label: text,
       selected: isSelected,
@@ -420,27 +416,24 @@ ${_feedbackController.text}
           padding: EdgeInsets.zero,
         ),
         SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 10)),
-        GlassLayerScope(
-          child: Wrap(
-            spacing: ResponsiveUtils.responsiveSpacing(context, 8),
-            runSpacing: ResponsiveUtils.responsiveSpacing(context, 8),
-            children: [
-              for (var i = 0; i < types.length; i++)
-                GlassPill(
-                  inExistingLayer: true,
-                  label: types[i],
-                  selected: _selectedTypeIndex == i,
-                  minHeight: 36,
-                  borderRadius: 18,
-                  padding: ResponsiveUtils.responsivePadding(
-                    context,
-                    horizontal: 14,
-                    vertical: 7,
-                  ),
-                  onTap: () => setState(() => _selectedTypeIndex = i),
+        Wrap(
+          spacing: ResponsiveUtils.responsiveSpacing(context, 8),
+          runSpacing: ResponsiveUtils.responsiveSpacing(context, 8),
+          children: [
+            for (var i = 0; i < types.length; i++)
+              PaperPill(
+                label: types[i],
+                selected: _selectedTypeIndex == i,
+                minHeight: 36,
+                borderRadius: 18,
+                padding: ResponsiveUtils.responsivePadding(
+                  context,
+                  horizontal: 14,
+                  vertical: 7,
                 ),
-            ],
-          ),
+                onTap: () => setState(() => _selectedTypeIndex = i),
+              ),
+          ],
         ),
       ],
     );
