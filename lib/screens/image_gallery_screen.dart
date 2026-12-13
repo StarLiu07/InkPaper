@@ -14,6 +14,7 @@ import 'package:inkpaper/utils/image_cache_manager.dart';
 import 'package:inkpaper/utils/image_decode_width.dart';
 import 'package:inkpaper/utils/thumb_cache.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
+import 'package:inkpaper/widgets/press_scale.dart';
 
 /// 「有图片」画册：宫格浏览所有带图笔记（参考 flomo 画廊视图）。
 ///
@@ -180,9 +181,13 @@ class _GalleryTile extends StatelessWidget {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     const decodeWidth = kGridTileDecodeWidth;
 
-    return InkWell(
-      onTap: onTap,
-      child: _buildImage(context, imagePath, decodeWidth, isDarkMode),
+    // 缩略图是不透明子块，InkWell 的水波纹完全被盖住，点击只剩「什么都没
+    // 发生」；按住时整块轻缩一下，InkWell 保留 onTap 与无障碍语义。
+    return PressScale(
+      child: InkWell(
+        onTap: onTap,
+        child: _buildImage(context, imagePath, decodeWidth, isDarkMode),
+      ),
     );
   }
 
