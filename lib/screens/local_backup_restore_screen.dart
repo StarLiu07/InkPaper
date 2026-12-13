@@ -714,23 +714,20 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              GlassLayerScope(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _exportFormats.map((format) {
-                    return GlassPill(
-                      inExistingLayer: true,
-                      label: format,
-                      selected: _selectedExportFormat == format,
-                      onTap: () {
-                        setState(() {
-                          _selectedExportFormat = format;
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _exportFormats.map((format) {
+                  return PaperPill(
+                    label: format,
+                    selected: _selectedExportFormat == format,
+                    onTap: () {
+                      setState(() {
+                        _selectedExportFormat = format;
+                      });
+                    },
+                  );
+                }).toList(),
               ),
 
               const SizedBox(height: 16),

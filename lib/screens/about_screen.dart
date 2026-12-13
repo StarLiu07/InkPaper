@@ -224,7 +224,8 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
-  /// 应用英雄区：真液态玻璃卡，落在素纸晕染上才有可折射的纸纹。
+  /// 应用英雄区：素纸卡。页面本体在 [SingleChildScrollView] 里滚动，真玻璃
+  /// 会随滚动位移后把底面留在组原点，这里只留纸面 + 发丝描边。
   Widget _buildHero(BuildContext context) {
     final theme = Theme.of(context);
     final isDarkMode = theme.brightness == Brightness.dark;
@@ -234,9 +235,9 @@ class AboutScreen extends StatelessWidget {
     final logoSize = ResponsiveUtils.responsiveIconSize(context, 56);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-      child: GlassPanel(
+      child: PaperSurfaceCard(
+        borderRadius: 20,
         padding: const EdgeInsets.all(18),
-        shadows: isDarkMode ? const <BoxShadow>[] : AppTheme.paperCardShadow(),
         child: Row(
           children: [
             ClipRRect(
@@ -278,7 +279,8 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
-  /// 轻量纸卡分区：真玻璃只留给英雄区，长页面滚动时不读回整屏背景。
+  /// 轻量纸卡分区：整页都在滚动流里，分区卡与英雄卡统一用素纸面，不读回
+  /// 整屏背景。
   Widget _buildSection(
     BuildContext context, {
     required IconData icon,

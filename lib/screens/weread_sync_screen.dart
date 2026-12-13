@@ -560,7 +560,8 @@ class _WeReadSyncScreenState extends State<WeReadSyncScreen> {
     required Color secondaryTextColor,
     required Color iconColor,
   }) =>
-      GlassPanel(
+      PaperSurfaceCard(
+        borderRadius: 20,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
