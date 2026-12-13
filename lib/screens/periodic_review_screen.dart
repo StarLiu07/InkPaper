@@ -9,6 +9,7 @@ import 'package:inkpaper/services/periodic_review_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
+import 'package:inkpaper/widgets/press_scale.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 
@@ -430,27 +431,33 @@ class _PeriodicReviewScreenState extends State<PeriodicReviewScreen> {
             runSpacing: 8,
             children: [
               for (final entry in result.stats.tagCounts)
-                GestureDetector(
-                  onTap: () => context.pushNamed(
-                    'tag-notes',
-                    queryParameters: {'tag': entry.key},
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.10),
+                // 胶囊自己不会动：套一层轻按微缩 + 水波纹，点下去有手感。
+                PressScale(
+                  pressedScale: 0.96,
+                  child: Material(
+                    color: accent.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
+                      splashColor: accent.withValues(alpha: 0.14),
+                      highlightColor: accent.withValues(alpha: 0.06),
+                      onTap: () => context.pushNamed(
+                        'tag-notes',
+                        queryParameters: {'tag': entry.key},
                       ),
-                      child: Text(
-                        '#${entry.key} ${entry.value}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: accent,
-                          fontWeight: FontWeight.w500,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          '#${entry.key} ${entry.value}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: accent,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ),

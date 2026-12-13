@@ -555,91 +555,12 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                               children: [
                                 // AI 摘要卡片：暖纸底 + 发丝描边的轻量纸卡，
                                 // 与正文同一张纸，不再另起一块灰底方框。
-                                if (_showSummary)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 16),
-                                    child: PaperSurfaceCard(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Icon(
-                                                Icons.summarize_outlined,
-                                                size: 18,
-                                                color: iconColor,
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Text(
-                                                aiSummaryLabel,
-                                                style: TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.w600,
-                                                  letterSpacing: 0,
-                                                  color: textColor,
-                                                ),
-                                              ),
-                                              const Spacer(),
-                                              IconButton(
-                                                icon: Icon(
-                                                  Icons.close,
-                                                  size: 18,
-                                                  color: secondaryTextColor,
-                                                ),
-                                                onPressed: () => setState(
-                                                  () => _showSummary = false,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                                constraints:
-                                                    const BoxConstraints(),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 12),
-                                          if (_isGeneratingSummary)
-                                            Center(
-                                              child: Column(
-                                                children: [
-                                                  SizedBox(
-                                                    width: 24,
-                                                    height: 24,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                      valueColor:
-                                                          AlwaysStoppedAnimation<
-                                                              Color>(
-                                                        iconColor,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 8),
-                                                  Text(
-                                                    '正在生成摘要...',
-                                                    style: TextStyle(
-                                                      fontSize: 13,
-                                                      color: secondaryTextColor,
-                                                      letterSpacing: 0,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            )
-                                          else if (_aiSummary != null)
-                                            Text(
-                                              _aiSummary!,
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                height: 1.6,
-                                                letterSpacing: 0,
-                                                color: textColor,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                                _buildSummarySection(
+                                  label: aiSummaryLabel,
+                                  iconColor: iconColor,
+                                  textColor: textColor,
+                                  secondaryTextColor: secondaryTextColor,
+                                ),
 
                                 // 原有的笔记内容：与首页卡片同源（NotePreviewText
                                 // 轻量渲染），图片单独走九宫格
@@ -731,6 +652,133 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
             dividerColor: dividerColor,
           ),
         ],
+      ),
+    );
+  }
+
+  /// AI 摘要区：显隐与「生成中 → 摘要正文」的切换都做过渡。
+  ///
+  /// 摘要短则两三行、长则十几行，直接显隐会让下面的正文整块上下跳；这里把
+  /// 空间交给 `AnimatedSize`（顶对齐，卡片从标题处往下展开），内容再淡入微缩
+  /// 0.97 → 1.0，视觉上像纸卡被轻轻抽出来。
+  Widget _buildSummarySection({
+    required String label,
+    required Color iconColor,
+    required Color textColor,
+    required Color secondaryTextColor,
+  }) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion ? Duration.zero : AppTheme.motionNormal;
+    final contentKey = _isGeneratingSummary
+        ? const ValueKey<String>('noteDetailSummaryGenerating')
+        : const ValueKey<String>('noteDetailSummaryText');
+
+    final content = _isGeneratingSummary
+        ? Center(
+            child: Column(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(iconColor),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '正在生成摘要...',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: secondaryTextColor,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : _aiSummary != null
+            ? Text(
+                _aiSummary!,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
+                  letterSpacing: 0,
+                  color: textColor,
+                ),
+              )
+            : const SizedBox.shrink();
+
+    final card = Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: PaperSurfaceCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.summarize_outlined, size: 18, color: iconColor),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0,
+                    color: textColor,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: Icon(
+                    Icons.close,
+                    size: 18,
+                    color: secondaryTextColor,
+                  ),
+                  onPressed: () => setState(() => _showSummary = false),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            AnimatedSwitcher(
+              duration: duration,
+              switchInCurve: AppTheme.motionCurve,
+              switchOutCurve: AppTheme.motionCurve,
+              child: KeyedSubtree(key: contentKey, child: content),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return ClipRect(
+      child: AnimatedSize(
+        duration: duration,
+        curve: AppTheme.motionCurve,
+        alignment: Alignment.topCenter,
+        child: AnimatedSwitcher(
+          duration: duration,
+          switchInCurve: AppTheme.motionCurve,
+          switchOutCurve: AppTheme.motionCurve,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1).animate(animation),
+              child: child,
+            ),
+          ),
+          child: _showSummary
+              ? KeyedSubtree(
+                  key: const ValueKey<String>('noteDetailSummaryCard'),
+                  child: card,
+                )
+              : const SizedBox(
+                  key: ValueKey<String>('noteDetailSummaryCollapsed'),
+                  width: double.infinity,
+                ),
+        ),
       ),
     );
   }

@@ -1741,13 +1741,14 @@ class _NoteEditorState extends State<NoteEditor>
 
                             // 媒体 / 排版 / AI 子条：三者共用同一条上浮胶囊，
                             // 同一时间只展开一个，避免叠成两层把正文挤没。
-                            if (_toolbarDrawer != _ToolbarDrawer.none)
-                              _buildToolbarDrawer(
-                                isDarkMode: isDarkMode,
-                                panelColor: panelColor,
-                                iconColor: iconColor,
-                                secondaryTextColor: secondaryTextColor,
-                              ),
+                            // 常驻在树上（收起时高度为 0）：AnimatedSize 只在自身
+                            // 尺寸变化时才动，整块从树上摘掉的话展开会直接跳全高。
+                            _buildToolbarDrawer(
+                              isDarkMode: isDarkMode,
+                              panelColor: panelColor,
+                              iconColor: iconColor,
+                              secondaryTextColor: secondaryTextColor,
+                            ),
 
                             // 底部悬浮岛：左侧功能胶囊 + 右侧青瓷印章发送钮。
                             // 高度仍是 _editorToolbarHeight，`#` 候选条 Overlay
@@ -3374,7 +3375,10 @@ class _NoteEditorState extends State<NoteEditor>
   }) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final foreground = isActive ? activeColor : color;
-    return Container(
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedContainer(
+      duration: reduceMotion ? Duration.zero : AppTheme.motionFast,
+      curve: AppTheme.motionCurve,
       width: width,
       height: height,
       decoration: BoxDecoration(
@@ -3489,44 +3493,81 @@ class _NoteEditorState extends State<NoteEditor>
       );
 
   /// 上浮子条的外框：与悬浮岛同族的纸面，只换内容那一行。
+  ///
+  /// 展开 / 收起走「底部托起」：外层 `AnimatedSize` 把高度从 0 涨到子条高度
+  /// （底对齐，看起来像从悬浮岛里升上来），`AnimatedOpacity` 同时淡入；在
+  /// 媒体 / 排版 / AI 之间横切时高度不变，由 `AnimatedSwitcher` 淡换内容。
+  ///
+  /// 收起后只留一个零高占位，子条内容真正从树上移除——
+  /// 「收起来就找不到某个按钮」的断言不受影响。
   Widget _buildToolbarDrawer({
     required bool isDarkMode,
     required Color panelColor,
     required Color iconColor,
     required Color secondaryTextColor,
-  }) =>
-      Listener(
-        onPointerDown: (_) => _preserveCurrentSelection(),
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          decoration: BoxDecoration(
-            color: panelColor,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
-            boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
-          ),
-          child: SizedBox(
-            height: _toolbarDrawerHeight,
-            child: switch (_toolbarDrawer) {
-              _ToolbarDrawer.none => const SizedBox.shrink(),
-              _ToolbarDrawer.media => _buildMediaDrawer(
-                  isDarkMode: isDarkMode,
-                  iconColor: iconColor,
-                  secondaryTextColor: secondaryTextColor,
-                ),
-              _ToolbarDrawer.format => _buildFormatDrawer(
-                  secondaryTextColor: secondaryTextColor,
-                  iconColor: iconColor,
-                ),
-              _ToolbarDrawer.ai => _buildAiDrawer(
-                  isDarkMode: isDarkMode,
-                  iconColor: iconColor,
-                  secondaryTextColor: secondaryTextColor,
-                ),
-            },
-          ),
+  }) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion ? Duration.zero : AppTheme.motionFast;
+    final isOpen = _toolbarDrawer != _ToolbarDrawer.none;
+
+    return ClipRect(
+      child: AnimatedSize(
+        duration: duration,
+        curve: AppTheme.motionCurve,
+        alignment: Alignment.bottomCenter,
+        child: AnimatedOpacity(
+          opacity: isOpen ? 1 : 0,
+          duration: duration,
+          curve: AppTheme.motionCurve,
+          child: isOpen
+              ? Listener(
+                  onPointerDown: (_) => _preserveCurrentSelection(),
+                  child: AnimatedSwitcher(
+                    duration: duration,
+                    switchInCurve: AppTheme.motionCurve,
+                    switchOutCurve: AppTheme.motionCurve,
+                    child: KeyedSubtree(
+                      key: ValueKey<_ToolbarDrawer>(_toolbarDrawer),
+                      child: Container(
+                        margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        decoration: BoxDecoration(
+                          color: panelColor,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.fromBorderSide(
+                            AppTheme.hairlineBorder(isDarkMode),
+                          ),
+                          boxShadow:
+                              AppTheme.paperCardShadow(isDark: isDarkMode),
+                        ),
+                        child: SizedBox(
+                          height: _toolbarDrawerHeight,
+                          child: switch (_toolbarDrawer) {
+                            _ToolbarDrawer.none => const SizedBox.shrink(),
+                            _ToolbarDrawer.media => _buildMediaDrawer(
+                                isDarkMode: isDarkMode,
+                                iconColor: iconColor,
+                                secondaryTextColor: secondaryTextColor,
+                              ),
+                            _ToolbarDrawer.format => _buildFormatDrawer(
+                                secondaryTextColor: secondaryTextColor,
+                                iconColor: iconColor,
+                              ),
+                            _ToolbarDrawer.ai => _buildAiDrawer(
+                                isDarkMode: isDarkMode,
+                                iconColor: iconColor,
+                                secondaryTextColor: secondaryTextColor,
+                              ),
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
         ),
-      );
+      ),
+    );
+  }
 
   /// 媒体子条：图片与视频互斥，已有视频时「选图片」只弱化不隐藏 ——
   /// 点下去仍走 [_pickImage] 自己的互斥提示，用户能知道为什么点不动。
