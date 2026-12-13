@@ -69,6 +69,7 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
       return const SizedBox.shrink();
     }
 
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
@@ -145,7 +146,11 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     for (var i = 0; i < widget.notes.length; i++)
-                      Container(
+                      // 横滑切页时胶囊宽度与深浅一起过渡，不要瞬间跳到新位置
+                      AnimatedContainer(
+                        duration:
+                            reduceMotion ? Duration.zero : AppTheme.motionFast,
+                        curve: AppTheme.motionCurve,
                         width: i == _currentIndex ? 14 : 5,
                         height: 5,
                         margin: const EdgeInsets.symmetric(horizontal: 2),
@@ -226,6 +231,74 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 列表顶部临时条（首页「那年今日」、未读通知条、随机回顾页的年今日横条）
+/// 的进场与收场。
+///
+/// 直接按可见性切换会在异步数据落地或用户关闭时把下面的笔记列表硬顶 / 硬拉
+/// 一段；这里让 [AnimatedSize] 收放高度、[AnimatedSwitcher] 负责淡入 + 微缩，
+/// 两者同一条曲线，位移与透明度一起结束。[visible] 为 false 时不再构建
+/// [child]，避免隐藏的卡片继续跑布局。
+class MotionReveal extends StatelessWidget {
+  const MotionReveal({
+    required this.visible,
+    required this.child,
+    super.key,
+  });
+
+  /// 是否展示 [child]；置 false 后内容淡出、高度收回到 0。
+  final bool visible;
+
+  /// 展示时的内容。
+  final Widget child;
+
+  /// 减弱动态时的时长：比 [AppTheme.motionNormal] 短得多，但不为零。
+  ///
+  /// [AnimatedSize] 的控制器时长为零时会在自己的 layout 里同步触发重布局
+  /// （Framework 直接断言），所以这里用一帧多一点点的短过渡代替 `Duration.zero`。
+  static const Duration _reducedMotionDuration = Duration(milliseconds: 80);
+
+  @override
+  Widget build(BuildContext context) {
+    // 减弱动态时只留纯淡入淡出：短很多，且不做缩放。
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration =
+        reduceMotion ? _reducedMotionDuration : AppTheme.motionNormal;
+
+    return ClipRect(
+      child: AnimatedSize(
+        duration: duration,
+        curve: AppTheme.motionCurve,
+        alignment: Alignment.topCenter,
+        child: AnimatedSwitcher(
+          duration: duration,
+          switchInCurve: AppTheme.motionCurve,
+          switchOutCurve: AppTheme.motionCurve,
+          transitionBuilder: (child, animation) {
+            final faded = FadeTransition(opacity: animation, child: child);
+            if (reduceMotion) {
+              return faded;
+            }
+            return ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1).animate(animation),
+              child: faded,
+            );
+          },
+          // 稳定的 key 把「有内容 / 空占位」区分开：只有可见性翻转才触发
+          // 过渡，内容本身更新（换了一批笔记）不该重播进场动画。
+          child: visible
+              ? KeyedSubtree(
+                  key: const ValueKey<String>('motion-reveal-shown'),
+                  child: child,
+                )
+              : const SizedBox.shrink(
+                  key: ValueKey<String>('motion-reveal-hidden'),
+                ),
         ),
       ),
     );

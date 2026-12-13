@@ -1053,15 +1053,20 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
                       color: theme.colorScheme.primary,
                     ),
                   ),
-                  GestureDetector(
-                    onTap: _dismissOnThisDay,
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 15,
-                        color: theme.colorScheme.onSurfaceVariant,
+                  // 关闭按钮自带一层 Material：横条的 InkWell 底色在上，
+                  // 只有新建一层才能让水波纹画在图标这一格上。
+                  Material(
+                    type: MaterialType.transparency,
+                    child: InkResponse(
+                      onTap: _dismissOnThisDay,
+                      radius: 16,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 15,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),
@@ -1166,7 +1171,15 @@ class _RandomReviewScreenState extends State<RandomReviewScreen> {
               child: Column(
                 children: [
                   _buildFilterBar(context),
-                  if (hasOnThisDay) _buildOnThisDayStrip(context),
+                  // 那年今日是异步查出来的：横条出现 / 关闭时收放高度，
+                  // 不让下方牌堆跟着跳一格。
+                  MotionReveal(
+                    key: const ValueKey<String>('review-on-this-day-reveal'),
+                    visible: hasOnThisDay,
+                    child: hasOnThisDay
+                        ? _buildOnThisDayStrip(context)
+                        : const SizedBox.shrink(),
+                  ),
                   Expanded(
                     child: _reviewNotes.isEmpty
                         ? _buildEmptyState(context)
