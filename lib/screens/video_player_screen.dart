@@ -390,6 +390,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           color: Colors.transparent,
           child: InkWell(
             onTap: () => Navigator.of(context).maybePop(),
+            canRequestFocus: false,
+            focusColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.white.withValues(alpha: 0.10),
             child: const SizedBox(
               width: 44,
               height: 44,

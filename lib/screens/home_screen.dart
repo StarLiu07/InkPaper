@@ -1131,16 +1131,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 胶囊之间的横向间隔。
   static const double _shortcutPillsGap = 8;
 
-  /// 胶囊内左右内边距（对齐 [GlassPill] 的横向内边距）。
+  /// 胶囊内左右内边距（对齐 [PaperPill] 的横向内边距）。
   static const double _shortcutPillInnerPadding = 14;
 
-  /// 图标徽章与文字之间的间隔（[GlassPill] 内部固定为 8）。
+  /// 图标徽章与文字之间的间隔（[PaperPill] 内部固定为 8）。
   static const double _shortcutPillIconGap = 8;
 
   /// 胶囊里图标徽章的边长（[GlassIconBadge] 默认 24）。
   static const double _shortcutPillIconSize = 24;
 
-  /// 胶囊里文字的字号（[GlassPill] 的 label 字号）。
+  /// 胶囊里文字的字号（[PaperPill] 的 label 字号）。
   static const double _shortcutPillFontSize = 13.5;
 
   /// 胶囊里文字的行高倍数。
@@ -1151,58 +1151,56 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 顺序固定为 AI 洞察 → 随机漫步 → 随机回顾。宽度够就一行排开，窄屏或
   /// 大字体折成两行、每行两项，行数与高度由 [_updateShortcutPillRows] 算。
   ///
-  /// 三颗胶囊共用一层 [GlassLayerScope]：同一平面上的玻璃只读回一次背景，
-  /// 悬停 / 按下时不会各自采样一次整屏。
+  /// 这一条挂在 `ListView` 的第 0 项、随下拉位移长出来，属于滚动流内容，
+  /// 所以只能用 [PaperPill]（纯盒模型），不能碰 `LiquidGlassLayer` 系组件：
+  /// 玻璃按捕获时的组原点画底面，滚走 / 位移后会和胶囊错位成深灰黑框。
   Widget _buildShortcutPills() {
     final entries = _shortcutPillEntries(context);
     final perRow = (entries.length / _shortcutPillRows).ceil();
 
-    return GlassLayerScope(
-      child: Padding(
-        // 左右 12 与卡片外边距对齐；底部 8 是卡片之间的常规间距
-        padding: const EdgeInsets.fromLTRB(
-          _shortcutPillsHorizontalPadding,
-          12,
-          _shortcutPillsHorizontalPadding,
-          8,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var row = 0; row < _shortcutPillRows; row++) ...[
-              if (row > 0) const SizedBox(height: _shortcutPillRowGap),
-              Row(
-                children: [
-                  for (var i = row * perRow;
-                      i < entries.length && i < (row + 1) * perRow;
-                      i++) ...[
-                    if (i > row * perRow)
-                      const SizedBox(width: _shortcutPillsGap),
-                    // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible
-                    // 让极窄屏/超长文案时能收窄并省略，不至于把整行挤爆
-                    Flexible(
-                      child: GlassPill(
-                        label: entries[i].label,
-                        icon: entries[i].icon,
-                        inExistingLayer: true,
-                        // 纵向内边距收到 2：40 高的胶囊（[GlassPill] 默认
-                        // minHeight，与 [_shortcutPillRowHeight] 同值）里
-                        // 徽章与文字靠居中排，大字体放大到 2 倍时也不会把
-                        // 胶囊顶高——行高是常量，一旦被文字撑开，下拉分段的
-                        // 落点就会和实际排版对不上。
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _shortcutPillInnerPadding,
-                          vertical: 2,
-                        ),
-                        onTap: () => context.push(entries[i].route),
+    return Padding(
+      // 左右 12 与卡片外边距对齐；底部 8 是卡片之间的常规间距
+      padding: const EdgeInsets.fromLTRB(
+        _shortcutPillsHorizontalPadding,
+        12,
+        _shortcutPillsHorizontalPadding,
+        8,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var row = 0; row < _shortcutPillRows; row++) ...[
+            if (row > 0) const SizedBox(height: _shortcutPillRowGap),
+            Row(
+              children: [
+                for (var i = row * perRow;
+                    i < entries.length && i < (row + 1) * perRow;
+                    i++) ...[
+                  if (i > row * perRow)
+                    const SizedBox(width: _shortcutPillsGap),
+                  // 胶囊本身按内容宽（flomo 是 wrap_content），这里用 Flexible
+                  // 让极窄屏/超长文案时能收窄并省略，不至于把整行挤爆
+                  Flexible(
+                    child: PaperPill(
+                      label: entries[i].label,
+                      icon: entries[i].icon,
+                      // 纵向内边距收到 2：40 高的胶囊（[PaperPill] 默认
+                      // minHeight，与 [_shortcutPillRowHeight] 同值）里
+                      // 徽章与文字靠居中排，大字体放大到 2 倍时也不会把
+                      // 胶囊顶高——行高是常量，一旦被文字撑开，下拉分段的
+                      // 落点就会和实际排版对不上。
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _shortcutPillInnerPadding,
+                        vertical: 2,
                       ),
+                      onTap: () => context.push(entries[i].route),
                     ),
-                  ],
+                  ),
                 ],
-              ),
-            ],
+              ],
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -1233,7 +1231,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// 一个胶囊在「不被压缩」时的宽度：左右内边距 + 图标 + 间隔 + 文字宽。
   ///
-  /// 与 [GlassPill] / [GlassIconBadge] 里的尺寸逐项对应；改那边必须同步改
+  /// 与 [PaperPill] / [GlassIconBadge] 里的尺寸逐项对应；改那边必须同步改
   /// 这里，否则行数判断会和实际排版对不上（一行摆不下却判成一行 → 文字被
   /// 省略）。
   double _shortcutPillIntrinsicWidth(
@@ -2424,9 +2422,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// 🧊 底部通栏输入条（flomo 同款）
   ///
-  /// 一条横贯底部、悬浮在列表之上的玻璃条，从左到右分三段：
-  /// - 左：加号 → 直接进入新建笔记
-  /// - 中：点击进入编辑（占位文案提示）
+  /// 一条横贯底部、悬浮在列表之上的玻璃条，从左到右分两段热区：
+  /// - 左 `+` 与中段文案是**同一颗** `InkWell`：都直接进入新建笔记，
+  ///   拆成两块时两者之间的接缝会按 M3 默认 `InkSparkle` 叠在玻璃上，
+  ///   按下去就是一道从 `+` 右缘硬切、没有圆角的深灰矩形黑框
   /// - 右：语音入口（仅在设置里开启语音并配好讯飞密钥后出现）
   ///
   /// 玻璃效果交给 `liquid_glass_renderer` 的 iOS 27 regular 预设：
@@ -2467,6 +2466,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               shape: const LiquidRoundedSuperellipse(
                 borderRadius: shapeRadius,
               ),
+              // 不裁的话按下的 ink / 高亮会溢出圆角，在玻璃边缘留下直角灰块
+              clipBehavior: Clip.antiAlias,
               shadows: [
                 BoxShadow(
                   color: isDarkMode
@@ -2480,42 +2481,51 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 color: Colors.transparent,
                 child: Row(
                   children: [
-                    // 左：加号 → 新建笔记
-                    InkWell(
-                      onTap: _showAddNoteForm,
-                      borderRadius: radius,
-                      splashColor: iconColor.withValues(alpha: 0.12),
-                      highlightColor: iconColor.withValues(alpha: 0.06),
-                      child: SizedBox(
-                        width: barHeight,
-                        height: barHeight,
-                        child: Icon(
-                          Icons.add_rounded,
-                          color: iconColor,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                    // 中：点击进入编辑
+                    // 左 `+` 与中间文案做的是同一件事（都进新建），合成一颗
+                    // InkWell：拆成两块时中间那块没有圆角、会走 M3 默认的
+                    // InkSparkle，片元叠在玻璃片元上，按下后从 `+` 右缘留
+                    // 下一道硬切的深灰矩形。
                     Expanded(
                       child: InkWell(
                         onTap: _showAddNoteForm,
-                        splashColor: iconColor.withValues(alpha: 0.10),
-                        highlightColor: iconColor.withValues(alpha: 0.05),
-                        child: Container(
-                          height: barHeight,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            AppLocalizationsSimple.of(context)
-                                    ?.noteComposerHint ??
-                                '记点什么…',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: hintColor,
+                        borderRadius: radius,
+                        canRequestFocus: false,
+                        focusColor: Colors.transparent,
+                        hoverColor: Colors.transparent,
+                        splashFactory: NoSplash.splashFactory,
+                        splashColor: Colors.transparent,
+                        highlightColor: iconColor.withValues(alpha: 0.06),
+                        child: Row(
+                          children: [
+                            // 左：加号 → 新建笔记
+                            SizedBox(
+                              width: barHeight,
+                              height: barHeight,
+                              child: Icon(
+                                Icons.add_rounded,
+                                color: iconColor,
+                                size: 26,
+                              ),
                             ),
-                          ),
+                            // 中：点击进入编辑
+                            Expanded(
+                              child: Container(
+                                height: barHeight,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  AppLocalizationsSimple.of(context)
+                                          ?.noteComposerHint ??
+                                      '记点什么…',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: hintColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -2524,7 +2534,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       InkWell(
                         onTap: () => _showAddNoteForm(startWithSpeech: true),
                         borderRadius: radius,
-                        splashColor: iconColor.withValues(alpha: 0.12),
+                        canRequestFocus: false,
+                        focusColor: Colors.transparent,
+                        hoverColor: Colors.transparent,
+                        splashFactory: NoSplash.splashFactory,
+                        splashColor: Colors.transparent,
                         highlightColor: iconColor.withValues(alpha: 0.06),
                         child: SizedBox(
                           width: barHeight,
