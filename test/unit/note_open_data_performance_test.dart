@@ -232,6 +232,7 @@ void main() {
         displayTimeOf: (candidate) => candidate.displayTime,
         contentOf: (candidate) => candidate.content ?? '',
         tagsOf: (candidate) => candidate.tags,
+        hasTagsOf: (candidate) => candidate.hasTags,
         reviewCount: 25,
         selectedTags: selectedTags,
         random: Random(1),
@@ -264,6 +265,7 @@ void main() {
         displayTimeOf: (candidate) => candidate.displayTime,
         contentOf: (candidate) => candidate.content ?? '',
         tagsOf: (candidate) => candidate.tags,
+        hasTagsOf: (candidate) => candidate.hasTags,
         reviewCount: 5,
         random: Random(10),
       );
@@ -276,6 +278,7 @@ void main() {
         displayTimeOf: (candidate) => candidate.displayTime,
         contentOf: (candidate) => candidate.content ?? '',
         tagsOf: (candidate) => candidate.tags,
+        hasTagsOf: (candidate) => candidate.hasTags,
         reviewCount: 5,
         excludeIds: firstIds,
         random: Random(11),
@@ -294,6 +297,7 @@ void main() {
         displayTimeOf: (candidate) => candidate.displayTime,
         contentOf: (candidate) => candidate.content ?? '',
         tagsOf: (candidate) => candidate.tags,
+        hasTagsOf: (candidate) => candidate.hasTags,
         reviewCount: 5,
         excludeIds: allIds,
         random: Random(12),
@@ -315,6 +319,7 @@ void main() {
         displayTimeOf: (candidate) => candidate.displayTime,
         contentOf: (candidate) => candidate.content ?? '',
         tagsOf: (candidate) => candidate.tags,
+        hasTagsOf: (candidate) => candidate.hasTags,
         reviewCount: 5,
         random: Random(21),
       );
@@ -345,6 +350,70 @@ void main() {
         lessThan(_noteCount * 3),
         reason: '整库完整解码会是 3 × 行数，这条上限能抓住回退',
       );
+    });
+
+    test('无标签行在 SQL 预筛与解码两层都被排除', () async {
+      final tagDb = await _openTestDb();
+      addTearDown(() async {
+        DatabaseService.debugOverrideDatabase(null);
+        await tagDb.close();
+      });
+      DatabaseService.debugOverrideDatabase(tagDb);
+      final taggedService = DatabaseService();
+
+      final now = DateTime(2026, 12, 10, 9);
+      Future<void> insertRow(String id, String content, String? tags) =>
+          tagDb.insert('notes', <String, Object?>{
+            'id': id,
+            'content': content,
+            'createdAt': now.toIso8601String(),
+            'updatedAt': now.toIso8601String(),
+            'tags': tags,
+          });
+
+      await insertRow('plain', '纯文本没有标签', null);
+      await insertRow('heading', '## 二级标题', '');
+      await insertRow('url', 'https://example.com/#section', null);
+      await insertRow('blank-tags', '标签只有空白或逗号', ' , , ');
+      await insertRow('stored-tag', '只有存储标签', '读书');
+      await insertRow('content-tag', '只有正文 #随笔', null);
+
+      final narrow = await taggedService.getRandomReviewCandidates();
+      expect(
+        narrow.map((candidate) => candidate.id).toSet(),
+        <String>{'stored-tag', 'content-tag'},
+        reason: '纯文本 / ## 标题 / URL # / 空白 tags 都不能进入回顾候选',
+      );
+      expect(
+        narrow.every(
+          (candidate) =>
+              candidate.content == null &&
+              candidate.tags.isEmpty &&
+              candidate.hasTags,
+        ),
+        isTrue,
+        reason: '未开标签筛选时不搬运正文与 tags，但要带上 hasTags',
+      );
+
+      final tagged = await taggedService.getRandomReviewCandidates(
+        includeTagFields: true,
+      );
+      expect(
+        tagged.map((candidate) => candidate.id).toSet(),
+        <String>{'stored-tag', 'content-tag'},
+      );
+      final stored = tagged.firstWhere(
+        (candidate) => candidate.id == 'stored-tag',
+      );
+      expect(stored.tags, <String>['读书']);
+      expect(stored.content, isNull);
+      expect(stored.hasTags, isTrue);
+      final contentTag = tagged.firstWhere(
+        (candidate) => candidate.id == 'content-tag',
+      );
+      expect(contentTag.tags, <String>['随笔']);
+      expect(contentTag.content, isNull);
+      expect(contentTag.hasTags, isTrue);
     });
   });
 

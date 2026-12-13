@@ -280,6 +280,7 @@ void main() {
       random: Random(3),
       displayTimeKey: (note) => note.displayTimeKey,
       contentOf: (note) => note.content,
+      tagsOf: (note) => note.tags,
     );
 
     expect(picked, hasLength(8));
@@ -346,6 +347,7 @@ void main() {
       random: Random(1),
       displayTimeKey: (note) => note.displayTimeKey,
       contentOf: (note) => note.content,
+      tagsOf: (note) => note.tags,
     );
 
     expect(picked.map((note) => note.id), contains('inside'));
@@ -367,6 +369,32 @@ void main() {
     expect(
       reviewNotes.map((item) => (item! as Map<String, Object?>)['preview']),
       everyElement('这是一条含图片的笔记'),
+    );
+  });
+
+  test('WSR-08 无标签笔记不进入小组件随机回顾', () async {
+    final now = DateTime.now();
+    await seed(<Map<String, Object?>>[
+      _row('stored-tag', '只有存储标签', now, tag: '读书'),
+      _row('content-tag', '只有正文 #随笔', now, tag: ''),
+      _row('plain', '纯文本没有标签', now, tag: ''),
+      _row('heading', '## 二级标题', now, tag: ''),
+    ]);
+
+    final stat = await service.getWidgetStatNotes();
+    final picked =
+        RandomReviewSelectorService.selectWidgetCandidatesFrom<WidgetStatNote>(
+      notes: stat,
+      random: Random(0),
+      displayTimeKey: (note) => note.displayTimeKey,
+      contentOf: (note) => note.content,
+      tagsOf: (note) => note.tags,
+    );
+
+    expect(
+      picked.map((note) => note.id).toSet(),
+      <String>{'stored-tag', 'content-tag'},
+      reason: '无标签笔记任何回退路径都不能进入回顾',
     );
   });
 }

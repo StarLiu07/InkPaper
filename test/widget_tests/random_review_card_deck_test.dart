@@ -18,6 +18,7 @@ import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/random_review_screen.dart';
 import 'package:inkpaper/services/database_service.dart';
 import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/utils/tag_utils.dart' as tag_utils;
 import 'package:inkpaper/widgets/random_review_card_deck.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -147,6 +148,11 @@ class _ReviewDatabase implements DatabaseService {
 
   final Map<String, Note> _notes = <String, Note>{};
 
+  /// 与生产同口径：存储标签非空，或正文里有有效 `#标签`。
+  static bool _hasAnyTag(Note note) =>
+      note.tags.any((tag) => tag.trim().isNotEmpty) ||
+      tag_utils.tagMatchesOutsideUrls(note.content).isNotEmpty;
+
   @override
   Future<List<Note>> getNotes() async {
     throw StateError(
@@ -161,12 +167,13 @@ class _ReviewDatabase implements DatabaseService {
   }) async =>
       [
         for (final note in _notes.values)
-          if (note.isNormal)
+          if (note.isNormal && _hasAnyTag(note))
             RandomReviewCandidate(
               id: note.id,
               displayTime: note.displayTime,
               content: includeTagFields ? note.content : null,
               tags: includeTagFields ? note.tags : const <String>[],
+              hasTags: true,
             ),
       ];
 
@@ -817,7 +824,12 @@ void main() {
       final createdAt = DateTime.now().subtract(const Duration(days: 1));
       return <Note>[
         for (var i = 0; i < count; i++)
-          _note('r$i', '第 ${i + 1} 条正文', createdAt: createdAt),
+          _note(
+            'r$i',
+            '第 ${i + 1} 条正文',
+            createdAt: createdAt,
+            tags: const <String>['回顾'],
+          ),
       ];
     }
 
@@ -987,6 +999,49 @@ void main() {
       // 否则测试结束时会报「A Timer is still pending」。
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('RRD-G05 混排无标签笔记时只展示带标签的笔记', (tester) async {
+      final createdAt = DateTime.now().subtract(const Duration(days: 1));
+      await _pumpReviewScreen(tester, <Note>[
+        _note('tagged-1', '带标签的第一条 #回顾', createdAt: createdAt),
+        _note('untagged-1', '无标签的纯文本', createdAt: createdAt),
+        _note(
+          'tagged-2',
+          '带标签的第二条',
+          createdAt: createdAt,
+          tags: const <String>['回顾'],
+        ),
+        _note('untagged-2', '无标签的标题\n## 二级标题', createdAt: createdAt),
+      ]);
+
+      final deck = tester.widget<RandomReviewCardDeck>(
+        find.byType(RandomReviewCardDeck),
+      );
+      expect(
+        deck.notes.map((note) => note.id).toSet(),
+        <String>{'tagged-1', 'tagged-2'},
+        reason: '混排时页面只能收到带标签的笔记',
+      );
+      expect(find.text('无标签的纯文本', findRichText: true), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RRD-G06 全为无标签笔记时展示空态', (tester) async {
+      final createdAt = DateTime.now().subtract(const Duration(days: 1));
+      await _pumpReviewScreen(tester, <Note>[
+        _note('untagged-1', '无标签的纯文本', createdAt: createdAt),
+        _note('untagged-2', '## 只有标题', createdAt: createdAt),
+      ]);
+
+      expect(find.byType(RandomReviewCardDeck), findsNothing);
+      expect(find.text('没有可回顾的笔记'), findsOneWidget);
+      expect(
+        find.text('仅回顾带标签的笔记，换个时间范围或标签再试试'),
+        findsOneWidget,
+        reason: '空态副文案要说明为什么不回顾这些笔记',
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 }
