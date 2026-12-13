@@ -459,6 +459,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
       message: tooltip,
       child: LiquidGlass(
         shape: const LiquidRoundedSuperellipse(borderRadius: 24),
+        clipBehavior: Clip.antiAlias,
         shadows: const [
           BoxShadow(
             color: Color(0x80000000),
@@ -470,6 +471,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
           color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
+            canRequestFocus: false,
+            focusColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.white.withValues(alpha: 0.10),
             child: SizedBox(
               width: 48,
               height: 48,
@@ -1399,6 +1406,7 @@ class _PhotoPageState extends State<_PhotoPage> {
       child: _viewerGlassLayer(
         child: LiquidGlass(
           shape: const LiquidRoundedSuperellipse(borderRadius: 14),
+          clipBehavior: Clip.antiAlias,
           shadows: const [
             BoxShadow(
               color: Color(0x80000000),
@@ -1410,6 +1418,12 @@ class _PhotoPageState extends State<_PhotoPage> {
             color: Colors.transparent,
             child: InkWell(
               onTap: _toggleLive,
+              canRequestFocus: false,
+              focusColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              splashFactory: NoSplash.splashFactory,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.white.withValues(alpha: 0.10),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
