@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:inkpaper/l10n/app_localizations_simple.dart';
 import 'package:inkpaper/providers/app_provider.dart';
@@ -91,6 +92,19 @@ class _NoteEditorState extends State<NoteEditor>
 
   // 单行文本的估计高度
   final double _singleLineHeight = 22; // 字体大小 * 行高
+
+  /// 发送时箭头向上轻推 5dp：先看到「递出」，再切成保存转圈。
+  late final AnimationController _sendPushController = AnimationController(
+    vsync: this,
+    duration: AppTheme.motionFast,
+  );
+  late final Animation<double> _sendPushLift =
+      Tween<double>(begin: 0, end: -5).animate(
+    CurvedAnimation(
+      parent: _sendPushController,
+      curve: Curves.easeOutCubic,
+    ),
+  );
 
   // 最大显示的行数
   final int _maxLines = 10;
@@ -587,6 +601,8 @@ class _NoteEditorState extends State<NoteEditor>
       duration: const Duration(milliseconds: 1500),
     ); // 不自动重复，根据音量控制
 
+    _sendPushController.addStatusListener(_handleSendPushStatus);
+
     // 初始化内容行数
     _updateLineCount();
 
@@ -642,6 +658,8 @@ class _NoteEditorState extends State<NoteEditor>
     _textFocusNode.dispose();
     _scrollController.dispose();
     _imageGridScrollController.dispose();
+    _sendPushController.removeStatusListener(_handleSendPushStatus);
+    _sendPushController.dispose();
     _speechAnimationController.dispose();
     super.dispose();
   }
@@ -944,6 +962,13 @@ class _NoteEditorState extends State<NoteEditor>
     }
   }
 
+  void _handleSendPushStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted && _isSaving) {
+      // 箭头推完再换成转圈：让「递出」这一拍真的被看见。
+      setState(() {});
+    }
+  }
+
   Future<void> _saveNote() async {
     if (_isSaving) {
       return;
@@ -952,6 +977,12 @@ class _NoteEditorState extends State<NoteEditor>
     setState(() {
       _isSaving = true;
     });
+
+    // 轻触觉与箭头轻推是同一拍；减弱动态时只保留触觉。
+    unawaited(HapticFeedback.lightImpact());
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _sendPushController.forward(from: 0);
+    }
 
     try {
       debugPrint('NoteEditor: 开始保存笔记...');
@@ -987,6 +1018,8 @@ class _NoteEditorState extends State<NoteEditor>
         );
       }
     } finally {
+      _sendPushController.stop();
+      _sendPushController.reset();
       if (mounted) {
         setState(() {
           _isSaving = false;
@@ -3468,7 +3501,7 @@ class _NoteEditorState extends State<NoteEditor>
                   customBorder: const CircleBorder(),
                   onTap: (canSave && !_isSaving) ? _saveNote : null,
                   child: Center(
-                    child: _isSaving
+                    child: _isSaving && !_sendPushController.isAnimating
                         ? SizedBox(
                             width: 16,
                             height: 16,
@@ -3479,10 +3512,17 @@ class _NoteEditorState extends State<NoteEditor>
                               ),
                             ),
                           )
-                        : Icon(
-                            Icons.arrow_upward_rounded,
-                            size: 20,
-                            color: foreground,
+                        : AnimatedBuilder(
+                            animation: _sendPushController,
+                            child: Icon(
+                              Icons.arrow_upward_rounded,
+                              size: 20,
+                              color: foreground,
+                            ),
+                            builder: (context, child) => Transform.translate(
+                              offset: Offset(0, _sendPushLift.value),
+                              child: child,
+                            ),
                           ),
                   ),
                 ),
