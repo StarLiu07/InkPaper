@@ -39,6 +39,12 @@ import 'package:provider/provider.dart';
 ///
 /// 格式化器与缩减规则抽到 `utils/note_timestamp_format.dart`，与详情页共用。
 
+/// 卡片落定后的一次性青瓷微光。
+///
+/// [created] 是新建落纸：描边亮起、淡青瓷底晕扩散，并在时间戳左侧亮起
+/// 一枚印点与涟漪；[edited] 是编辑保存：只做一次安静的描边微光。
+enum NoteCardHighlightKind { created, edited }
+
 class NoteCard extends StatefulWidget {
   const NoteCard({
     required this.note,
@@ -51,6 +57,8 @@ class NoteCard extends StatefulWidget {
     this.highlightQuery,
     this.isExample = false, // 示例笔记：更多菜单里的删除也走 onDelete
     this.playDeleteExit,
+    this.highlightKind,
+    this.highlightToken = 0,
     super.key,
   });
   final Note note; // 🚀 直接传递完整Note对象，避免查找
@@ -66,6 +74,12 @@ class NoteCard extends StatefulWidget {
   final bool disableTagNavigation; // 是否禁用标签跳转
   final ValueChanged<String>? onTagTap;
   final String? highlightQuery;
+
+  /// 可选的一次性落定微光；默认 null，普通历史卡片不创建任何控制器。
+  final NoteCardHighlightKind? highlightKind;
+
+  /// 每次触发递增。同一种微光重复触发时靠它区分，避免同一个值被吞掉。
+  final int highlightToken;
 
   // 🚀 便捷访问属性
   String get content => note.content;
@@ -93,8 +107,7 @@ class _CardDoubleTapRecognizer extends DoubleTapGestureRecognizer {
       !isOnExpansionButton(event.position) && super.isPointerAllowed(event);
 }
 
-class _NoteCardState extends State<NoteCard>
-    with SingleTickerProviderStateMixin {
+class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
   // Feed cards collapse only the text body. Media is laid out separately.
   static const int _maxLines = 6;
 
@@ -103,6 +116,88 @@ class _NoteCardState extends State<NoteCard>
   final ValueNotifier<bool> _expandedNotifier = ValueNotifier<bool>(false);
   final GlobalKey _expansionButtonKey = GlobalKey();
   Note? _optimisticNote;
+
+  /// 青瓷微光总时长：新建态把印点与涟漪算满 620ms，编辑态只留 480ms。
+  static const Duration _createdHighlightDuration = Duration(milliseconds: 620);
+  static const Duration _editedHighlightDuration = Duration(milliseconds: 480);
+
+  /// 描边 / 底晕在微光总时长里黯淡掉的最后时刻。
+  static const int _glowFadeMilliseconds = 480;
+
+  /// 普通历史卡片不创建它：`late` 取用时才实例化，零额外控制器。
+  AnimationController? _highlightController;
+  NoteCardHighlightKind? _activeHighlight;
+
+  AnimationController get _highlight {
+    final existing = _highlightController;
+    if (existing != null) {
+      return existing;
+    }
+    final controller = AnimationController(
+      vsync: this,
+      duration: _createdHighlightDuration,
+    );
+    controller.addStatusListener(_handleHighlightStatus);
+    _highlightController = controller;
+    return controller;
+  }
+
+  bool get _highlighting => _activeHighlight != null;
+
+  Color _highlightColor({required bool isDarkMode}) =>
+      isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+
+  double get _glowRemaining {
+    final controller = _highlightController;
+    final total = controller?.duration?.inMilliseconds ?? 0;
+    if (controller == null || total <= 0) {
+      return 0;
+    }
+    final portion = (_glowFadeMilliseconds / total).clamp(0.0, 1.0);
+    final progress = (controller.value / portion).clamp(0.0, 1.0);
+    return 1 - Curves.easeOutCubic.transform(progress);
+  }
+
+  /// 印点在场程度：快速出现、短暂停留、静默消散。
+  double get _dotPresence {
+    final controller = _highlightController;
+    if (controller == null) {
+      return 0;
+    }
+    final t = controller.value;
+    if (t <= 0.12) {
+      return Curves.easeOutCubic.transform(t / 0.12);
+    }
+    if (t >= 0.7) {
+      return 1 - Curves.easeInCubic.transform((t - 0.7) / 0.3);
+    }
+    return 1;
+  }
+
+  double get _rippleProgress {
+    final controller = _highlightController;
+    if (controller == null) {
+      return 1;
+    }
+    return (controller.value / 0.75).clamp(0.0, 1.0);
+  }
+
+  void _startHighlight(NoteCardHighlightKind kind) {
+    _activeHighlight = kind;
+    final controller = _highlight;
+    controller.duration = kind == NoteCardHighlightKind.created
+        ? _createdHighlightDuration
+        : _editedHighlightDuration;
+    controller.forward(from: 0);
+  }
+
+  void _handleHighlightStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        mounted &&
+        _activeHighlight != null) {
+      setState(() => _activeHighlight = null);
+    }
+  }
 
   /// 估算「全文」按钮是否必要，不再做 TextPainter 精确测量。
   /// 只扫描前 600 个字符：6 行预览最多用到一两百字，足够判断。
@@ -121,11 +216,31 @@ class _NoteCardState extends State<NoteCard>
     _scaleAnimation = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(parent: _controller, curve: AppTheme.motionCurve),
     );
+
+    final highlightKind = widget.highlightKind;
+    if (highlightKind != null) {
+      _startHighlight(highlightKind);
+    }
+  }
+
+  @override
+  void didUpdateWidget(NoteCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final highlightKind = widget.highlightKind;
+    // token 与 kind 任一变化都要重播：同一张卡片先落纸、紧接着被编辑时，
+    // 列表可能先只换 kind 而 token 已在这张卡上用过，只看 token 会漏拍。
+    if (highlightKind != null &&
+        (widget.highlightToken != oldWidget.highlightToken ||
+            highlightKind != oldWidget.highlightKind)) {
+      _startHighlight(highlightKind);
+    }
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _highlightController?.removeStatusListener(_handleHighlightStatus);
+    _highlightController?.dispose();
     _expandedNotifier.dispose();
     super.dispose();
   }
@@ -796,61 +911,84 @@ class _NoteCardState extends State<NoteCard>
         ? pinnedColor.withValues(alpha: isDarkMode ? 0.5 : 0.32)
         : AppTheme.hairlineColor(isDarkMode);
 
+    final card = DecoratedBox(
+      // 投影必须画在裁剪层外面：下一层 ClipRRect 的裁剪区域与卡片同大小，
+      // 会把落在圆角外的阴影整个裁掉。
+      decoration: BoxDecoration(
+        borderRadius: cardRadius,
+        boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
+      ),
+      child: ClipRRect(
+        borderRadius: cardRadius,
+        child: Slidable(
+          key: ValueKey(widget.id),
+          dragStartBehavior: DragStartBehavior.start,
+          // flomo 式滑出：小圆图标 + 文字，底色透明，不糊一大块颜色
+          endActionPane: ActionPane(
+            motion: const DrawerMotion(),
+            extentRatio: 0.23,
+            children: [
+              _buildSlideAction(
+                icon: Icons.hub_outlined,
+                label:
+                    AppLocalizationsSimple.of(context)?.relatedNotes ?? '相关笔记',
+                color: AppTheme.primaryColor,
+                onPressed: () => NoteActionsUi.showRelatedNotes(
+                  context: context,
+                  note: widget.note,
+                ),
+              ),
+            ],
+          ),
+          child: AnimatedBuilder(
+            animation: _controller,
+            // 静态子树交给 child。否则按下时的缩放动画会按帧重建整棵卡片
+            // 子树：正文预览、待办 span 切分、图片网格全部重跑一遍。
+            child: _buildCardBody(
+              cardRadius: cardRadius,
+              borderColor: borderColor,
+              pinnedColor: pinnedColor,
+              isDarkMode: isDarkMode,
+            ),
+            builder: (context, child) => Transform.scale(
+              scale: 1.0 - (_scaleAnimation.value * 0.03),
+              child: child,
+            ),
+          ),
+        ), // 🔥 Slidable 结束
+      ), // 🔥 ClipRRect 结束
+    ); // 🔥 DecoratedBox 结束
+
+    // 恒定单一树形：高光起止只增删最后一层画笔，卡片主体的 element 槽位
+    // 全程不变。若按 _highlighting 在「只有卡片」与「卡片 + Stack」两套树间
+    // 切换，ClipRRect / Slidable / 图片缩略图会被卸载重建，真机上表现为闪一下。
     return Container(
       // 间距对齐 flomo：左右 12dp，卡片之间 8dp（flomo 的卡片是紧贴的窄缝）
-      margin: const EdgeInsets.fromLTRB(
-        12,
-        0,
-        12,
-        8,
-      ),
-      child: DecoratedBox(
-        // 投影必须画在裁剪层外面：下一层 ClipRRect 的裁剪区域与卡片同大小，
-        // 会把落在圆角外的阴影整个裁掉。
-        decoration: BoxDecoration(
-          borderRadius: cardRadius,
-          boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
-        ),
-        child: ClipRRect(
-          borderRadius: cardRadius,
-          child: Slidable(
-            key: ValueKey(widget.id),
-            dragStartBehavior: DragStartBehavior.start,
-            // flomo 式滑出：小圆图标 + 文字，底色透明，不糊一大块颜色
-            endActionPane: ActionPane(
-              motion: const DrawerMotion(),
-              extentRatio: 0.23,
-              children: [
-                _buildSlideAction(
-                  icon: Icons.hub_outlined,
-                  label: AppLocalizationsSimple.of(context)?.relatedNotes ??
-                      '相关笔记',
-                  color: AppTheme.primaryColor,
-                  onPressed: () => NoteActionsUi.showRelatedNotes(
-                    context: context,
-                    note: widget.note,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Stack(
+        // 把父级约束原样交给卡片，保持与未加高光层时完全一致的布局。
+        fit: StackFit.passthrough,
+        children: [
+          card,
+          if (_highlighting)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _highlightController!,
+                  builder: (context, _) => CustomPaint(
+                    key: ValueKey<String>('note_card_highlight_${widget.id}'),
+                    painter: _NoteCardHighlightPainter(
+                      radius: 16,
+                      color: _highlightColor(isDarkMode: isDarkMode),
+                      glow: _glowRemaining,
+                      halo: _glowRemaining,
+                    ),
                   ),
                 ),
-              ],
-            ),
-            child: AnimatedBuilder(
-              animation: _controller,
-              // 静态子树交给 child。否则按下时的缩放动画会按帧重建整棵卡片
-              // 子树：正文预览、待办 span 切分、图片网格全部重跑一遍。
-              child: _buildCardBody(
-                cardRadius: cardRadius,
-                borderColor: borderColor,
-                pinnedColor: pinnedColor,
-                isDarkMode: isDarkMode,
-              ),
-              builder: (context, child) => Transform.scale(
-                scale: 1.0 - (_scaleAnimation.value * 0.03),
-                child: child,
               ),
             ),
-          ), // 🔥 Slidable 结束
-        ), // 🔥 ClipRRect 结束
-      ), // 🔥 DecoratedBox 结束
+        ],
+      ),
     );
   }
 
@@ -876,6 +1014,64 @@ class _NoteCardState extends State<NoteCard>
     context.pushNamed(
       'tag-notes',
       queryParameters: <String, String>{'tag': tagPath},
+    );
+  }
+
+  /// 时间戳行：新建落纸时在左侧长出一枚青瓷印点，时间戳轻轻右让再回来。
+  ///
+  /// 只有 `created` 微光期间才多包一层 [AnimatedBuilder]；普通卡片与
+  /// 编辑保存态都直接返回原来的 Text，没有额外布局开销。
+  Widget _buildTimestamp({required bool isDarkMode}) {
+    final timestamp = Text(
+      formatNoteTimestamp(widget.timestamp),
+      style: AppTextStyles.tabular(
+        TextStyle(
+          // 对齐 flomo：fontTiny 档，比正文更小更安静
+          fontSize: 11,
+          height: 1.1,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          color: isDarkMode
+              ? AppTheme.darkTimestampColor
+              : AppTheme.timestampColor,
+        ),
+      ),
+    );
+
+    if (_activeHighlight != NoteCardHighlightKind.created ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return timestamp;
+    }
+
+    final color = _highlightColor(isDarkMode: isDarkMode);
+    return AnimatedBuilder(
+      animation: _highlightController!,
+      child: timestamp,
+      builder: (context, child) {
+        final presence = _dotPresence;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 6 * presence,
+              height: 12,
+              child: Opacity(
+                opacity: presence.clamp(0.0, 1.0),
+                child: CustomPaint(
+                  key: ValueKey<String>('note_card_ink_dot_${widget.id}'),
+                  painter: _InkDotPainter(
+                    color: color,
+                    presence: presence,
+                    ripple: _rippleProgress,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 4 * presence),
+            child!,
+          ],
+        );
+      },
     );
   }
 
@@ -928,21 +1124,7 @@ class _NoteCardState extends State<NoteCard>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          formatNoteTimestamp(widget.timestamp),
-                          style: AppTextStyles.tabular(
-                            TextStyle(
-                              // 对齐 flomo：fontTiny 档，比正文更小更安静
-                              fontSize: 11,
-                              height: 1.1,
-                              fontWeight: FontWeight.w400,
-                              letterSpacing: 0,
-                              color: isDarkMode
-                                  ? AppTheme.darkTimestampColor
-                                  : AppTheme.timestampColor,
-                            ),
-                          ),
-                        ),
+                        _buildTimestamp(isDarkMode: isDarkMode),
                         Builder(
                           builder: (btnContext) => SizedBox(
                             // 头部做薄：32 → 28，按钮不再决定整行高度
@@ -1225,4 +1407,92 @@ class _DeferredThumbnailState extends State<_DeferredThumbnail> {
   @override
   Widget build(BuildContext context) =>
       _ready ? widget.builder() : widget.placeholder;
+}
+
+/// 落定时的青瓷描边 + 极淡纸晕。
+///
+/// 只画一层不参与命中的圆角矩形：不叠阴影，暗色模式靠颜色本身表达。
+class _NoteCardHighlightPainter extends CustomPainter {
+  _NoteCardHighlightPainter({
+    required this.radius,
+    required this.color,
+    required this.glow,
+    required this.halo,
+  });
+
+  final double radius;
+  final Color color;
+  final double glow;
+  final double halo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+
+    if (halo > 0) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = color.withValues(alpha: 0.07 * halo)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      );
+    }
+
+    if (glow > 0) {
+      canvas.drawRRect(
+        rrect.deflate(0.6),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = color.withValues(alpha: 0.58 * glow),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_NoteCardHighlightPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.color != color ||
+      oldDelegate.glow != glow ||
+      oldDelegate.halo != halo;
+}
+
+/// 时间戳左侧的 6dp 印点与一圈柔和扩散涟漪。
+class _InkDotPainter extends CustomPainter {
+  _InkDotPainter({
+    required this.color,
+    required this.presence,
+    required this.ripple,
+  });
+
+  final Color color;
+  final double presence;
+  final double ripple;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    if (ripple < 1 && presence > 0) {
+      canvas.drawCircle(
+        center,
+        3 + 8 * Curves.easeOutCubic.transform(ripple),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = color.withValues(alpha: 0.28 * (1 - ripple) * presence),
+      );
+    }
+    canvas.drawCircle(
+      center,
+      3,
+      Paint()..color = color.withValues(alpha: 0.72 * presence),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_InkDotPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.presence != presence ||
+      oldDelegate.ripple != ripple;
 }

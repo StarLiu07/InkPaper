@@ -18,6 +18,7 @@ import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/notes_pagination_helper.dart' as paging;
 import 'package:inkpaper/utils/responsive_utils.dart';
 import 'package:inkpaper/utils/snackbar_utils.dart';
+import 'package:inkpaper/widgets/drop_in_row.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/note_card.dart';
@@ -62,6 +63,31 @@ bool _shortcutPillsRevealed = false;
 @visibleForTesting
 void debugResetShortcutPillsRevealed() {
   _shortcutPillsRevealed = false;
+}
+
+/// 编辑器退场闸门：保存成功才点亮「向上递出」，路由一关就封口。
+///
+/// 落库是异步的，用户可能在结果回来前点空白关掉编辑器；此时 ValueNotifier
+/// 已随路由释放，再写 value 就是 Debug 下的 used after being disposed。
+class _ComposerExit {
+  final ValueNotifier<bool> saved = ValueNotifier<bool>(false);
+  bool _closed = false;
+
+  /// 编辑器还开着才点亮递出；关掉之后保存结果只影响列表，不再碰动画。
+  void markSaved() {
+    if (_closed) {
+      return;
+    }
+    saved.value = true;
+  }
+
+  void close() {
+    if (_closed) {
+      return;
+    }
+    _closed = true;
+    saved.dispose();
+  }
 }
 
 class HomeScreen extends StatefulWidget {
@@ -172,6 +198,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final Set<String> _leavingNoteIds = <String>{};
   final Map<String, Completer<void>> _noteExitCompleters =
       <String, Completer<void>>{};
+
+  /// 刚创建、正在「落纸」的那条笔记；播完或兜底超时后清空。
+  String? _justCreatedNoteId;
+  int _createdNoteToken = 0;
+  Timer? _createdNoteClearTimer;
+
+  /// 创建态与编辑态共用的单调递增高光序号。
+  ///
+  /// 两套各自从 1 开始的计数器会让同一张卡片「刚创建就被编辑」时新旧 token
+  /// 同值，NoteCard 会当成重复触发把编辑微光静默吞掉。
+  int _highlightSequence = 0;
+
+  /// 编辑保存后要亮一次青瓷微光的笔记，token 用来区分重复触发。
+  final Map<String, int> _editedNoteTokens = <String, int>{};
+  final Map<String, Timer> _editedNoteClearTimers = <String, Timer>{};
 
   /// 📝 欢迎笔记文案。
   ///
@@ -778,6 +819,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _notesProvider?.removeListener(_handleNotesChanged);
     _notesProvider = null;
     _searchDebounceTimer?.cancel();
+    _createdNoteClearTimer?.cancel();
+    for (final timer in _editedNoteClearTimers.values) {
+      timer.cancel();
+    }
+    _editedNoteClearTimers.clear();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _scrollController.dispose(); // 🚀 释放滚动控制器
@@ -1311,17 +1357,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 原来用 showModalBottomSheet，遮罩只有 Material 的半透明黑，无法模糊底层内容；
   /// 这里换成 showGeneralDialog 自绘遮罩：BackdropFilter 糊住首页，
   /// 编辑器本身仍是全屏透明的 Scaffold（自带点击空白关闭与键盘避让）。
-  Future<void> _showComposerSheet(Widget editor) => showGeneralDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: 'note-composer',
-        barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 220),
-        pageBuilder: (dialogContext, _, __) {
-          final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
-          return Stack(
-            children: [
-              Positioned.fill(
+  Future<void> _showComposerSheet(
+    Widget editor, {
+    required _ComposerExit exit,
+  }) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'note-composer',
+      barrierColor: Colors.transparent,
+      transitionDuration: AppTheme.motionNormal,
+      pageBuilder: (dialogContext, animation, _) {
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: FadeTransition(
+                opacity: animation,
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                   child: ColoredBox(
@@ -1331,31 +1383,60 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              editor,
-            ],
-          );
-        },
-        transitionBuilder: (context, animation, _, child) => FadeTransition(
-          opacity: animation,
-          child: child,
-        ),
-      );
+            ),
+            // 编辑器自身：保存成功时向上递出，取消 / 点空白只淡出。
+            // 整块是全屏透明的，缩放锚在底部，视觉上就是底部卡片在退。
+            AnimatedBuilder(
+              animation: Listenable.merge([animation, exit.saved]),
+              child: editor,
+              builder: (context, child) {
+                final reduceMotion = MediaQuery.disableAnimationsOf(context);
+                final progress = animation.value.clamp(0.0, 1.0);
+                final pushOut = exit.saved.value && !reduceMotion;
+                return Opacity(
+                  opacity: progress,
+                  child: Transform.translate(
+                    key: const Key('note_composer_exit_motion'),
+                    offset: Offset(0, pushOut ? -30 * (1 - progress) : 0),
+                    child: Transform.scale(
+                      key: const Key('note_composer_exit_scale'),
+                      scale: pushOut ? 0.96 + 0.04 * progress : 1,
+                      alignment: Alignment.bottomCenter,
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (context, animation, _, child) => child,
+    ).whenComplete(exit.close);
+  }
 
   void _showAddNoteForm({bool startWithSpeech = false}) {
+    final exit = _ComposerExit();
     _showComposerSheet(
+      exit: exit,
       NoteEditor(
         startWithSpeech: startWithSpeech,
         onSave: (content) async {
           if (content.trim().isNotEmpty) {
             try {
-              final appProvider =
-                  Provider.of<AppProvider>(context, listen: false);
-              await appProvider.createNote(content);
+              final appProvider = Provider.of<AppProvider>(
+                context,
+                listen: false,
+              );
+              final created = await appProvider.createNote(content);
 
               if (!mounted || !context.mounted) {
                 return;
               }
 
+              // 只有真正落库成功才让编辑器向上递出；取消关闭保持淡出。
+              exit.markSaved();
+              _markJustCreatedNote(created.id);
               _afterNoteCreated(appProvider);
             } on Object catch (e) {
               if (kDebugMode) {
@@ -1396,26 +1477,79 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
+  /// 记录刚创建、正在落纸的笔记，并按 id 精准触发 [DropInRow]。
+  void _markJustCreatedNote(String noteId) {
+    _createdNoteClearTimer?.cancel();
+    setState(() {
+      _justCreatedNoteId = noteId;
+      _createdNoteToken = ++_highlightSequence;
+    });
+    _scheduleCreatedNoteCleanup(noteId, const Duration(milliseconds: 900));
+  }
+
+  /// 入场动画播完：等印点微光也走完，再清掉创建态。
+  void _completeCreatedNoteEntrance(String noteId) {
+    if (_justCreatedNoteId != noteId) {
+      return;
+    }
+    _createdNoteClearTimer?.cancel();
+    _scheduleCreatedNoteCleanup(noteId, const Duration(milliseconds: 320));
+  }
+
+  void _scheduleCreatedNoteCleanup(String noteId, Duration delay) {
+    _createdNoteClearTimer = Timer(delay, () {
+      if (!mounted || _justCreatedNoteId != noteId) {
+        return;
+      }
+      setState(() => _justCreatedNoteId = null);
+      _createdNoteClearTimer = null;
+    });
+  }
+
+  /// 编辑保存成功：给同一张卡片下一次高光令牌，不动列表结构。
+  void _markNoteEdited(String noteId) {
+    _editedNoteClearTimers.remove(noteId)?.cancel();
+    setState(() {
+      _editedNoteTokens[noteId] = ++_highlightSequence;
+    });
+    _editedNoteClearTimers[noteId] = Timer(
+      const Duration(milliseconds: 900),
+      () {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _editedNoteTokens.remove(noteId));
+        _editedNoteClearTimers.remove(noteId);
+      },
+    );
+  }
+
   // 🔥 显示添加笔记表单（带初始内容）- 用于分享接收
   void _showAddNoteFormWithContent(
     String initialContent, {
     bool startWithSpeech = false,
   }) {
+    final exit = _ComposerExit();
     _showComposerSheet(
+      exit: exit,
       NoteEditor(
         initialContent: initialContent, // 🔥 预填充分享的内容
         startWithSpeech: startWithSpeech,
         onSave: (content) async {
           if (content.trim().isNotEmpty) {
             try {
-              final appProvider =
-                  Provider.of<AppProvider>(context, listen: false);
-              await appProvider.createNote(content);
+              final appProvider = Provider.of<AppProvider>(
+                context,
+                listen: false,
+              );
+              final created = await appProvider.createNote(content);
 
               if (!mounted || !context.mounted) {
                 return;
               }
 
+              exit.markSaved();
+              _markJustCreatedNote(created.id);
               _afterNoteCreated(appProvider);
 
               // 显示成功提示
@@ -1461,8 +1595,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
         try {
           final appProvider = Provider.of<AppProvider>(context, listen: false);
-          await appProvider.updateNote(note, content);
-          // 🚀 笔记更新成功（静默）
+          final updated = await appProvider.updateNote(note, content);
+          if (updated && mounted) {
+            // 编辑保存只给对应卡片一次安静微光，不撑开列表。
+            _markNoteEdited(note.id);
+          }
         } on Object catch (e) {
           if (kDebugMode) {
             debugPrint('HomeScreen: 更新笔记失败: $e');
@@ -2299,6 +2436,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                         index - 1; // 调整索引，因为第一个是通知栏
 
                                     final note = notes[noteIndex];
+                                    // 按 id 精确匹配刚创建的笔记，不能假设它一定在
+                                    // index 0：置顶区会把它挤到下面。
+                                    final createdToken =
+                                        note.id == _justCreatedNoteId
+                                            ? _createdNoteToken
+                                            : 0;
+                                    final editedToken =
+                                        _editedNoteTokens[note.id] ?? 0;
+                                    final highlightKind = createdToken > 0
+                                        ? NoteCardHighlightKind.created
+                                        : (editedToken > 0
+                                            ? NoteCardHighlightKind.edited
+                                            : null);
                                     // ListView.builder wraps each item in a RepaintBoundary.
                                     // Keep its key without adding a second compositing layer.
                                     return KeyedSubtree(
@@ -2310,76 +2460,88 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                         leaving: _leavingNoteIds.contains(
                                           note.id,
                                         ),
-                                        onExited: () => _handleNoteExitFinished(
-                                          note.id,
-                                        ),
-                                        child: NoteCard(
-                                          key: ValueKey(
-                                            'card_${note.id}',
-                                          ), // 🚀 为NoteCard添加key
-                                          note: note, // 🚀 直接传递Note对象，避免内部查找
-                                          highlightQuery: showSearchSummary
-                                              ? searchQuery
-                                              : null,
-                                          // 卡片里「⋯」菜单的删除先播退出动效
-                                          playDeleteExit: () =>
-                                              _playNoteExit(note.id),
-                                          onEdit: () {
-                                            // 🚀 编辑笔记（静默）
-                                            _showEditNoteForm(note);
-                                          },
-                                          onDelete: () {
-                                            // 与「⋯」菜单收敛到同一条路径：
-                                            // 二次确认 + 行退出 + 原生提示条。
-                                            NoteActionsUi.deleteNote(
-                                              context: context,
-                                              note: note,
-                                              playExit: () =>
-                                                  _playNoteExit(note.id),
-                                              onDeleted: () {
-                                                // 卡片删除与详情页删除收敛到同一条
-                                                // 路径：都只记删除状态，结果由
-                                                // _visibleSearchResults 过滤。
-                                                // 这样撤销把 id 摘掉后，条目还
-                                                // 能回到原来的位置。
-                                                _finishNoteDelete(
-                                                  note.id,
-                                                  Provider.of<AppProvider>(
-                                                    context,
-                                                    listen: false,
-                                                  ),
-                                                );
-                                              },
-                                            );
-                                          },
-                                          onPin: () async {
-                                            final appProvider =
-                                                Provider.of<AppProvider>(
-                                              context,
-                                              listen: false,
-                                            );
-                                            // 🔥 保存切换前的状态
-                                            final willPin = !note.isPinned;
-                                            await appProvider
-                                                .togglePinStatus(note);
-                                            if (context.mounted) {
-                                              SnackBarUtils.showSuccess(
-                                                context,
-                                                // 🔥 显示切换后的状态
-                                                willPin
-                                                    ? (AppLocalizationsSimple
-                                                            .of(
-                                                          context,
-                                                        )?.pinned ??
-                                                        '已置顶')
-                                                    : (AppLocalizationsSimple
-                                                            .of(
-                                                          context,
-                                                        )?.unpinned ??
-                                                        '已取消置顶'),
+                                        onExited: () =>
+                                            _handleNoteExitFinished(note.id),
+                                        child: DropInRow(
+                                          key: ValueKey('drop_${note.id}'),
+                                          animate: createdToken > 0,
+                                          onEntered: () =>
+                                              _completeCreatedNoteEntrance(
+                                            note.id,
+                                          ),
+                                          child: NoteCard(
+                                            key: ValueKey(
+                                              'card_${note.id}',
+                                            ), // 🚀 为NoteCard添加key
+                                            note: note, // 🚀 直接传递Note对象，避免内部查找
+                                            highlightKind: highlightKind,
+                                            highlightToken: createdToken > 0
+                                                ? createdToken
+                                                : editedToken,
+                                            highlightQuery: showSearchSummary
+                                                ? searchQuery
+                                                : null,
+                                            // 卡片里「⋯」菜单的删除先播退出动效
+                                            playDeleteExit: () =>
+                                                _playNoteExit(note.id),
+                                            onEdit: () {
+                                              // 🚀 编辑笔记（静默）
+                                              _showEditNoteForm(note);
+                                            },
+                                            onDelete: () {
+                                              // 与「⋯」菜单收敛到同一条路径：
+                                              // 二次确认 + 行退出 + 原生提示条。
+                                              NoteActionsUi.deleteNote(
+                                                context: context,
+                                                note: note,
+                                                playExit: () =>
+                                                    _playNoteExit(note.id),
+                                                onDeleted: () {
+                                                  // 卡片删除与详情页删除收敛到同一条
+                                                  // 路径：都只记删除状态，结果由
+                                                  // _visibleSearchResults 过滤。
+                                                  // 这样撤销把 id 摘掉后，条目还
+                                                  // 能回到原来的位置。
+                                                  _finishNoteDelete(
+                                                    note.id,
+                                                    Provider.of<AppProvider>(
+                                                      context,
+                                                      listen: false,
+                                                    ),
+                                                  );
+                                                },
                                               );
-                                            }
-                                          },
+                                            },
+                                            onPin: () async {
+                                              final appProvider =
+                                                  Provider.of<AppProvider>(
+                                                context,
+                                                listen: false,
+                                              );
+                                              // 🔥 保存切换前的状态
+                                              final willPin = !note.isPinned;
+                                              await appProvider.togglePinStatus(
+                                                note,
+                                              );
+                                              if (context.mounted) {
+                                                SnackBarUtils.showSuccess(
+                                                  context,
+                                                  // 🔥 显示切换后的状态
+                                                  willPin
+                                                      ? (AppLocalizationsSimple
+                                                              .of(
+                                                            context,
+                                                          )?.pinned ??
+                                                          '已置顶')
+                                                      : (AppLocalizationsSimple
+                                                              .of(
+                                                            context,
+                                                          )?.unpinned ??
+                                                          '已取消置顶'),
+                                                );
+                                              }
+                                            },
+                                          ),
                                         ),
                                       ),
                                     );
