@@ -1089,6 +1089,16 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
         ? _getHeatmapColor(count, maxCount, isDarkMode)
         : (widget.cellColor ?? palette[0]).withValues(alpha: 0.28);
 
+    // Level 3–4 只在青瓷底色上方叠一层极轻白色柔光；柔光必须落在
+    // 不透明的底色渐变里，否则格子会被透明渐变冲成纸白。
+    final hasSheen = inRange && level >= 3;
+    final sheenColor = hasSheen
+        ? Color.alphaBlend(
+            Colors.white.withValues(alpha: isDarkMode ? 0.10 : 0.16),
+            baseColor,
+          )
+        : baseColor;
+
     // 边线层级：选中 > 今日 > 无活动发丝内框 > 无
     Color? borderColor;
     var borderWidth = 0.0;
@@ -1119,21 +1129,19 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
           curve: Curves.easeOutBack,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: baseColor,
+              // 同时设置 `color` 与 `gradient` 时 Flutter 会忽略 `color`：
+              // 有渐变就只给渐变，避免透明渐变吃掉青瓷底色。
+              color: hasSheen ? null : baseColor,
               borderRadius: BorderRadius.all(Radius.circular(radius)),
               border: borderWidth == 0
                   ? null
                   : Border.all(color: borderColor!, width: borderWidth),
               // Level 3–4 只加极轻顶部柔光，不做廉价外发光。
-              gradient: inRange && level >= 3
+              gradient: hasSheen
                   ? LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white
-                            .withValues(alpha: isDarkMode ? 0.10 : 0.16),
-                        Colors.transparent,
-                      ],
+                      colors: [sheenColor, baseColor],
                     )
                   : null,
             ),
