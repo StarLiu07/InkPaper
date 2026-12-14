@@ -146,6 +146,53 @@ Finder _cellTooltip(String dayLabel, String countText) =>
 
 DateTime _day(DateTime date) => DateTime(date.year, date.month, date.day);
 
+/// 区间内各活跃档位的青瓷印泥配色（与 `heatmap.dart` 色阶保持一致）。
+/// 档位由「当日条数 / 区间内单日峰值」决定，这里固定峰值 = 8：
+/// 0 条 → 档 0，1 条 → 档 1，2 条 → 档 2，4 条 → 档 3，8 条 → 档 4。
+const _lightLevelColors = <Color>[
+  Color(0xFFEAE7DE),
+  Color(0xFFD0ECE2),
+  Color(0xFF96D4BF),
+  Color(0xFF54B396),
+  Color(0xFF2C9678),
+];
+
+const _darkLevelColors = <Color>[
+  Color(0xFF232927),
+  Color(0xFF1A3A30),
+  Color(0xFF225747),
+  Color(0xFF2E7E66),
+  Color(0xFF5DB79F),
+];
+
+/// 取指定日期热力格的底色装饰；格子最外层的 DecoratedBox 才是填充本体。
+BoxDecoration _cellDecoration(
+  WidgetTester tester,
+  String dayLabel,
+  String countText,
+) {
+  final tooltip = _cellTooltip(dayLabel, countText);
+  expect(tooltip, findsOneWidget);
+  final boxes = find.descendant(
+    of: tooltip,
+    matching: find.byType(DecoratedBox),
+  );
+  expect(boxes, findsWidgets);
+  return tester.widget<DecoratedBox>(boxes.first).decoration as BoxDecoration;
+}
+
+/// 热力格落到最底部时真正可见的填充色：有渐变时由最末色标决定，
+/// 一旦末色标是透明的，格子底色就被透明渐变冲淡成纸白。
+Color _cellResolvedFill(BoxDecoration decoration) {
+  final gradient = decoration.gradient;
+  if (gradient is LinearGradient) {
+    return gradient.colors.last;
+  }
+  final color = decoration.color;
+  expect(color, isNotNull, reason: '热力格必须渲染出可见底色');
+  return color!;
+}
+
 Note _note({
   required String id,
   required String content,
@@ -618,6 +665,66 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(counted.reads, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HM-11 亮 / 深色主题下 Level 0–4 热力格呈现真实底色', (tester) async {
+    // 区间内单日峰值 = 8，覆盖 0 / 1 / 2 / 3 / 4 全部档位。
+    final dates = <int, DateTime>{
+      0: DateTime(today.year, today.month - 2, 18),
+      1: DateTime(today.year, today.month - 2, 10),
+      2: DateTime(today.year, today.month - 2, 12),
+      3: DateTime(today.year, today.month - 2, 14),
+      4: DateTime(today.year, today.month - 2, 16),
+    };
+    final counts = <int, int>{0: 0, 1: 1, 2: 2, 3: 4, 4: 8};
+    final notes = <Note>[
+      for (final level in [1, 2, 3, 4])
+        for (var i = 0; i < counts[level]!; i++)
+          _note(
+            id: 'l$level-$i',
+            content: 'a',
+            createdAt: dates[level]!,
+            tags: const [],
+          ),
+    ];
+    final label = DateFormat('yyyy年MM月dd日');
+
+    for (final brightness in const [Brightness.light, Brightness.dark]) {
+      final palette =
+          brightness == Brightness.light ? _lightLevelColors : _darkLevelColors;
+      await tester.pumpWidget(
+        _wrap(Heatmap(notes: notes), brightness: brightness),
+      );
+      await tester.pumpAndSettle();
+
+      for (final level in [0, 1, 2, 3, 4]) {
+        final dayLabel = label.format(dates[level]!);
+        final countText = '${counts[level]} 条笔记';
+        final decoration = _cellDecoration(tester, dayLabel, countText);
+        final fill = _cellResolvedFill(decoration);
+
+        expect(
+          fill,
+          palette[level],
+          reason: '$brightness 下 $dayLabel（Level $level）底色被透明渐变冲淡 / 变白',
+        );
+        expect(
+          fill.a,
+          1.0,
+          reason: '$brightness 下 $dayLabel（Level $level）底色不透明度必须为 1',
+        );
+        if (decoration.gradient != null) {
+          // `color` 与 `gradient` 同时设置时 Flutter 会忽略 `color`：
+          // 只在渐变里叠极轻顶部柔光，必须把 `color` 置 null，不留无效属性。
+          expect(
+            decoration.color,
+            isNull,
+            reason: '$brightness 下 $dayLabel 不应同时设置 color 与 gradient',
+          );
+        }
+      }
+    }
     expect(tester.takeException(), isNull);
   });
 }
