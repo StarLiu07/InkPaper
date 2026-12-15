@@ -2,6 +2,8 @@ package com.didichou.inkpaper
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -71,9 +73,10 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
             if (wide) "$total 条 · $activeDays 天" else "$total 条"
         )
 
+        val night = isSystemNightMode()
         val chart = when (style) {
-            WidgetChartStyle.GRID -> drawGrid(counts, todayIndex)
-            WidgetChartStyle.BAR -> drawBars(counts, todayIndex)
+            WidgetChartStyle.GRID -> drawGrid(counts, todayIndex, night)
+            WidgetChartStyle.BAR -> drawBars(counts, todayIndex, night)
         }
         views.setImageViewBitmap(R.id.inkpaper_widget_stats_chart, chart)
         views.setOnClickPendingIntent(
@@ -88,7 +91,8 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
     /// 今天那一格描边，让「今天还没写」这件事一眼可见。
     private fun drawGrid(
         counts: IntArray,
-        todayIndex: Int
+        todayIndex: Int,
+        night: Boolean
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -122,7 +126,7 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
         val todayStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = max(2f, cell * 0.09f)
-            color = Color.parseColor("#1F6B52")
+            color = todayColor(night)
         }
 
         counts.forEachIndexed { index, count ->
@@ -131,7 +135,7 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
             val left = startX + column * (cell + gap)
             val top = startY + row * (cell + gap)
             val rect = RectF(left, top, left + cell, top + cell)
-            fill.color = levelColor(count)
+            fill.color = levelColor(count, night)
             canvas.drawRoundRect(rect, radius, radius, fill)
             if (index == todayIndex) {
                 canvas.drawRoundRect(rect, radius, radius, todayStroke)
@@ -149,7 +153,7 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
 
     /// 柱状：天数多的时候一根柱子只有十几像素，所以不画圆角也不画描边，
     /// 高度按当周/当月最大值归一。
-    private fun drawBars(counts: IntArray, todayIndex: Int): Bitmap {
+    private fun drawBars(counts: IntArray, todayIndex: Int, night: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (counts.isEmpty()) return bitmap
@@ -171,9 +175,9 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
             }
             val top = bitmapHeight - height
             paint.color = if (index == todayIndex && count > 0) {
-                Color.parseColor("#1F6B52")
+                todayColor(night)
             } else {
-                levelColor(count)
+                levelColor(count, night)
             }
             val rect = RectF(left, top, left + barWidth, bitmapHeight.toFloat())
             canvas.drawRoundRect(rect, radius, radius, paint)
@@ -181,15 +185,43 @@ abstract class BaseStatsWidgetProvider : BaseInkPaperWidgetProvider() {
         return bitmap
     }
 
-    /// 五档色阶，和应用内热力图同一套绿：0 条是最浅的底格。
-    /// 底格不能照搬应用里的 #EBEDF0——组件卡片是 78% 白，那个灰在白底上等于隐形，
-    /// 整面格子墙会看起来像没渲染出来。这里加深到 #DCE2DF，既保留「空」的观感又能看见。
-    private fun levelColor(count: Int): Int = when {
-        count <= 0 -> Color.parseColor("#DCE2DF")
-        count == 1 -> Color.parseColor("#C3DED4")
-        count == 2 -> Color.parseColor("#8FC7B2")
-        count <= 4 -> Color.parseColor("#5CAE90")
-        else -> Color.parseColor("#2C9678")
+    /// 五档色阶，和应用内热力图同一套青瓷绿；深色模式切到深墨底上的亮青瓷色阶。
+    private fun levelColor(count: Int, night: Boolean): Int {
+        val palette = if (night) NIGHT_LEVEL_COLORS else LIGHT_LEVEL_COLORS
+        return when {
+            count <= 0 -> palette[0]
+            count == 1 -> palette[1]
+            count == 2 -> palette[2]
+            count <= 4 -> palette[3]
+            else -> palette[4]
+        }
+    }
+
+    private fun todayColor(night: Boolean): Int =
+        if (night) NIGHT_TODAY_COLOR else LIGHT_TODAY_COLOR
+
+    /// App 进程主题可能与系统不一致，统计热力图必须以系统明暗为准。
+    private fun isSystemNightMode(): Boolean =
+        (Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    private companion object {
+        val LIGHT_LEVEL_COLORS = intArrayOf(
+            Color.parseColor("#DCE2DF"),
+            Color.parseColor("#C3DED4"),
+            Color.parseColor("#8FC7B2"),
+            Color.parseColor("#5CAE90"),
+            Color.parseColor("#2C9678")
+        )
+        val NIGHT_LEVEL_COLORS = intArrayOf(
+            Color.parseColor("#2B3532"),
+            Color.parseColor("#295247"),
+            Color.parseColor("#377863"),
+            Color.parseColor("#4FA588"),
+            Color.parseColor("#79D6B4")
+        )
+        val LIGHT_TODAY_COLOR = Color.parseColor("#1F6B52")
+        val NIGHT_TODAY_COLOR = Color.parseColor("#B8F2DE")
     }
 }
 

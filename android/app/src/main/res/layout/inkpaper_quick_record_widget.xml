@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 快速记录 · 2×2（带语音）。
-     对应 flomo 的「快速记录 · 2×2」：上格写字、下格说话，两块都是热区。
-     语音那块走 inkpaper://quick-note?voice=1，编辑态起来后直接开始录音
-     （编辑器本来就有 startWithSpeech，不需要另开一套录音链路）。 -->
+<!-- 快速记录 · 2×2（带语音）：B4 通透外框 + 上格青瓷主按钮（带今日条数副文案）
+     + 下格高实度浮岛语音热区。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/inkpaper_widget_glass_root"
     android:layout_width="match_parent"
@@ -21,16 +19,17 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="9dp">
+        android:padding="8dp">
 
         <LinearLayout
             android:id="@+id/inkpaper_widget_record_text"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="@drawable/inkpaper_widget_chip"
+            android:background="@drawable/inkpaper_widget_primary_button"
             android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:padding="4dp">
 
             <ImageView
                 android:layout_width="20dp"
@@ -38,31 +37,43 @@
                 android:contentDescription="@null"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_compose"
-                android:tint="@color/inkpaper_widget_accent" />
+                android:tint="@color/inkpaper_widget_primary_fg" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="3dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="记一条"
-                android:textColor="@color/inkpaper_widget_accent"
-                android:textSize="12sp" />
+                android:textColor="@color/inkpaper_widget_primary_fg"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/inkpaper_widget_record_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="今日 0 条"
+                android:textColor="@color/inkpaper_widget_primary_sub"
+                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/inkpaper_widget_record_voice"
             android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:layout_marginTop="8dp"
+            android:layout_height="36dp"
+            android:layout_marginTop="7dp"
             android:background="@drawable/inkpaper_widget_chip"
             android:gravity="center"
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="15dp"
-                android:layout_height="15dp"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
                 android:contentDescription="@null"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_mic"
@@ -75,9 +86,9 @@
                 android:layout_marginStart="6dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="说一句"
+                android:text="语音速记"
                 android:textColor="@color/inkpaper_widget_accent"
-                android:textSize="12.5sp" />
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

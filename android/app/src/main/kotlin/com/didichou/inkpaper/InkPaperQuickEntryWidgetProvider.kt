@@ -6,10 +6,9 @@ import android.widget.RemoteViews
 
 /// 快捷入口 · 2×2：记一条 / 随机回顾 / 两个最常用标签。
 ///
-/// 为什么不是 flomo 那套「新建 / 搜索 / 回顾 / 标签」：搜索与标签首页在
-/// InkPaper 里没有可直达的深链，硬塞就是两个点了没反应的死按钮。
-/// 换成「两个最常用标签」既保留 2×2 的四个热区，又每个都真能点到东西；
-/// 没有标签数据时这两个退化成打开 App，不会空着。
+/// 四个热区都是带 18dp 矢量图标和文字的 LinearLayout；标签文案去掉 `#`
+/// 前缀呈现干净标签名。没有标签数据时左下退化为「语音记」，右下退化为
+/// 「全部笔记」，绝不出现空块或两个毫无区分的图标。
 class InkPaperQuickEntryWidgetProvider : BaseInkPaperWidgetProvider() {
     override fun updateWidget(
         context: Context,
@@ -27,38 +26,89 @@ class InkPaperQuickEntryWidgetProvider : BaseInkPaperWidgetProvider() {
         )
 
         val quickTags = snapshot(context)?.optJSONArray("quickTags")
-        val slots = intArrayOf(
-            R.id.inkpaper_widget_entry_tag_1,
-            R.id.inkpaper_widget_entry_tag_2
+        bindTagSlot(
+            context = context,
+            views = views,
+            index = 0,
+            quickTags = quickTags,
+            slotId = R.id.inkpaper_widget_entry_tag_1,
+            iconId = R.id.inkpaper_widget_entry_tag_1_icon,
+            labelId = R.id.inkpaper_widget_entry_tag_1_label,
+            requestCode = 72,
+            fallbackLabel = "语音记",
+            fallbackIcon = R.drawable.ic_widget_mic,
+            fallbackDescription = "语音记",
+            fallbackDeepLink = "inkpaper://quick-note?voice=1"
         )
-        for (index in slots.indices) {
-            val tag = quickTags?.optString(index)?.trim().orEmpty()
-            if (tag.isBlank()) {
-                // 没有标签数据时不隐藏格子（会挖掉一块），改成打开 App
-                views.setContentDescription(slots[index], "打开 InkPaper")
-                views.setOnClickPendingIntent(
-                    slots[index],
-                    launchAppPendingIntent(context, 72 + index)
-                )
-            } else {
-                views.setContentDescription(slots[index], "标签 #$tag")
-                views.setOnClickPendingIntent(
-                    slots[index],
-                    deepLinkPendingIntent(
-                        context,
-                        "inkpaper://tag/${android.net.Uri.encode(tag)}",
-                        72 + index
-                    )
-                )
-            }
-        }
+        bindTagSlot(
+            context = context,
+            views = views,
+            index = 1,
+            quickTags = quickTags,
+            slotId = R.id.inkpaper_widget_entry_tag_2,
+            iconId = R.id.inkpaper_widget_entry_tag_2_icon,
+            labelId = R.id.inkpaper_widget_entry_tag_2_label,
+            requestCode = 73,
+            fallbackLabel = "全部笔记",
+            fallbackIcon = R.drawable.ic_widget_card,
+            fallbackDescription = "全部笔记",
+            fallbackDeepLink = null
+        )
 
         applyGlassBackground(context, views)
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
+
+    private fun bindTagSlot(
+        context: Context,
+        views: RemoteViews,
+        index: Int,
+        quickTags: org.json.JSONArray?,
+        slotId: Int,
+        iconId: Int,
+        labelId: Int,
+        requestCode: Int,
+        fallbackLabel: String,
+        fallbackIcon: Int,
+        fallbackDescription: String,
+        fallbackDeepLink: String?
+    ) {
+        val tag = quickTags
+            ?.optString(index)
+            ?.trim()
+            ?.trimStart('#')
+            ?.trim()
+            .orEmpty()
+        if (tag.isBlank()) {
+            views.setTextViewText(labelId, fallbackLabel)
+            views.setImageViewResource(iconId, fallbackIcon)
+            views.setContentDescription(slotId, fallbackDescription)
+            views.setOnClickPendingIntent(
+                slotId,
+                if (fallbackDeepLink != null) {
+                    deepLinkPendingIntent(context, fallbackDeepLink, requestCode)
+                } else {
+                    launchAppPendingIntent(context, requestCode)
+                }
+            )
+            return
+        }
+
+        views.setTextViewText(labelId, tag)
+        views.setImageViewResource(iconId, R.drawable.ic_widget_card)
+        views.setContentDescription(slotId, "标签 $tag")
+        views.setOnClickPendingIntent(
+            slotId,
+            deepLinkPendingIntent(
+                context,
+                "inkpaper://tag/${android.net.Uri.encode(tag)}",
+                requestCode
+            )
+        )
+    }
 }
 
-/// 快速记录 · 4×1 细条：整条都是热区，点一下进编辑。
+/// 快速记录 · 4×1 细条：整条点击进编辑，右侧独立语音按钮进语音速记。
 class InkPaperQuickRecordBarWidgetProvider : BaseInkPaperWidgetProvider() {
     override fun updateWidget(
         context: Context,
@@ -75,7 +125,10 @@ class InkPaperQuickRecordBarWidgetProvider : BaseInkPaperWidgetProvider() {
             R.id.inkpaper_widget_glass_root,
             deepLinkPendingIntent(context, "inkpaper://quick-note", 75)
         )
-        applyGlassBackground(context, views)
+        views.setOnClickPendingIntent(
+            R.id.inkpaper_widget_bar_mic,
+            deepLinkPendingIntent(context, "inkpaper://quick-note?voice=1", 76)
+        )
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 }

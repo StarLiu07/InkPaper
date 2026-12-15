@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- B4 内层高实度圆角浮岛：圆角 14dp = 外壳 22dp − 8dp 内边距，形成同心圆角 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/inkpaper_widget_panel_bg" />
+            <corners android:radius="14dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <stroke
+                android:width="1dp"
+                android:color="@color/inkpaper_widget_surface_border" />
+            <corners android:radius="14dp" />
+        </shape>
+    </item>
+</layer-list>

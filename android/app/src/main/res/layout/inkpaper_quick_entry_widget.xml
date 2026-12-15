@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 快捷入口 · 2×2。
-     对应 flomo 的「快捷入口」：四个常去的动作摆成 2×2，点一下直达。
-     RemoteViews 不能用普通 View 当热区，所以四个格子都是 ImageButton
-     （图标 + contentDescription，文案交给系统无障碍朗读）。 -->
+<!-- 快捷入口 · 2×2：B4 悬浮双层透外框 + 4 个带 18dp 矢量图标与文字的
+     LinearLayout 热区（记一条 / 回顾 / 两个常用标签）。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/inkpaper_widget_glass_root"
     android:layout_width="match_parent"
@@ -21,7 +19,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="9dp">
+        android:padding="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -29,65 +27,145 @@
             android:layout_weight="1"
             android:orientation="horizontal">
 
-            <ImageButton
+            <LinearLayout
                 android:id="@+id/inkpaper_widget_entry_compose"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="7dp"
                 android:layout_weight="1"
-                android:background="@drawable/inkpaper_widget_chip"
+                android:background="@drawable/inkpaper_widget_primary_button"
                 android:contentDescription="记一条"
-                android:padding="12dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_compose"
-                android:tint="@color/inkpaper_widget_accent" />
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="4dp">
 
-            <ImageButton
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_compose"
+                    android:tint="@color/inkpaper_widget_primary_fg" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="记一条"
+                    android:textColor="@color/inkpaper_widget_primary_fg"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/inkpaper_widget_entry_review"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/inkpaper_widget_chip"
-                android:contentDescription="随机回顾"
-                android:padding="12dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_review"
-                android:tint="@color/inkpaper_widget_accent" />
+                android:contentDescription="回顾"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="4dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_review"
+                    android:tint="@color/inkpaper_widget_accent" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="回顾"
+                    android:textColor="@color/inkpaper_widget_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="7dp"
             android:layout_weight="1"
             android:orientation="horizontal">
 
-            <ImageButton
+            <LinearLayout
                 android:id="@+id/inkpaper_widget_entry_tag_1"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="7dp"
                 android:layout_weight="1"
                 android:background="@drawable/inkpaper_widget_chip"
                 android:contentDescription="常用标签"
-                android:padding="12dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_tag"
-                android:tint="@color/inkpaper_widget_accent" />
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="4dp">
 
-            <ImageButton
+                <ImageView
+                    android:id="@+id/inkpaper_widget_entry_tag_1_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_card"
+                    android:tint="@color/inkpaper_widget_muted" />
+
+                <TextView
+                    android:id="@+id/inkpaper_widget_entry_tag_1_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="灵感"
+                    android:textColor="@color/inkpaper_widget_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/inkpaper_widget_entry_tag_2"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/inkpaper_widget_chip"
                 android:contentDescription="常用标签"
-                android:padding="12dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_tag"
-                android:tint="@color/inkpaper_widget_accent" />
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="4dp">
+
+                <ImageView
+                    android:id="@+id/inkpaper_widget_entry_tag_2_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_card"
+                    android:tint="@color/inkpaper_widget_muted" />
+
+                <TextView
+                    android:id="@+id/inkpaper_widget_entry_tag_2_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="读书"
+                    android:textColor="@color/inkpaper_widget_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
