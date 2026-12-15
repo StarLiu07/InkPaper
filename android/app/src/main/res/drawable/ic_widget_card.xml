@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T3 索引卡片：圆角卡片盒 + 顶部索引凸耳 + 卡内两行横线。24dp 网格、1.8dp 描边。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7,6 L17,6 A3,3 0 0,1 20,9 L20,16 A3,3 0 0,1 17,19 L7,19 A3,3 0 0,1 4,16 L4,9 A3,3 0 0,1 7,6 Z"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,6 L8,5 A1.5,1.5 0 0,1 9.5,3.5 L14.5,3.5 A1.5,1.5 0 0,1 16,5 L16,6"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,11.5 L16,11.5 M8,15 L13,15"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+</vector>

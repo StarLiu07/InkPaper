@@ -6,6 +6,8 @@
     android:initialLayout="@layout/inkpaper_quick_record_bar_widget"
     android:minWidth="250dp"
     android:minHeight="40dp"
+    android:minResizeWidth="250dp"
+    android:minResizeHeight="40dp"
     android:previewImage="@drawable/preview_quick_record_bar"
     android:previewLayout="@layout/inkpaper_quick_record_bar_widget"
     android:resizeMode="horizontal"
