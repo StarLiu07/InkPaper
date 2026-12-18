@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// - 深色模式覆盖 B4 核心 Token；
 /// - 快捷入口 2×2 使用 T3 索引卡片图标与 4 个带文字的 LinearLayout 热区；
 /// - 2×2 组件尺寸声明与 4×1 细条高度符合 HyperOS 比例；
-/// - 三个重构过的 Kotlin Provider 引用的 `R.id` / `R.drawable` 全部真实存在。
+/// - 重构过的 Kotlin Provider 引用的 `R.id` / `R.drawable` / `R.layout` 全部真实存在。
 const String _resRoot = 'android/app/src/main/res';
 const String _kotlinRoot = 'android/app/src/main/kotlin/com/didichou/inkpaper';
 
@@ -363,6 +363,8 @@ void main() {
       'inkpaper_widget_muted',
       'inkpaper_widget_brand',
       'inkpaper_widget_accent',
+      'inkpaper_widget_checkbox_border',
+      'inkpaper_widget_todo_done',
     ];
     for (final token in requiredTokens) {
       expect(
@@ -470,23 +472,29 @@ void main() {
     expect(squareCount, greaterThanOrEqualTo(5));
   });
 
-  test('B4-06 三个 Kotlin Provider 引用的资源全部存在', () {
+  test('B4-06 Kotlin Provider 引用的资源全部存在', () {
     final layoutIds = _layoutIds();
     final drawables = _resourceNamesIn('drawable');
+    final layouts = _resourceNamesIn('layout');
     final providerFiles = <String>[
       'InkPaperQuickEntryWidgetProvider.kt',
       'InkPaperQuickRecordWidgetProvider.kt',
       'InkPaperStatsWidgetProvider.kt',
+      'InkPaperPinnedWidgetProvider.kt',
     ];
     final missing = <String>[];
-    final refPattern = RegExp(r'R\.(id|drawable)\.([A-Za-z0-9_]+)');
+    final refPattern = RegExp(r'R\.(id|drawable|layout)\.([A-Za-z0-9_]+)');
     for (final provider in providerFiles) {
       final source = _file('$_kotlinRoot/$provider').readAsStringSync();
       for (final match in refPattern.allMatches(source)) {
         final kind = match.group(1)!;
         final name = match.group(2)!;
-        final exists =
-            kind == 'id' ? layoutIds.contains(name) : drawables.contains(name);
+        final exists = switch (kind) {
+          'id' => layoutIds.contains(name),
+          'drawable' => drawables.contains(name),
+          'layout' => layouts.contains(name),
+          _ => false,
+        };
         if (!exists) {
           missing.add('$provider: R.$kind.$name');
         }
@@ -496,6 +504,138 @@ void main() {
       missing,
       isEmpty,
       reason: 'Provider 引用了不存在的资源:\n${missing.join('\n')}',
+    );
+  });
+
+  test('B4-08 置顶组件两档布局均含可滚动列表与待办标题/进度', () {
+    for (final name in <String>[
+      'inkpaper_pinned_widget_large.xml',
+      'inkpaper_pinned_widget_compact.xml',
+    ]) {
+      final root = parseXml(_file('$_resRoot/layout/$name').readAsStringSync());
+      final nodes = <TestXmlNode>[root, ...root.descendants()].toList();
+      final byId = <String, TestXmlNode>{};
+      for (final node in nodes) {
+        final id = node.attributes['android:id'];
+        if (id != null && id.startsWith('@+id/')) {
+          byId[id.substring(5)] = node;
+        }
+      }
+      expect(
+        byId['inkpaper_widget_pinned_list'],
+        isNotNull,
+        reason: '$name 缺少置顶列表 ListView',
+      );
+      expect(
+        byId['inkpaper_widget_pinned_list']!.tag,
+        'ListView',
+        reason: '$name 的置顶列表必须是 ListView',
+      );
+      expect(
+        byId['inkpaper_widget_pinned_title'],
+        isNotNull,
+        reason: '$name 缺少待办标题视图',
+      );
+      expect(
+        byId['inkpaper_widget_pinned_progress'],
+        isNotNull,
+        reason: '$name 缺少待办进度视图',
+      );
+    }
+  });
+
+  test('B4-09 AndroidManifest 注册置顶列表的 RemoteViewsService', () {
+    final root = parseXml(
+      _file('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+    );
+    final services =
+        root.descendants().where((node) => node.tag == 'service').where((node) {
+      final name = node.attributes['android:name'] ?? '';
+      return name.endsWith('InkPaperPinnedListService');
+    }).toList();
+    expect(services, hasLength(1));
+    final service = services.single;
+    expect(
+      service.attributes['android:permission'],
+      'android.permission.BIND_REMOTEVIEWS',
+    );
+    expect(service.attributes['android:exported'], 'false');
+  });
+
+  test('B4-10 置顶待办行布局与私有切换广播接收器契约', () {
+    final layouts = _resourceNamesIn('layout');
+    const rowLayouts = <String, List<String>>{
+      'inkpaper_widget_pinned_todo_row_large': <String>[
+        '@drawable/ic_widget_checkbox_unchecked',
+        '@color/inkpaper_widget_text',
+      ],
+      'inkpaper_widget_pinned_todo_row_compact': <String>[
+        '@drawable/ic_widget_checkbox_unchecked',
+        '@color/inkpaper_widget_text',
+      ],
+      'inkpaper_widget_pinned_todo_done_row_large': <String>[
+        '@drawable/ic_widget_checkbox_checked',
+        '@color/inkpaper_widget_todo_done',
+      ],
+      'inkpaper_widget_pinned_todo_done_row_compact': <String>[
+        '@drawable/ic_widget_checkbox_checked',
+        '@color/inkpaper_widget_todo_done',
+      ],
+      'inkpaper_widget_pinned_text_row_large': <String>[
+        '@color/inkpaper_widget_text',
+      ],
+      'inkpaper_widget_pinned_text_row_compact': <String>[
+        '@color/inkpaper_widget_text',
+      ],
+    };
+    for (final entry in rowLayouts.entries) {
+      final name = entry.key;
+      expect(layouts.contains(name), isTrue, reason: '缺少行布局 $name');
+      final source = _file('$_resRoot/layout/$name.xml').readAsStringSync();
+      for (final token in entry.value) {
+        expect(
+          source.contains(token),
+          isTrue,
+          reason: '$name.xml 缺少资源引用 $token',
+        );
+      }
+      final root = parseXml(source);
+      expect(
+        root.attributes['android:id'],
+        '@+id/inkpaper_widget_pinned_row',
+        reason: '$name.xml 根容器缺少行点击 id',
+      );
+      final rowText = root
+          .descendants()
+          .where(
+            (node) =>
+                node.attributes['android:id'] ==
+                '@+id/inkpaper_widget_pinned_row_text',
+          )
+          .toList();
+      expect(rowText, hasLength(1), reason: '$name.xml 缺少行文本视图');
+    }
+
+    final manifest = parseXml(
+      _file('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+    );
+    final toggleReceivers = manifest
+        .descendants()
+        .where((node) => node.tag == 'receiver')
+        .where((node) {
+      final name = node.attributes['android:name'] ?? '';
+      return name == '.InkPaperPinnedTodoToggleReceiver' ||
+          name.endsWith('.InkPaperPinnedTodoToggleReceiver');
+    }).toList();
+    expect(
+      toggleReceivers,
+      hasLength(1),
+      reason: 'AndroidManifest 缺少私有待办切换广播接收器',
+    );
+    expect(
+      toggleReceivers.single.attributes['android:exported'],
+      'false',
+      reason: '待办切换广播接收器必须不对外导出',
     );
   });
 

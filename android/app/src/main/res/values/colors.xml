@@ -30,6 +30,8 @@
     <color name="inkpaper_widget_muted">#44504B</color>
     <color name="inkpaper_widget_brand">#8F44504B</color>
     <color name="inkpaper_widget_accent">#1E7E62</color>
+    <color name="inkpaper_widget_checkbox_border">#7844504B</color>
+    <color name="inkpaper_widget_todo_done">#8C44504B</color>
 
     <color name="inkpaper_widget_highlight_start">#2EFFFFFF</color>
     <color name="inkpaper_widget_highlight_end">#00FFFFFF</color>
