@@ -253,4 +253,194 @@ void main() {
       expect(buildFromRows(rows)['quickTags'], expected);
     });
   });
+
+  group('WidgetSnapshotService · 置顶待办快照', () {
+    test('WS-S12 置顶待办输出结构化清单、统计与标题', () {
+      final now = DateTime.now();
+      final snapshot = build(<Note>[
+        note(
+          id: 'pinned-todo',
+          isPinned: true,
+          createdAt: now,
+          content: '# 今日计划\n\n'
+              '- [x] **已完成** [文档](https://example.com)\n'
+              '- [ ] 待办 `代码` ~~旧~~ __重点__\n'
+              '\n#计划 #发布',
+        ),
+      ]);
+
+      final pinned = asMap(snapshot['pinnedNote']);
+      final todos = (pinned['todos']! as List<Object?>)
+          .map(asMap)
+          .toList(growable: false);
+
+      expect(todos, hasLength(2));
+      expect(todos[0], <String, Object?>{
+        'line': 3,
+        'checked': false,
+        'text': '待办 代码 旧 重点',
+      });
+      expect(todos[1], <String, Object?>{
+        'line': 2,
+        'checked': true,
+        'text': '已完成 文档',
+      });
+      expect(pinned['todoStats'], <String, int>{
+        'total': 2,
+        'completed': 1,
+        'pending': 1,
+      });
+      expect(pinned['title'], '今日计划');
+    });
+
+    test('WS-S13 标题跳过空行、图片、纯标签与围栏，无待办时为空', () {
+      final now = DateTime.now();
+      final withTitle = asMap(
+        build(<Note>[
+          note(
+            id: 'title-pinned',
+            isPinned: true,
+            createdAt: now,
+            content: '\n![图](https://example.com/a.png)\n\n'
+                '#标签 #另一个\n\n> ## 真实标题 #计划\n'
+                '- [ ] 待办',
+          ),
+        ])['pinnedNote'],
+      );
+      expect(withTitle['title'], '真实标题');
+
+      final noTitle = asMap(
+        build(<Note>[
+          note(
+            id: 'no-title',
+            isPinned: true,
+            createdAt: now,
+            content: '- [ ] 第一项\n- [x] 第二项',
+          ),
+        ])['pinnedNote'],
+      );
+      expect(noTitle['title'], '');
+
+      final plain = asMap(
+        build(<Note>[
+          note(
+            id: 'plain-title',
+            isPinned: true,
+            createdAt: now,
+            content: '# 普通标题\n\n正文',
+          ),
+        ])['pinnedNote'],
+      );
+      expect(plain['title'], '');
+    });
+
+    test('WS-S14 置顶多行普通笔记保留换行与列表项目符号', () {
+      final now = DateTime.now();
+      final snapshot = build(<Note>[
+        note(
+          id: 'multiline-pinned',
+          isPinned: true,
+          createdAt: now,
+          content: '# 周记\n\n'
+              '- 第一件事\n'
+              '* 第二件事\n'
+              '+ 第三件事\n\n'
+              '**加粗**和[链接](https://example.com)与`代码`',
+        ),
+      ]);
+
+      final pinned = asMap(snapshot['pinnedNote']);
+      const expected = '周记\n\n'
+          '• 第一件事\n'
+          '• 第二件事\n'
+          '• 第三件事\n\n'
+          '加粗和链接与代码';
+      expect(pinned['preview'], expected);
+      expect(pinned['previewLong'], expected);
+      expect(pinned['title'], '');
+      expect(pinned['todos'], isEmpty);
+      expect(pinned['todoStats'], <String, int>{
+        'total': 0,
+        'completed': 0,
+        'pending': 0,
+      });
+
+      final todoPinned = asMap(
+        build(<Note>[
+          note(
+            id: 'todo-fallback',
+            isPinned: true,
+            createdAt: now,
+            content: '- [ ] 未完成\n- [x] 已完成',
+          ),
+        ])['pinnedNote'],
+      );
+      expect(todoPinned['preview'], '☐ 未完成\n☑ 已完成');
+    });
+
+    test('WS-S15 代码块围栏内的待办行不进入清单与统计', () {
+      final now = DateTime.now();
+      final pinned = asMap(
+        build(<Note>[
+          note(
+            id: 'fenced-pinned',
+            isPinned: true,
+            createdAt: now,
+            content: '计划\n'
+                '```\n'
+                '- [ ] 代码块里的\n'
+                '- [x] 也不是待办\n'
+                '```\n'
+                '- [ ] 真正待办',
+          ),
+        ])['pinnedNote'],
+      );
+
+      final todos = (pinned['todos']! as List<Object?>)
+          .map(asMap)
+          .toList(growable: false);
+      expect(todos, hasLength(1));
+      expect(todos.single, <String, Object?>{
+        'line': 5,
+        'checked': false,
+        'text': '真正待办',
+      });
+      expect(pinned['todoStats'], <String, int>{
+        'total': 1,
+        'completed': 0,
+        'pending': 1,
+      });
+      expect(pinned['title'], '计划');
+    });
+
+    test('WS-S16 待办数组最多保留 50 条，统计仍按全量计算', () {
+      final now = DateTime.now();
+      final content = <String>[
+        for (var i = 0; i < 40; i++) '- [ ] 未完成$i',
+        for (var i = 0; i < 20; i++) '- [x] 已完成$i',
+      ].join('\n');
+      final pinned = asMap(
+        build(<Note>[
+          note(
+            id: 'many-todos',
+            isPinned: true,
+            createdAt: now,
+            content: content,
+          ),
+        ])['pinnedNote'],
+      );
+
+      final todos = (pinned['todos']! as List<Object?>)
+          .map(asMap)
+          .toList(growable: false);
+      expect(todos, hasLength(50));
+      expect(todos.first['text'], '未完成0');
+      expect(todos.last['text'], '已完成9');
+      expect(pinned['todoStats'], <String, int>{
+        'total': 60,
+        'completed': 20,
+        'pending': 40,
+      });
+    });
+  });
 }

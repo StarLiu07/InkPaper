@@ -8,8 +8,10 @@ import 'package:inkpaper/config/app_config.dart' as Config;
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/models/widget_stat_note.dart';
 import 'package:inkpaper/services/random_review_selector_service.dart';
+import 'package:inkpaper/utils/markdown_fence.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
 import 'package:inkpaper/utils/tag_input_helper.dart';
+import 'package:inkpaper/utils/tag_utils.dart';
 import 'package:inkpaper/utils/todo_parser.dart';
 
 abstract final class WidgetSnapshotService {
@@ -18,6 +20,15 @@ abstract final class WidgetSnapshotService {
   static const MethodChannel _channel = MethodChannel(_channelName);
   static Timer? _debounceTimer;
   static String? _lastSnapshotJson;
+
+  /// 原生侧直接改写了库里的笔记后，清掉内存里的快照去重缓存。
+  ///
+  /// 否则下一次构建出来的 JSON 若碰巧和 [_lastSnapshotJson] 相同（例如
+  /// Dart 内存还没同步完，先按旧内容算了一次），原生已经改过的快照会被
+  /// 直接跳过、停在旧状态。
+  static void invalidateCache() {
+    _lastSnapshotJson = null;
+  }
 
   static void scheduleUpdate({
     required List<WidgetStatNote> notes,
@@ -205,7 +216,7 @@ abstract final class WidgetSnapshotService {
           'firstWeekday': monthStart.weekday,
         },
       },
-      'pinnedNote': pinnedNote == null ? null : _noteSnapshot(pinnedNote),
+      'pinnedNote': pinnedNote == null ? null : _pinnedNoteSnapshot(pinnedNote),
       'privacyMode': false,
     };
   }
@@ -282,17 +293,29 @@ abstract final class WidgetSnapshotService {
   static Map<String, Object?> _noteSnapshot(WidgetStatNote note) {
     final visibleText =
         MemosContentHelper.previewVisibleText(note.content).trim();
-    // 坏掉的时间串只让「时间标签」留空，不该把整份快照构建打断
-    final createdAt = DateTime.tryParse(note.createdAtIso);
     final preview = visibleText.isNotEmpty
         ? _trimPreview(visibleText, 120)
         : _attachmentPreview(note);
+    return _noteSnapshotWithPreview(
+      note,
+      preview: preview,
+      // 4×4 大尺寸（置顶 / 回顾）用更长的一段，120 字在 4×4 里只够铺两行。
+      previewLong:
+          visibleText.isNotEmpty ? _trimPreview(visibleText, 400) : preview,
+    );
+  }
+
+  static Map<String, Object?> _noteSnapshotWithPreview(
+    WidgetStatNote note, {
+    required String preview,
+    required String previewLong,
+  }) {
+    // 坏掉的时间串只让「时间标签」留空，不该把整份快照构建打断
+    final createdAt = DateTime.tryParse(note.createdAtIso);
     return <String, Object?>{
       'id': note.id,
       'preview': preview,
-      // 4×4 大尺寸（置顶 / 回顾）用更长的一段，120 字在 4×4 里只够铺两行。
-      'previewLong':
-          visibleText.isNotEmpty ? _trimPreview(visibleText, 400) : preview,
+      'previewLong': previewLong,
       'tags': note.tags.take(3).toList(),
       // 这三个字段是原样透传数据库里的 ISO 串：`Note` 那条路是
       // `DateTime.parse(串).toIso8601String()`，格式化再解析回来是恒等变换，
@@ -308,6 +331,226 @@ abstract final class WidgetSnapshotService {
       'updatedAt': note.updatedAtIso,
       'displayTime': note.displayTimeIso,
     };
+  }
+
+  /// 置顶卡片的专用快照：在原有字段基础上补充结构化待办、统计与标题。
+  static Map<String, Object?> _pinnedNoteSnapshot(WidgetStatNote note) {
+    final parsedTodos = TodoParser.parseTodos(note.content);
+    final completedCount = parsedTodos.where((todo) => todo.checked).length;
+    final todoStats = <String, int>{
+      'total': parsedTodos.length,
+      'completed': completedCount,
+      'pending': parsedTodos.length - completedCount,
+    };
+    final orderedTodos = <TodoItem>[
+      ...parsedTodos.where((todo) => !todo.checked),
+      ...parsedTodos.where((todo) => todo.checked),
+    ];
+    final todos = <Map<String, Object?>>[
+      for (final todo in orderedTodos.take(50))
+        <String, Object?>{
+          'line': todo.lineNumber,
+          'checked': todo.checked,
+          'text': _cleanTodoText(todo.text),
+        },
+    ];
+    final title = parsedTodos.isEmpty
+        ? ''
+        : _extractPinnedTitle(note.content, parsedTodos.first.lineNumber);
+    final previewBody = _formatPinnedBody(note.content, 240);
+    final previewLongBody = _formatPinnedBody(note.content, 800);
+    final fallbackPreview = _attachmentPreview(note);
+    final preview = previewBody.isNotEmpty ? previewBody : fallbackPreview;
+    final previewLong =
+        previewLongBody.isNotEmpty ? previewLongBody : fallbackPreview;
+    return <String, Object?>{
+      ..._noteSnapshotWithPreview(
+        note,
+        preview: preview,
+        previewLong: previewLong,
+      ),
+      'title': title,
+      'todos': todos,
+      'todoStats': todoStats,
+    };
+  }
+
+  static final RegExp _pinnedTodoLine = RegExp(
+    r'^(?:[-*+]|\d{1,9}[.)])\s+\[([ xX])\]\s+(.*)$',
+  );
+  static final RegExp _pinnedBulletLine = RegExp(r'^[-*+]\s+(.+)$');
+  static final RegExp _headingPrefix = RegExp(r'^#{1,6}\s+');
+  static final RegExp _quotePrefix = RegExp(r'^>\s*');
+  static final RegExp _horizontalSpace = RegExp(r'[ \t]+');
+  static final RegExp _threeNewlines = RegExp(r'\n{3,}');
+  static final RegExp _whitespace = RegExp(r'\s+');
+  static final RegExp _markdownLink = RegExp(r'(?<!!)\[([^\]]*)\]\([^)]*\)');
+  static final RegExp _boldStar = RegExp(r'\*\*(.+?)\*\*');
+  static final RegExp _boldUnderscore = RegExp('__(.+?)__');
+  static final RegExp _strikethrough = RegExp('~~(.+?)~~');
+  static final RegExp _inlineCode = RegExp('`([^`]+)`');
+
+  /// 置顶正文的纯文本预览：保留真实换行，不再把多行压成一行。
+  static String _formatPinnedBody(String content, int maxLength) {
+    final withoutImages = MemosContentHelper.removeMarkdownImages(content);
+    final outLines = <String>[];
+    for (final rawLine in withoutImages.split('\n')) {
+      var line = rawLine.trim();
+      if (line.isEmpty) {
+        outLines.add('');
+        continue;
+      }
+      final todoMatch = _pinnedTodoLine.firstMatch(line);
+      if (todoMatch != null) {
+        final checked = todoMatch.group(1)!.toLowerCase() == 'x';
+        final text = _stripInlineMarkdown(todoMatch.group(2)!)
+            .replaceAll(_horizontalSpace, ' ')
+            .trim();
+        final mark = checked ? '☑' : '☐';
+        outLines.add(text.isEmpty ? mark : '$mark $text');
+        continue;
+      }
+      line = line.replaceFirst(_headingPrefix, '').trim();
+      if (line.isEmpty) {
+        outLines.add('');
+        continue;
+      }
+      final bulletMatch = _pinnedBulletLine.firstMatch(line);
+      if (bulletMatch != null) {
+        final text = _stripInlineMarkdown(bulletMatch.group(1)!)
+            .replaceAll(_horizontalSpace, ' ')
+            .trim();
+        outLines.add(text.isEmpty ? '•' : '• $text');
+        continue;
+      }
+      outLines.add(
+        _stripInlineMarkdown(line).replaceAll(_horizontalSpace, ' ').trim(),
+      );
+    }
+    var text = outLines.join('\n');
+    text = text.replaceAll(_horizontalSpace, ' ');
+    text = text.replaceAll(_threeNewlines, '\n\n');
+    text = text.trim();
+    if (text.isEmpty) {
+      return '';
+    }
+    if (text.length <= maxLength) {
+      return text;
+    }
+    return '${text.substring(0, maxLength).trimRight()}...';
+  }
+
+  static String _cleanTodoText(String text) {
+    final cleaned =
+        _stripInlineMarkdown(text).replaceAll(_whitespace, ' ').trim();
+    return cleaned.isEmpty ? text.trim() : cleaned;
+  }
+
+  static String _extractPinnedTitle(String content, int firstTodoLine) {
+    final lines = content.split('\n');
+    final fence = MarkdownFence();
+    final limit = firstTodoLine < lines.length ? firstTodoLine : lines.length;
+    for (var i = 0; i < limit; i++) {
+      final line = lines[i];
+      if (fence.consume(line)) {
+        continue;
+      }
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      final withoutImages =
+          MemosContentHelper.removeMarkdownImages(trimmed).trim();
+      if (withoutImages.isEmpty) {
+        continue;
+      }
+      if (_isPureTagLine(withoutImages)) {
+        continue;
+      }
+      final title = _cleanTitleLine(withoutImages);
+      if (title.isNotEmpty) {
+        return title;
+      }
+    }
+    return '';
+  }
+
+  static String _cleanTitleLine(String line) {
+    var result = line.trim();
+    for (var i = 0; i < 4; i++) {
+      final next = result
+          .replaceFirst(_quotePrefix, '')
+          .replaceFirst(_headingPrefix, '')
+          .trimLeft();
+      if (next == result) {
+        break;
+      }
+      result = next;
+    }
+    result = _stripInlineMarkdown(result);
+    result = _stripTrailingTags(result);
+    result = result.replaceAll(_whitespace, ' ').trim();
+    if (result.isEmpty) {
+      return '';
+    }
+    return _trimPreview(result, 24);
+  }
+
+  static String _stripTrailingTags(String text) {
+    if (!text.contains('#')) {
+      return text;
+    }
+    final matches = tagMatchesOutsideUrls(text).toList();
+    if (matches.isEmpty) {
+      return text;
+    }
+    var end = text.length;
+    for (var i = matches.length - 1; i >= 0; i--) {
+      final match = matches[i];
+      if (text.substring(match.end, end).trim().isNotEmpty) {
+        break;
+      }
+      end = match.start;
+    }
+    if (end == text.length) {
+      return text;
+    }
+    return text.substring(0, end).trimRight();
+  }
+
+  static bool _isPureTagLine(String line) {
+    if (!line.contains('#')) {
+      return false;
+    }
+    final matches = tagMatchesOutsideUrls(line).toList();
+    if (matches.isEmpty) {
+      return false;
+    }
+    final rest = StringBuffer();
+    var cursor = 0;
+    for (final match in matches) {
+      rest.write(line.substring(cursor, match.start));
+      cursor = match.end;
+    }
+    rest.write(line.substring(cursor));
+    return rest.toString().trim().isEmpty;
+  }
+
+  static String _stripInlineMarkdown(String text) {
+    var result = text;
+    for (var i = 0; i < 3; i++) {
+      final next = result
+          .replaceAllMapped(_markdownLink, (match) => match.group(1) ?? '')
+          .replaceAllMapped(_boldStar, (match) => match.group(1) ?? '')
+          .replaceAllMapped(_boldUnderscore, (match) => match.group(1) ?? '')
+          .replaceAllMapped(_strikethrough, (match) => match.group(1) ?? '')
+          .replaceAllMapped(_inlineCode, (match) => match.group(1) ?? '');
+      if (next == result) {
+        return result;
+      }
+      result = next;
+    }
+    return result;
   }
 
   static String _attachmentPreview(WidgetStatNote note) {
