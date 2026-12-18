@@ -69,10 +69,45 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   /// 用它算引用次数会随滚动条位置变化。非原则笔记不额外查库，保持空列表。
   List<Note> _allNotesSnapshot = const <Note>[];
 
+  AppProvider? _listenedProvider;
+
   @override
   void initState() {
     super.initState();
     _loadNote();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = Provider.of<AppProvider>(context, listen: false);
+    if (!identical(provider, _listenedProvider)) {
+      _listenedProvider?.removeListener(_onProviderChanged);
+      _listenedProvider = provider..addListener(_onProviderChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _listenedProvider?.removeListener(_onProviderChanged);
+    super.dispose();
+  }
+
+  void _onProviderChanged() {
+    if (!mounted) {
+      return;
+    }
+    final updated = _listenedProvider?.getNoteById(widget.noteId);
+    if (updated == null) {
+      return;
+    }
+    final current = _note;
+    if (current != null &&
+        current.content == updated.content &&
+        current.updatedAt == updated.updatedAt) {
+      return;
+    }
+    setState(() => _setNote(updated));
   }
 
   /// 统一更新笔记，并同步图片路径缓存。只能在 setState 内调用。

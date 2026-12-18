@@ -444,6 +444,12 @@ Future<void> _initializeApp() async {
       appRouter.router.go('/', extra: {'sharedContent': content});
     } else if (call.method == 'openDeepLink') {
       await deepLinks.handlePushed(call.arguments);
+    } else if (call.method == 'onWidgetNoteUpdated') {
+      final noteId =
+          call.arguments is String ? (call.arguments as String).trim() : '';
+      if (noteId.isNotEmpty) {
+        unawaited(appProvider.syncNoteFromDatabase(noteId));
+      }
     }
   });
 
@@ -666,14 +672,53 @@ class _ThemeCache {
   }
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  static const MethodChannel _platformChannel =
+      MethodChannel(Config.AppConfig.channelNativeAlarm);
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 首屏渲染完成后立即移除启动页，减少用户感知启动时间
     WidgetsBinding.instance.addPostFrameCallback((_) {
       FlutterNativeSplash.remove();
+      unawaited(_consumeWidgetMutatedNotes());
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_consumeWidgetMutatedNotes());
+    }
+  }
+
+  Future<void> _consumeWidgetMutatedNotes() async {
+    try {
+      final result = await _platformChannel.invokeMethod<Object?>(
+        'consumeWidgetMutatedNoteIds',
+      );
+      if (result is! List) {
+        return;
+      }
+      final ids = <String>[
+        for (final item in result)
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      ];
+      if (ids.isEmpty) {
+        return;
+      }
+      await widget.appProvider.syncWidgetMutatedNotes(ids);
+    } on Object catch (_) {
+      // 原生小组件通道在测试环境或旧版本上可能不存在，静默忽略。
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override

@@ -780,6 +780,73 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     }
   }
 
+  /// 从数据库增量回读一条被原生桌面小组件改写的笔记。
+  ///
+  /// 原生侧直接写 SQLite，不经过 Dart；这里按 id 取最新行，替换内存中
+  /// 已加载的那一份（不在当前分页窗口的笔记不强行插入，避免破坏分页），
+  /// 并让统计版本、标签与小组件快照跟着更新。重复调用且内容未变时幂等。
+  Future<bool> syncNoteFromDatabase(String noteId) async {
+    final id = noteId.trim();
+    if (id.isEmpty || _notesStore.pendingDeleteIds.contains(id)) {
+      return false;
+    }
+    try {
+      final latest = await _databaseService.getNoteById(id);
+      if (latest == null || !latest.isNormal) {
+        return false;
+      }
+      final index = _notesStore.notes.indexWhere((note) => note.id == id);
+      if (index != -1) {
+        final current = _notesStore.notes[index];
+        if (current.content == latest.content &&
+            current.updatedAt == latest.updatedAt) {
+          return false;
+        }
+      }
+      if (!_mounted) {
+        return false;
+      }
+      _databaseService.bumpNotesRevisionOnce();
+      _invalidateStatisticsNotes();
+
+      if (index != -1) {
+        final tags = extractTags(latest.content);
+        final updatedNote =
+            note_tags.tagsChanged(oldTags: latest.tags, newTags: tags)
+                ? latest.copyWith(tags: tags)
+                : latest;
+        _notesStore.notes[index] = updatedNote;
+        _notesStore.notes.sort(noteComparator(_getCurrentSortOrder()));
+        _refreshMediaFilterIfActive();
+        notifyListeners();
+      }
+
+      WidgetSnapshotService.invalidateCache();
+      _scheduleWidgetSnapshotUpdate(delay: Duration.zero);
+      return true;
+    } on Object catch (e) {
+      if (kDebugMode) {
+        debugPrint('AppProvider: 从数据库同步笔记失败: $e');
+      }
+      return false;
+    }
+  }
+
+  /// 批量同步原生小组件改写的笔记，自动去重并返回实际更新条数。
+  Future<int> syncWidgetMutatedNotes(Iterable<String> noteIds) async {
+    final uniqueIds = <String>{
+      for (final id in noteIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
+    var updatedCount = 0;
+    for (final id in uniqueIds) {
+      if (await syncNoteFromDatabase(id)) {
+        updatedCount++;
+      }
+    }
+    return updatedCount;
+  }
+
   // 初始化应用
   /// 🔥 单独初始化通知服务（在应用启动时立即调用）
   // 🚀 懒加载：只在需要时初始化
