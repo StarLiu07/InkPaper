@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
@@ -17,6 +18,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -112,6 +114,11 @@ class MainActivity: FlutterActivity() {
         val isImage: Boolean
     )
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        attach(this)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         
@@ -206,6 +213,9 @@ class MainActivity: FlutterActivity() {
                     val snapshot = call.argument<String>("snapshot") ?: ""
                     saveWidgetSnapshot(key, snapshot)
                     result.success(true)
+                }
+                "consumeWidgetMutatedNoteIds" -> {
+                    result.success(consumeWidgetMutatedNoteIds())
                 }
                 "checkPermissions" -> {
                     // 检查所有权限状态
@@ -328,6 +338,7 @@ class MainActivity: FlutterActivity() {
     }
 
     override fun onDestroy() {
+        detach(this)
         // 只在 Activity 真的收尾（isFinishing）时释放导入会话：旋转重建时引擎和
         // 页面都还在，会话要留给同一个页面继续用。
         // dispose() 内部按忙碌状态延后删除，不会删掉正在复制或刷新的快照。
@@ -1115,6 +1126,60 @@ class MainActivity: FlutterActivity() {
             pendingIntent.cancel()
         } catch (e: Exception) {
             ReleaseLog.printStackTrace(e)
+        }
+    }
+
+    private fun consumeWidgetMutatedNoteIds(): List<String> {
+        val prefs = getSharedPreferences(
+            BaseInkPaperWidgetProvider.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        synchronized(pinnedWidgetPrefsLock) {
+            val ids = prefs.getStringSet(
+                BasePinnedWidgetProvider.KEY_WIDGET_MUTATED_NOTE_IDS,
+                emptySet()
+            )?.sorted().orEmpty()
+            if (ids.isNotEmpty()) {
+                prefs.edit()
+                    .remove(BasePinnedWidgetProvider.KEY_WIDGET_MUTATED_NOTE_IDS)
+                    .apply()
+            }
+            return ids
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var activeInstance: WeakReference<MainActivity>? = null
+
+        private fun attach(activity: MainActivity) {
+            synchronized(this) {
+                activeInstance = WeakReference(activity)
+            }
+        }
+
+        private fun detach(activity: MainActivity) {
+            synchronized(this) {
+                if (activeInstance?.get() === activity) {
+                    activeInstance = null
+                }
+            }
+        }
+
+        /// 小组件后台改库后通知存活的 Flutter 侧；无存活实例时仅留快照变更
+        /// 与 widget_mutated_note_ids，等 Flutter 启动后主动回读。
+        fun notifyWidgetNoteMutated(noteId: String) {
+            val activity = synchronized(this) { activeInstance?.get() } ?: return
+            activity.mainHandler.post {
+                try {
+                    activity.methodChannel?.invokeMethod("onWidgetNoteUpdated", noteId)
+                } catch (e: Exception) {
+                    ReleaseLog.e(
+                        "MainActivity",
+                        "❌ 通知 Flutter 小组件待办变更失败: ${e.message}"
+                    )
+                }
+            }
         }
     }
 }

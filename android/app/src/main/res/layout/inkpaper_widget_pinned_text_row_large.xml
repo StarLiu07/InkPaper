@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 置顶普通文本行 · 4×4：不设 maxLines，随 ListView 上下滚动。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/inkpaper_widget_pinned_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/inkpaper_widget_pinned_row_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="5dp"
+        android:text="置顶笔记正文"
+        android:textColor="@color/inkpaper_widget_text"
+        android:textSize="16sp" />
+</LinearLayout>

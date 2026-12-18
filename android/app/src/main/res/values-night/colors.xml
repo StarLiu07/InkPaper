@@ -27,4 +27,6 @@
     <color name="inkpaper_widget_muted">#B6C0BA</color>
     <color name="inkpaper_widget_brand">#99B6C0BA</color>
     <color name="inkpaper_widget_accent">#68D5AF</color>
+    <color name="inkpaper_widget_checkbox_border">#80B6C0BA</color>
+    <color name="inkpaper_widget_todo_done">#80B6C0BA</color>
 </resources>

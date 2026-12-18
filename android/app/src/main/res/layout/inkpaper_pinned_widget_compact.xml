@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 置顶笔记 · 4×2：B4 双层结构，只露开头三行。 -->
+<!-- 置顶笔记 · 4×2：B4 双层结构，正文区改为可上下滚动的集合视图。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/inkpaper_widget_glass_root"
     android:layout_width="match_parent"
@@ -30,6 +30,7 @@
             android:paddingBottom="4dp">
 
             <LinearLayout
+                android:id="@+id/inkpaper_widget_pinned_header"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -54,31 +55,78 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/inkpaper_widget_pinned_time"
+                    android:id="@+id/inkpaper_widget_pinned_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="待办标题"
+                    android:textColor="@color/inkpaper_widget_text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/inkpaper_widget_pinned_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
                     android:gravity="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="2026-11-14"
                     android:textColor="@color/inkpaper_widget_muted"
                     android:textSize="10.5sp" />
+
+                <TextView
+                    android:id="@+id/inkpaper_widget_pinned_progress"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="2/6"
+                    android:textColor="@color/inkpaper_widget_accent"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/inkpaper_widget_pinned_text"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="6dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:lineSpacingExtra="3dp"
-                android:maxLines="3"
-                android:text="长按一条笔记选「置顶」，它就会固定在这里。"
-                android:textColor="@color/inkpaper_widget_text"
-                android:textSize="14.5sp" />
+                android:layout_marginTop="5dp"
+                android:layout_weight="1">
+
+                <ListView
+                    android:id="@+id/inkpaper_widget_pinned_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@android:color/transparent"
+                    android:cacheColorHint="@android:color/transparent"
+                    android:divider="@null"
+                    android:dividerHeight="0dp"
+                    android:listSelector="@android:color/transparent"
+                    android:requiresFadingEdge="none"
+                    android:scrollbars="none"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/inkpaper_widget_pinned_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:ellipsize="end"
+                    android:lineSpacingExtra="3dp"
+                    android:text="长按一条笔记选「置顶」，它就会固定在这里。"
+                    android:textColor="@color/inkpaper_widget_text"
+                    android:textSize="14.5sp"
+                    android:visibility="visible" />
+            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>
