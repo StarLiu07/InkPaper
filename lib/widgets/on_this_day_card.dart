@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/memos_content_helper.dart';
+import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
 import 'package:intl/intl.dart';
@@ -76,20 +77,21 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
-    // 卡片外观对齐列表里的笔记卡片：不用品牌绿描边，时间也是那套次级灰
+    // 卡片外观对齐列表里的笔记卡片：纯中性纸卡 + 同一档时间戳灰
     final timestampColor =
-        isDarkMode ? const Color(0xFF8E8E93) : const Color(0xFF949494);
+        isDarkMode ? AppTheme.darkTimestampColor : AppTheme.timestampColor;
     final multiple = widget.notes.length > 1;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       child: PaperSurfaceCard(
+        borderRadius: AppRadius.xl,
         padding: EdgeInsets.zero,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 6, 0),
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
               child: Row(
                 children: [
                   OnThisDayBadge(label: '那年今日', color: timestampColor),
@@ -183,19 +185,21 @@ class _OnThisDayCardState extends State<OnThisDayCard> {
     return InkWell(
       onTap: () => widget.onOpenNote(note),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               // 不 toLocal：Memos 时间字段值是本地挂钟时间（详见 formatNoteTimestamp）
               _onThisDayDateFormat.format(note.createdAt),
-              style: TextStyle(
-                fontSize: 10,
-                height: 1.1,
-                fontWeight: FontWeight.w300,
-                letterSpacing: 0.2,
-                color: timestampColor,
+              style: AppTextStyles.tabular(
+                TextStyle(
+                  fontSize: 10,
+                  height: 1.1,
+                  fontWeight: FontWeight.w300,
+                  letterSpacing: 0,
+                  color: timestampColor,
+                ),
               ),
             ),
             const SizedBox(height: 6),
@@ -318,10 +322,13 @@ class OnThisDayBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
