@@ -39,9 +39,9 @@ class AppTypography {
       displayLarge: TextStyle(
         fontSize:
             ResponsiveUtils.responsiveFontSize(context, _baseDisplayLarge),
-        fontWeight: bold,
+        fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: -0.25,
+        letterSpacing: -0.2,
         height: 1.12,
       ),
       displayMedium: TextStyle(
@@ -49,7 +49,7 @@ class AppTypography {
             ResponsiveUtils.responsiveFontSize(context, _baseDisplayMedium),
         fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.16,
       ),
       displaySmall: TextStyle(
@@ -57,7 +57,7 @@ class AppTypography {
             ResponsiveUtils.responsiveFontSize(context, _baseDisplaySmall),
         fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.22,
       ),
 
@@ -67,7 +67,7 @@ class AppTypography {
             ResponsiveUtils.responsiveFontSize(context, _baseHeadlineLarge),
         fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.25,
       ),
       headlineMedium: TextStyle(
@@ -75,7 +75,7 @@ class AppTypography {
             ResponsiveUtils.responsiveFontSize(context, _baseHeadlineMedium),
         fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.29,
       ),
       headlineSmall: TextStyle(
@@ -83,30 +83,30 @@ class AppTypography {
             ResponsiveUtils.responsiveFontSize(context, _baseHeadlineSmall),
         fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.33,
       ),
 
       // Title styles - 用于组件标题
       titleLarge: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseTitleLarge),
-        fontWeight: medium,
+        fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.27,
       ),
       titleMedium: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseTitleMedium),
-        fontWeight: medium,
+        fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.5,
       ),
       titleSmall: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseTitleSmall),
-        fontWeight: medium,
+        fontWeight: semiBold,
         color: baseColor,
-        letterSpacing: 0,
+        letterSpacing: -0.2,
         height: 1.43,
       ),
 
@@ -133,20 +133,20 @@ class AppTypography {
         height: 1.45,
       ),
 
-      // Body styles - 用于正文
+      // Body styles - 用于正文（15sp/1.60、14sp/1.55、12sp/1.45）
       bodyLarge: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseBodyLarge),
         fontWeight: regular,
         color: baseColor,
         letterSpacing: 0,
-        height: 1.55,
+        height: 1.6,
       ),
       bodyMedium: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseBodyMedium),
         fontWeight: regular,
         color: baseColor,
         letterSpacing: 0,
-        height: 1.5,
+        height: 1.55,
       ),
       bodySmall: TextStyle(
         fontSize: ResponsiveUtils.responsiveFontSize(context, _baseBodySmall),
@@ -172,9 +172,9 @@ class AppTypography {
           context,
           fontSize ?? _baseDisplayLarge,
         ),
-        fontWeight: fontWeight ?? bold,
+        fontWeight: fontWeight ?? semiBold,
         color: color,
-        letterSpacing: letterSpacing ?? -0.25,
+        letterSpacing: letterSpacing ?? -0.2,
         height: height ?? 1.12,
       );
 
@@ -193,7 +193,7 @@ class AppTypography {
         ),
         fontWeight: fontWeight ?? semiBold,
         color: color,
-        letterSpacing: letterSpacing ?? 0,
+        letterSpacing: letterSpacing ?? -0.2,
         height: height ?? 1.25,
       );
 
@@ -210,10 +210,10 @@ class AppTypography {
           context,
           fontSize ?? _baseTitleLarge,
         ),
-        fontWeight: fontWeight ?? medium,
+        fontWeight: fontWeight ?? semiBold,
         color: color,
-        letterSpacing: letterSpacing ?? 0,
-        height: height ?? 1.27,
+        letterSpacing: letterSpacing ?? -0.2,
+        height: height ?? 1.35,
       );
 
   static TextStyle getBodyStyle(
@@ -232,7 +232,7 @@ class AppTypography {
         fontWeight: fontWeight ?? regular,
         color: color,
         letterSpacing: letterSpacing ?? 0,
-        height: height ?? 1.55,
+        height: height ?? 1.6,
       );
 
   static TextStyle getLabelStyle(
@@ -251,7 +251,7 @@ class AppTypography {
         fontWeight: fontWeight ?? medium,
         color: color,
         letterSpacing: letterSpacing ?? 0,
-        height: height ?? 1.43,
+        height: height ?? 1.45,
       );
 
   // 特殊用途样式
@@ -278,7 +278,7 @@ class AppTypography {
         fontWeight: regular,
         color: color,
         letterSpacing: 0,
-        height: 1.33,
+        height: 1.45,
       );
 
   static TextStyle getOverlineStyle(

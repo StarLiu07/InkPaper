@@ -1,7 +1,7 @@
 // ============================================================
 // 🧊 Glass-Paper Design Kit · 组件测试
 //
-// 锁定全站设计底座的渲染与交互契约：素纸底纹默认不画网格线、玻璃脚手架
+// 锁定全站设计底座的渲染与交互契约：纯净画布默认不画网格线、玻璃脚手架
 // 全透明、玻璃卡片 / 胶囊 / 圆钮 / 主按钮的点击行为、长列表纸卡与分组发丝
 // 线，以及弹窗 / 对话框的统一外壳。另锁定触屏高亮契约（主题 focus / hover
 // 透明）、滚动容器用纸胶囊 [PaperPill]，以及各原语 InkWell 不吃焦点 / hover
@@ -54,7 +54,7 @@ void main() {
   });
 
   group('GlassPaperBackdrop', () {
-    testWidgets('默认不画网格线，保留素纸底与水墨晕染', (tester) async {
+    testWidgets('亮色纯净 #F5F5F7 画布，默认无网格 / 无水墨晕染', (tester) async {
       await _pump(
         tester,
         const Scaffold(body: GlassPaperBackdrop(child: Text('纸面'))),
@@ -67,10 +67,29 @@ void main() {
       expect(backdrop.gridExtent, 26);
       expect(backdrop.showAccents, isTrue);
       expect(find.text('纸面'), findsOneWidget);
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byType(GlassPaperBackdrop),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          )
+          .decoration as BoxDecoration;
+      expect(decoration.color, AppTheme.backgroundColor);
+      expect(decoration.gradient, isNull);
+      expect(
+        find.descendant(
+          of: find.byType(GlassPaperBackdrop),
+          matching: find.byType(CustomPaint),
+        ),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('暗色主题同样无异常，显式开启 showGrid 仍可绘制', (tester) async {
+    testWidgets('暗色为纯黑 OLED 画布，显式开启 showGrid 仍可绘制', (tester) async {
       await _pump(
         tester,
         const Scaffold(
@@ -84,7 +103,89 @@ void main() {
       );
       expect(backdrop.showGrid, isTrue);
       expect(backdrop.showAccents, isFalse);
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byType(GlassPaperBackdrop),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          )
+          .decoration as BoxDecoration;
+      expect(decoration.color, AppTheme.darkBackgroundColor);
+      expect(decoration.gradient, isNull);
+      expect(
+        find.descendant(
+          of: find.byType(GlassPaperBackdrop),
+          matching: find.byType(CustomPaint),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('GlassMaterial', () {
+    test('亮 / 暗与悬浮预设的 tintAmount 与折射参数', () {
+      final light = GlassMaterial.settings(isDark: false);
+      expect(light.tintAmount, 0.18);
+      expect(light.refractionHeight, 16);
+      expect(light.refractionAmount, 42);
+
+      final lightFloating = GlassMaterial.settings(
+        isDark: false,
+        floating: true,
+      );
+      expect(lightFloating.tintAmount, 0.24);
+      expect(lightFloating.refractionHeight, 16);
+      expect(lightFloating.refractionAmount, 42);
+
+      final dark = GlassMaterial.settings(isDark: true);
+      expect(dark.tintAmount, 0.22);
+      expect(dark.refractionHeight, 16);
+      expect(dark.refractionAmount, 42);
+
+      final darkFloating = GlassMaterial.settings(
+        isDark: true,
+        floating: true,
+      );
+      expect(darkFloating.tintAmount, 0.28);
+      expect(darkFloating.refractionHeight, 16);
+      expect(darkFloating.refractionAmount, 42);
+    });
+
+    test('crystalTint 为纯白低透明，celadonTint 兼容转发', () {
+      for (final isDark in <bool>[false, true]) {
+        final tint = GlassMaterial.crystalTint(isDark: isDark);
+        expect(tint.r, 1);
+        expect(tint.g, 1);
+        expect(tint.b, 1);
+        expect(tint.a, closeTo(isDark ? 0.16 : 0.10, 1e-6));
+        expect(GlassMaterial.celadonTint(isDark: isDark), tint);
+        expect(
+          GlassMaterial.celadonTint(isDark: isDark, alpha: 0.3).a,
+          closeTo(0.3, 1e-6),
+        );
+        expect(GlassMaterial.appearance(isDark: isDark).tint, tint);
+      }
+    });
+  });
+
+  group('GlassSpecular', () {
+    test('138° 镜面微高光常量与纯白低透明渐变', () {
+      expect(GlassSpecular.angleDegrees, 138);
+      expect(GlassSpecular.borderWidth, 1);
+      for (final isDark in <bool>[false, true]) {
+        final gradient = GlassSpecular.gradient(isDark: isDark);
+        for (final color in gradient.colors) {
+          expect(color.r, 1);
+          expect(color.g, 1);
+          expect(color.b, 1);
+          expect(color.a, lessThanOrEqualTo(0.78));
+        }
+        expect(gradient.colors.first.a, greaterThan(gradient.colors.last.a));
+      }
     });
   });
 
@@ -181,6 +282,23 @@ void main() {
 
       expect(find.byType(LiquidGlass), findsOneWidget);
       expect(find.byType(LiquidGlassLayer), findsOneWidget);
+      expect(
+        tester.widget<GlassPanel>(find.byType(GlassPanel)).borderRadius,
+        AppRadius.xl,
+      );
+      final glass = tester.widget<LiquidGlass>(find.byType(LiquidGlass));
+      expect(glass.clipBehavior, Clip.antiAlias);
+      expect(
+        (glass.shape as LiquidRoundedSuperellipse).borderRadius,
+        AppRadius.xl,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GlassPanel),
+          matching: find.byType(GlassSpecularBorder),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('玻璃卡'));
       expect(taps, 1);
       await tester.longPress(find.text('玻璃卡'));
@@ -228,15 +346,23 @@ void main() {
       expect(find.byType(GlassIconBadge), findsOneWidget);
       expect(find.text('视角'), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
+      final pill = tester.widget<GlassPill>(find.byType(GlassPill));
+      expect(pill.borderRadius, AppRadius.pill);
+      final glass = tester.widget<LiquidGlass>(find.byType(LiquidGlass));
+      expect(glass.appearance, isNull);
+      expect(glass.clipBehavior, Clip.antiAlias);
       expect(
-        tester.widget<LiquidGlass>(find.byType(LiquidGlass)).appearance,
-        isNull,
+        find.descendant(
+          of: find.byType(GlassPill),
+          matching: find.byType(GlassSpecularBorder),
+        ),
+        findsOneWidget,
       );
       await tester.tap(find.text('视角'));
       expect(taps, 1);
     });
 
-    testWidgets('selected 叠一层更浓的青瓷 tint', (tester) async {
+    testWidgets('selected 叠一层更浓的 crystal tint', (tester) async {
       await _pump(
         tester,
         const Scaffold(
@@ -249,7 +375,10 @@ void main() {
       final appearance =
           tester.widget<LiquidGlass>(find.byType(LiquidGlass)).appearance;
       expect(appearance, isNotNull);
-      expect(appearance!.tint.a, closeTo(0.24, 1e-6));
+      expect(appearance!.tint.r, 1);
+      expect(appearance.tint.g, 1);
+      expect(appearance.tint.b, 1);
+      expect(appearance.tint.a, closeTo(0.24, 1e-6));
     });
   });
 
@@ -277,9 +406,20 @@ void main() {
       expect(find.byType(GlassIconBadge), findsOneWidget);
       expect(find.text('视角'), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
+      expect(
+        tester.widget<PaperPill>(find.byType(PaperPill)).borderRadius,
+        AppRadius.pill,
+      );
       // 捕获式折射在滚动 / 位移祖先下会把底面画到组原点。
       expect(find.byType(LiquidGlass), findsNothing);
       expect(find.byType(LiquidGlassLayer), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(PaperPill),
+          matching: find.byType(GlassSpecularBorder),
+        ),
+        findsOneWidget,
+      );
 
       // 底面就是胶囊自己的盒模型，尺寸完全同框。
       expect(
@@ -308,7 +448,7 @@ void main() {
       expect(semantics.properties.selected, isFalse);
     });
 
-    testWidgets('选中态在亮 / 暗主题下叠青瓷淡染与青瓷描边', (tester) async {
+    testWidgets('选中态在亮 / 暗主题下叠主色淡染与主色描边', (tester) async {
       const surfaceKey = ValueKey<String>('paperPillSelected');
       for (final dark in <bool>[false, true]) {
         await _pump(
@@ -428,16 +568,19 @@ void main() {
         expect(well.canRequestFocus, isFalse);
         expect(well.focusColor, Colors.transparent);
         expect(well.hoverColor, Colors.transparent);
-      }
-
-      // Material 3 默认的 InkSparkle 是自定义片元着色器，与 LiquidGlass 同层
-      // 叠画会在点击 / 弹窗时留下黑灰残影。
-      for (final well in wells.take(3)) {
+        // Material 3 默认的 InkSparkle 是自定义片元着色器，与 LiquidGlass 同层
+        // 叠画会在点击 / 弹窗时留下黑灰残影。
         expect(well.splashFactory, NoSplash.splashFactory);
+        expect(well.splashColor, Colors.transparent);
+        expect(well.borderRadius, isNotNull);
         expect(
           well.highlightColor,
           AppTheme.textPrimaryColor.withValues(alpha: 0.06),
         );
+      }
+      for (final glass
+          in tester.widgetList<LiquidGlass>(find.byType(LiquidGlass))) {
+        expect(glass.clipBehavior, Clip.antiAlias);
       }
     });
 
@@ -464,7 +607,13 @@ void main() {
         expect(well.focusColor, Colors.transparent);
         expect(well.hoverColor, Colors.transparent);
         expect(well.splashFactory, NoSplash.splashFactory);
+        expect(well.splashColor, Colors.transparent);
+        expect(well.borderRadius, isNotNull);
         expect(well.highlightColor, Colors.white.withValues(alpha: 0.08));
+      }
+      for (final glass
+          in tester.widgetList<LiquidGlass>(find.byType(LiquidGlass))) {
+        expect(glass.clipBehavior, Clip.antiAlias);
       }
     });
   });
@@ -484,6 +633,19 @@ void main() {
         ),
       );
 
+      final card = tester.widget<PaperSurfaceCard>(
+        find.byType(PaperSurfaceCard),
+      );
+      expect(card.borderRadius, AppRadius.xl);
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(find.byType(LiquidGlassLayer), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(PaperSurfaceCard),
+          matching: find.byType(GlassSpecularBorder),
+        ),
+        findsOneWidget,
+      );
       final decoration = tester
           .widget<DecoratedBox>(
             find
@@ -558,6 +720,19 @@ void main() {
 
       expect(find.byType(Card), findsNothing);
       expect(find.byType(Divider), findsNothing);
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(find.byType(LiquidGlassLayer), findsNothing);
+      final group = tester.widget<PaperGroupContainer>(
+        find.byType(PaperGroupContainer),
+      );
+      expect(group.borderRadius, AppRadius.lg);
+      expect(group.dividerInset, AppSpacing.lg);
+      expect(
+        tester
+            .widget<PaperSurfaceCard>(find.byType(PaperSurfaceCard))
+            .borderRadius,
+        AppRadius.lg,
+      );
       final separators = tester
           .widgetList<SizedBox>(
             find.descendant(
@@ -572,7 +747,7 @@ void main() {
   });
 
   group('GlassIconBadge', () {
-    testWidgets('默认青瓷淡底圆形徽章', (tester) async {
+    testWidgets('默认主色淡底圆形徽章', (tester) async {
       await _pump(
         tester,
         const Scaffold(
@@ -664,6 +839,33 @@ void main() {
         tester.widget<Semantics>(find.byKey(key)).properties.enabled,
         isTrue,
       );
+      expect(
+        tester
+            .widget<GlassSpecularBorder>(
+              find.descendant(
+                of: find.byType(GlassCircleButton),
+                matching: find.byType(GlassSpecularBorder),
+              ),
+            )
+            .width,
+        GlassSpecular.borderWidth,
+      );
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byType(GlassCircleButton),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          )
+          .decoration as BoxDecoration;
+      expect(decoration.gradient, isNull);
+      expect(decoration.border, isNull);
+      expect(
+        decoration.color,
+        AppTheme.surfaceColor.withValues(alpha: 0.72),
+      );
       await tester.tap(find.byIcon(Icons.close_rounded));
       expect(taps, 1);
     });
@@ -687,13 +889,24 @@ void main() {
         tester.widget<Semantics>(find.byKey(key)).properties.enabled,
         isFalse,
       );
+      expect(
+        tester
+            .widget<GlassSpecularBorder>(
+              find.descendant(
+                of: find.byType(GlassCircleButton),
+                matching: find.byType(GlassSpecularBorder),
+              ),
+            )
+            .opacity,
+        0.35,
+      );
       await tester.tap(find.byIcon(Icons.close_rounded));
       expect(tester.takeException(), isNull);
     });
   });
 
   group('GlassPrimaryButton', () {
-    testWidgets('青瓷胶囊主按钮可点击，禁用后不触发', (tester) async {
+    testWidgets('主色胶囊主按钮可点击，禁用后不触发', (tester) async {
       var taps = 0;
       await _pump(
         tester,
@@ -711,6 +924,13 @@ void main() {
       expect(enabled.onPressed, isNotNull);
       final shape = enabled.style!.shape!.resolve(<WidgetState>{});
       expect(shape, isA<StadiumBorder>());
+      expect(
+        find.descendant(
+          of: find.byType(GlassPrimaryButton),
+          matching: find.byType(GlassSpecularBorder),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('开始洞察'));
       expect(taps, 1);
 
@@ -745,7 +965,7 @@ void main() {
   });
 
   group('GlassSheetSurface', () {
-    testWidgets('顶部 24 圆角 + 背景模糊 + 拖手', (tester) async {
+    testWidgets('顶部 26 圆角 + 背景模糊 + 拖手', (tester) async {
       await _pump(
         tester,
         const Scaffold(
@@ -758,6 +978,29 @@ void main() {
         ),
       );
 
+      expect(
+        tester
+            .widget<GlassSheetSurface>(find.byType(GlassSheetSurface))
+            .borderRadius,
+        AppRadius.sheet,
+      );
+      final clip = tester.widget<ClipRRect>(
+        find.descendant(
+          of: find.byType(GlassSheetSurface),
+          matching: find.byType(ClipRRect),
+        ),
+      );
+      expect(
+        clip.borderRadius,
+        const BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GlassSheetSurface),
+          matching: find.byType(GlassSpecularBorder),
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(BackdropFilter), findsOneWidget);
       final filter = tester.widget<BackdropFilter>(find.byType(BackdropFilter));
       expect(filter.filter, isA<ui.ImageFilter>());
@@ -814,7 +1057,7 @@ void main() {
   });
 
   group('showGlassDialog', () {
-    testWidgets('统一 22dp 圆角仍可承载 AlertDialog', (tester) async {
+    testWidgets('统一 20dp 圆角仍可承载 AlertDialog', (tester) async {
       await _pump(
         tester,
         Scaffold(
@@ -850,7 +1093,7 @@ void main() {
           Theme.of(dialogContext).dialogTheme.shape! as RoundedRectangleBorder;
       expect(
         shape.borderRadius,
-        BorderRadius.circular(22),
+        BorderRadius.circular(AppRadius.xl),
       );
 
       await tester.tap(find.text('好'));

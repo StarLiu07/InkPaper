@@ -1,12 +1,12 @@
 // ============================================================
 // 🧊 Glass-Paper Design Kit
 //
-// 「素纸水墨晕染 + 液态玻璃 + 青瓷印泥」的全站设计底座。AI 洞察页验证过的
+// 「Apple iOS 26 纯净水晶液态玻璃 × 中性秩序」的全站设计底座。
 // 视觉语言在这里收口成一套可复用原语，Wave 2–4 的页面只挑组件，不重复实
 // 现材质：
 //
-// - 真玻璃（[GlassPanel] / [GlassPill] / [GlassLayerScope]）只落在有纹理、
-//   有滚动内容的背景上，负责英雄卡、筛选栏、悬浮条、引导卡这类少量控件。
+// - 真玻璃（[GlassPanel] / [GlassPill] / [GlassLayerScope]）只落在有滚动
+//   内容的背景上，负责英雄卡、筛选栏、悬浮条、引导卡这类少量控件。
 // - 长列表、设置行、表单区一律走轻量纸卡（[PaperSurfaceCard] /
 //   [PaperGroupContainer]），不付全屏背景读回的代价，保证 120fps 滚动。
 // - 会随列表滚走的胶囊标签（筛选栏、快捷入口）走 [PaperPill]：纯盒模型
@@ -14,23 +14,24 @@
 // - [GlassCircleButton] 这类 30dp 小圆片用同一套光学语言手绘：小控件上的
 //   倒角折射几乎不可见，却要多付一次整屏采样，不值得。
 //
-// 底纹：[GlassPaperBackdrop] 默认不画方格网格线（用户明确要求），只保留
-// 素纸渐变与左上青瓷 / 右下暖石两团水墨晕染。
+// 底纹：[GlassPaperBackdrop] 默认不画方格网格线，亮色为干净 #F5F5F7
+// 纯净画布、暗色为纯黑 OLED #000000 画布，彻底移除旧版水墨晕染。
 // ============================================================
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 
-/// 素纸 + 水墨晕染底纹。
+/// 纯净中性画布底纹。
 ///
-/// 纯色底上的毛玻璃会发灰，这里铺两层极轻的纸面信息给折射做素材：素纸渐
-/// 变底、左上青瓷 / 右下暖石两团水墨晕染。
-/// [showGrid] 默认 `false`：方格网格线只在显式开启时绘制。
+/// 亮色呈现干净 `#F5F5F7` 画布，暗色呈现纯黑 OLED `#000000` 画布；
+/// [showGrid] 默认 `false`，只在显式开启时绘制中心渐隐的细方格网格线。
+/// [showAccents] 保留参数以兼容既有调用，新视觉不再绘制水墨晕染。
 class GlassPaperBackdrop extends StatelessWidget {
-  /// 创建纸面底纹。
+  /// 创建纯净画布底纹。
   const GlassPaperBackdrop({
     super.key,
     this.gridExtent = 26,
@@ -45,7 +46,7 @@ class GlassPaperBackdrop extends StatelessWidget {
   /// 是否绘制中心渐隐的细方格网格线。默认 `false`。
   final bool showGrid;
 
-  /// 是否渲染青瓷 / 暖石水墨晕染。
+  /// 兼容旧调用保留；纯净画布不再渲染水墨晕染。
   final bool showAccents;
 
   /// 底纹之上的内容。
@@ -56,33 +57,23 @@ class GlassPaperBackdrop extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? <Color>[
-                  AppTheme.darkBackgroundColor,
-                  AppTheme.darkCardColor,
-                ]
-              : <Color>[AppTheme.surfaceColor, AppTheme.backgroundColor],
-        ),
+        color: isDark ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor,
       ),
       child: Stack(
         children: <Widget>[
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _PaperBackdropPainter(
-                    isDark: isDark,
-                    gridExtent: gridExtent,
-                    showGrid: showGrid,
-                    showAccents: showAccents,
+          if (showGrid)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _BackdropGridPainter(
+                      isDark: isDark,
+                      gridExtent: gridExtent,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
           if (child != null) child!,
         ],
       ),
@@ -90,18 +81,14 @@ class GlassPaperBackdrop extends StatelessWidget {
   }
 }
 
-class _PaperBackdropPainter extends CustomPainter {
-  const _PaperBackdropPainter({
+class _BackdropGridPainter extends CustomPainter {
+  const _BackdropGridPainter({
     required this.isDark,
     required this.gridExtent,
-    required this.showGrid,
-    required this.showAccents,
   });
 
   final bool isDark;
   final double gridExtent;
-  final bool showGrid;
-  final bool showAccents;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -109,15 +96,6 @@ class _PaperBackdropPainter extends CustomPainter {
       return;
     }
     final rect = Offset.zero & size;
-    if (showGrid) {
-      _paintGrid(canvas, rect);
-    }
-    if (showAccents) {
-      _paintWashes(canvas, rect);
-    }
-  }
-
-  void _paintGrid(Canvas canvas, Rect rect) {
     final ink =
         isDark ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final line = ink.withValues(alpha: isDark ? 0.055 : 0.045);
@@ -142,61 +120,16 @@ class _PaperBackdropPainter extends CustomPainter {
     }
   }
 
-  void _paintWashes(Canvas canvas, Rect rect) {
-    final celadon = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    _paintWash(
-      canvas,
-      rect,
-      Offset(
-        rect.left + rect.width * 0.18,
-        rect.top + rect.height * 0.12,
-      ),
-      rect.longestSide * 0.52,
-      celadon,
-      isDark ? 0.10 : 0.07,
-    );
-    _paintWash(
-      canvas,
-      rect,
-      Offset(
-        rect.right - rect.width * 0.12,
-        rect.bottom - rect.height * 0.18,
-      ),
-      rect.longestSide * 0.42,
-      AppTheme.warmStoneColor,
-      isDark ? 0.07 : 0.06,
-    );
-  }
-
-  void _paintWash(
-    Canvas canvas,
-    Rect rect,
-    Offset center,
-    double radius,
-    Color color,
-    double alpha,
-  ) {
-    final paint = Paint()
-      ..shader = ui.Gradient.radial(center, radius, <Color>[
-        color.withValues(alpha: alpha),
-        color.withValues(alpha: 0),
-      ]);
-    canvas.drawRect(rect, paint);
-  }
-
   @override
-  bool shouldRepaint(_PaperBackdropPainter oldDelegate) =>
-      isDark != oldDelegate.isDark ||
-      gridExtent != oldDelegate.gridExtent ||
-      showGrid != oldDelegate.showGrid ||
-      showAccents != oldDelegate.showAccents;
+  bool shouldRepaint(_BackdropGridPainter oldDelegate) =>
+      isDark != oldDelegate.isDark || gridExtent != oldDelegate.gridExtent;
 }
 
 /// 液态玻璃的统一光学预设。
 ///
-/// 真玻璃只落在有纹理 / 滚动内容的背景上；[settings] 把 iOS 27 regular 的
-/// 倒角折射收窄到小控件尺度，[appearance] 再叠一层极轻的青瓷 tint，让玻璃
-/// 读作「一片透过来的纸」而不是发灰的磨砂塑料。
+/// 亮色为纯净水晶无色玻璃，暗色为纯黑曜石烟熏水晶玻璃；[settings] 把
+/// iOS 27 regular 的倒角折射收窄到小控件尺度，[appearance] 叠一层纯白低
+/// 透明 crystal tint，不再带青瓷绿偏色。
 abstract final class GlassMaterial {
   /// 整组玻璃层的统一光学参数。
   ///
@@ -208,26 +141,143 @@ abstract final class GlassMaterial {
     final brightness = isDark ? Brightness.dark : Brightness.light;
     return LiquidGlassSettings.ios27Regular(
       brightness: brightness,
-      tintAmount: floating ? 0.35 : (isDark ? 0.30 : 0.20),
-    ).copyWith(refractionHeight: 14, refractionAmount: 40);
+      tintAmount: floating ? (isDark ? 0.28 : 0.24) : (isDark ? 0.22 : 0.18),
+    ).copyWith(refractionHeight: 16, refractionAmount: 42);
   }
 
-  /// 透出纸纹的青瓷 tint。默认亮色 0.10 / 暗色 0.16。
-  static Color celadonTint({required bool isDark, double? alpha}) {
-    final base = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return base.withValues(alpha: alpha ?? (isDark ? 0.16 : 0.10));
+  /// 纯白低透明水晶 tint：亮色纯净无色，暗色黑曜石烟熏高光。
+  static Color crystalTint({required bool isDark, double? alpha}) {
+    return Colors.white.withValues(alpha: alpha ?? (isDark ? 0.16 : 0.10));
   }
 
-  /// 与 [settings] 配套的材质外观；[tint] 默认为 [celadonTint]。
+  /// 兼容旧方法名，转发到 [crystalTint]。
+  static Color celadonTint({required bool isDark, double? alpha}) =>
+      crystalTint(isDark: isDark, alpha: alpha);
+
+  /// 与 [settings] 配套的材质外观；[tint] 默认为 [crystalTint]。
   static LiquidGlassAppearance appearance({
     required bool isDark,
     Color? tint,
   }) {
     return LiquidGlassAppearance.ios27Regular(
       brightness: isDark ? Brightness.dark : Brightness.light,
-      tint: tint ?? celadonTint(isDark: isDark),
+      tint: tint ?? crystalTint(isDark: isDark),
     );
   }
+}
+
+/// 全站共用的 138° 镜面微高光边框光学常量。
+abstract final class GlassSpecular {
+  /// 镜面受光方向（度，顺时针自正上方）。
+  static const double angleDegrees = 138;
+
+  /// 极细镜面描边宽度。
+  static const double borderWidth = 1;
+
+  /// 按 138° 受光角生成亮 / 暗主题的镜面微高光渐变。
+  static LinearGradient gradient({required bool isDark, double opacity = 1}) {
+    const radians = angleDegrees * math.pi / 180;
+    final dx = math.sin(radians);
+    final dy = -math.cos(radians);
+    return LinearGradient(
+      begin: Alignment(-dx, -dy),
+      end: Alignment(dx, dy),
+      colors: <Color>[
+        Colors.white.withValues(
+          alpha: (isDark ? 0.22 : 0.78) * opacity,
+        ),
+        Colors.white.withValues(
+          alpha: (isDark ? 0.06 : 0.18) * opacity,
+        ),
+        Colors.white.withValues(
+          alpha: (isDark ? 0.02 : 0.04) * opacity,
+        ),
+      ],
+      stops: const <double>[0, 0.38, 1],
+    );
+  }
+}
+
+/// 在任意圆角 / 圆形 / 超椭圆形状上绘制 138° 镜面微高光边框。
+class GlassSpecularBorder extends StatelessWidget {
+  /// 创建镜面高光边框。
+  const GlassSpecularBorder({
+    required this.child,
+    required this.shape,
+    required this.isDark,
+    super.key,
+    this.width = GlassSpecular.borderWidth,
+    this.opacity = 1,
+  });
+
+  /// 边框内的内容。
+  final Widget child;
+
+  /// 与内容一致的形状路径。
+  final OutlinedBorder shape;
+
+  /// 是否暗色主题。
+  final bool isDark;
+
+  /// 描边宽度，默认 `1dp`。
+  final double width;
+
+  /// 描边整体透明度，用于禁用态淡出。
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      foregroundPainter: _GlassSpecularPainter(
+        shape: shape,
+        isDark: isDark,
+        width: width,
+        opacity: opacity,
+      ),
+      child: child,
+    );
+  }
+}
+
+class _GlassSpecularPainter extends CustomPainter {
+  const _GlassSpecularPainter({
+    required this.shape,
+    required this.isDark,
+    required this.width,
+    required this.opacity,
+  });
+
+  final OutlinedBorder shape;
+  final bool isDark;
+  final double width;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || width <= 0 || opacity <= 0) {
+      return;
+    }
+    final rect = Offset.zero & size;
+    final insetRect = rect.deflate(width / 2);
+    if (insetRect.isEmpty) {
+      return;
+    }
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..shader = GlassSpecular.gradient(
+        isDark: isDark,
+        opacity: opacity,
+      ).createShader(rect);
+    canvas.drawPath(shape.getOuterPath(insetRect), paint);
+  }
+
+  @override
+  bool shouldRepaint(_GlassSpecularPainter oldDelegate) =>
+      shape != oldDelegate.shape ||
+      isDark != oldDelegate.isDark ||
+      width != oldDelegate.width ||
+      opacity != oldDelegate.opacity;
 }
 
 /// 一层液态玻璃的渲染范围。
@@ -282,8 +332,8 @@ class GlassPanel extends StatelessWidget {
   const GlassPanel({
     required this.child,
     super.key,
-    this.padding = const EdgeInsets.all(16),
-    this.borderRadius = 20,
+    this.padding = const EdgeInsets.all(AppSpacing.lg),
+    this.borderRadius = AppRadius.xl,
     this.shadows = const <BoxShadow>[],
     this.onTap,
     this.onLongPress,
@@ -298,7 +348,7 @@ class GlassPanel extends StatelessWidget {
   /// 内容内边距。
   final EdgeInsetsGeometry padding;
 
-  /// 圆角，默认 `20`。
+  /// 圆角，默认 [AppRadius.xl]。
   final double borderRadius;
 
   /// 玻璃投影；暗色下建议留空，用发丝描边表达层级。
@@ -335,6 +385,7 @@ class GlassPanel extends StatelessWidget {
           focusColor: Colors.transparent,
           hoverColor: Colors.transparent,
           splashFactory: NoSplash.splashFactory,
+          splashColor: Colors.transparent,
           highlightColor: isDark
               ? Colors.white.withValues(alpha: 0.08)
               : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
@@ -345,11 +396,16 @@ class GlassPanel extends StatelessWidget {
       );
     }
 
-    final glass = LiquidGlass(
-      shape: LiquidRoundedSuperellipse(borderRadius: borderRadius),
-      shadows: shadows,
-      clipBehavior: Clip.antiAlias,
-      child: content,
+    final shape = LiquidRoundedSuperellipse(borderRadius: borderRadius);
+    final glass = GlassSpecularBorder(
+      shape: shape,
+      isDark: isDark,
+      child: LiquidGlass(
+        shape: shape,
+        shadows: shadows,
+        clipBehavior: Clip.antiAlias,
+        child: content,
+      ),
     );
     if (inExistingLayer) {
       return glass;
@@ -377,9 +433,12 @@ class GlassPill extends StatelessWidget {
     this.inExistingLayer = false,
     this.useBackdropGroup = false,
     this.floating = false,
-    this.borderRadius = 24,
+    this.borderRadius = AppRadius.pill,
     this.minHeight = 40,
-    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: 14,
+      vertical: AppSpacing.sm,
+    ),
   });
 
   /// 自定义前置部件；优先于 [icon]。
@@ -394,7 +453,7 @@ class GlassPill extends StatelessWidget {
   /// 尾部部件（数值、箭头、关闭键等）。
   final Widget? trailing;
 
-  /// 青瓷高亮态。
+  /// 主色高亮态。
   final bool selected;
 
   /// 点按回调。
@@ -412,7 +471,7 @@ class GlassPill extends StatelessWidget {
   /// 悬浮预设（tint 略重）。
   final bool floating;
 
-  /// 圆角，默认 `24`。
+  /// 圆角，默认 [AppRadius.pill]。
   final double borderRadius;
 
   /// 最小高度，默认 `40`。
@@ -436,10 +495,10 @@ class GlassPill extends StatelessWidget {
     final children = <Widget>[
       if (leading != null) leading!,
       if (leading == null && icon != null) GlassIconBadge(icon: icon!),
-      if (leading != null || icon != null) const SizedBox(width: 8),
+      if (leading != null || icon != null) const SizedBox(width: AppSpacing.sm),
       if (label != null) Text(label!, style: labelStyle),
       if (trailing != null) ...[
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.sm),
         trailing!,
       ],
     ];
@@ -459,11 +518,13 @@ class GlassPill extends StatelessWidget {
       content = Material(
         color: Colors.transparent,
         child: InkWell(
+          borderRadius: BorderRadius.circular(borderRadius),
           customBorder: const StadiumBorder(),
           canRequestFocus: false,
           focusColor: Colors.transparent,
           hoverColor: Colors.transparent,
           splashFactory: NoSplash.splashFactory,
+          splashColor: Colors.transparent,
           highlightColor: isDark
               ? Colors.white.withValues(alpha: 0.08)
               : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
@@ -474,16 +535,21 @@ class GlassPill extends StatelessWidget {
       );
     }
 
-    final glass = LiquidGlass(
-      shape: LiquidRoundedSuperellipse(borderRadius: borderRadius),
-      clipBehavior: Clip.antiAlias,
-      appearance: selected
-          ? GlassMaterial.appearance(
-              isDark: isDark,
-              tint: GlassMaterial.celadonTint(isDark: isDark, alpha: 0.24),
-            )
-          : null,
-      child: content,
+    final shape = LiquidRoundedSuperellipse(borderRadius: borderRadius);
+    final glass = GlassSpecularBorder(
+      shape: shape,
+      isDark: isDark,
+      child: LiquidGlass(
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        appearance: selected
+            ? GlassMaterial.appearance(
+                isDark: isDark,
+                tint: GlassMaterial.crystalTint(isDark: isDark, alpha: 0.24),
+              )
+            : null,
+        child: content,
+      ),
     );
     final pill = Semantics(
       button: onTap != null || onLongPress != null,
@@ -501,9 +567,9 @@ class GlassPill extends StatelessWidget {
   }
 }
 
-/// 滚动容器内的素纸青瓷胶囊。
+/// 滚动容器内的素纸胶囊。
 ///
-/// 视觉对齐期回顾页已验证过的素纸胶囊：半透纸底、选中态青瓷淡染 + 青瓷发丝
+/// 视觉对齐期回顾页已验证过的素纸胶囊：半透纸底、选中态主色淡染 + 主色发丝
 /// 描边，纯盒模型绘制。它**不能**用 [GlassPill]：[GlassLayerScope] 的捕获式
 /// 折射在滚动 / 位移祖先下会把底面画到组原点，留下脱离内容的深灰半截框，所以
 /// 筛选标签、快捷胶囊这类会随列表滚走的控件一律用它。
@@ -518,11 +584,14 @@ class PaperPill extends StatelessWidget {
     this.selected = false,
     this.onTap,
     this.onLongPress,
-    this.borderRadius = 24,
+    double? borderRadius,
     this.minHeight = 40,
-    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: 14,
+      vertical: AppSpacing.sm,
+    ),
     this.surfaceKey,
-  });
+  }) : _borderRadius = borderRadius;
 
   /// 自定义前置部件；优先于 [icon]。
   final Widget? leading;
@@ -536,7 +605,7 @@ class PaperPill extends StatelessWidget {
   /// 尾部部件（数值、箭头、关闭键等）。
   final Widget? trailing;
 
-  /// 青瓷高亮态。
+  /// 主色高亮态。
   final bool selected;
 
   /// 点按回调。
@@ -545,8 +614,10 @@ class PaperPill extends StatelessWidget {
   /// 长按回调。
   final VoidCallback? onLongPress;
 
-  /// 圆角，默认 `24`。
-  final double borderRadius;
+  final double? _borderRadius;
+
+  /// 圆角，默认 [AppRadius.pill]。
+  double get borderRadius => _borderRadius ?? AppRadius.pill;
 
   /// 最小高度，默认 `40`。
   final double minHeight;
@@ -586,7 +657,7 @@ class PaperPill extends StatelessWidget {
     final children = <Widget>[
       if (leading != null) leading!,
       if (leading == null && icon != null) GlassIconBadge(icon: icon!),
-      if (leading != null || icon != null) const SizedBox(width: 8),
+      if (leading != null || icon != null) const SizedBox(width: AppSpacing.sm),
       if (label != null)
         Flexible(
           child: Text(
@@ -597,7 +668,7 @@ class PaperPill extends StatelessWidget {
           ),
         ),
       if (trailing != null) ...<Widget>[
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.sm),
         trailing!,
       ],
     ];
@@ -620,6 +691,7 @@ class PaperPill extends StatelessWidget {
         focusColor: Colors.transparent,
         hoverColor: Colors.transparent,
         splashFactory: NoSplash.splashFactory,
+        splashColor: Colors.transparent,
         highlightColor: isDark
             ? Colors.white.withValues(alpha: 0.08)
             : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
@@ -632,20 +704,24 @@ class PaperPill extends StatelessWidget {
     return Semantics(
       button: onTap != null || onLongPress != null,
       selected: selected,
-      child: AnimatedContainer(
-        key: surfaceKey,
-        duration: AppTheme.motionFast,
-        curve: AppTheme.motionCurve,
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: radius,
-          border: Border.fromBorderSide(border),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: content,
+      child: GlassSpecularBorder(
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        isDark: isDark,
+        child: AnimatedContainer(
+          key: surfaceKey,
+          duration: AppTheme.motionFast,
+          curve: AppTheme.motionCurve,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: radius,
+            border: Border.fromBorderSide(border),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: content,
+          ),
         ),
       ),
     );
@@ -661,11 +737,11 @@ class PaperSurfaceCard extends StatelessWidget {
   const PaperSurfaceCard({
     required this.child,
     super.key,
-    this.padding = const EdgeInsets.all(16),
-    this.borderRadius = 16,
+    this.padding = const EdgeInsets.all(AppSpacing.lg),
+    double? borderRadius,
     this.onTap,
     this.onLongPress,
-  });
+  }) : _borderRadius = borderRadius;
 
   /// 卡片内容。
   final Widget child;
@@ -673,8 +749,10 @@ class PaperSurfaceCard extends StatelessWidget {
   /// 内容内边距。
   final EdgeInsetsGeometry padding;
 
-  /// 圆角，默认 `16`。
-  final double borderRadius;
+  final double? _borderRadius;
+
+  /// 圆角，默认 [AppRadius.xl]。
+  double get borderRadius => _borderRadius ?? AppRadius.xl;
 
   /// 点按回调。
   final VoidCallback? onTap;
@@ -693,25 +771,34 @@ class PaperSurfaceCard extends StatelessWidget {
         canRequestFocus: false,
         focusColor: Colors.transparent,
         hoverColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        splashColor: Colors.transparent,
+        highlightColor: isDark
+            ? Colors.white.withValues(alpha: 0.08)
+            : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
         onTap: onTap,
         onLongPress: onLongPress,
         child: content,
       );
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isDark
-            ? AppTheme.darkCardColor.withValues(alpha: 0.82)
-            : AppTheme.surfaceColor.withValues(alpha: 0.88),
-        borderRadius: radius,
-        border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
-        boxShadow: AppTheme.paperCardShadow(isDark: isDark),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: content,
+    return GlassSpecularBorder(
+      shape: RoundedRectangleBorder(borderRadius: radius),
+      isDark: isDark,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDark
+              ? AppTheme.darkCardColor.withValues(alpha: 0.82)
+              : AppTheme.surfaceColor.withValues(alpha: 0.88),
+          borderRadius: radius,
+          border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+          boxShadow: AppTheme.paperCardShadow(isDark: isDark),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: content,
+        ),
       ),
     );
   }
@@ -726,17 +813,17 @@ class PaperGroupContainer extends StatelessWidget {
   const PaperGroupContainer({
     required this.children,
     super.key,
-    this.borderRadius = 18,
-    this.dividerInset = 16,
+    this.borderRadius = AppRadius.lg,
+    this.dividerInset = AppSpacing.lg,
   });
 
   /// 分组内的行，按顺序铺在同一个纸面上。
   final List<Widget> children;
 
-  /// 圆角，默认 `18`。
+  /// 圆角，默认 [AppRadius.lg]。
   final double borderRadius;
 
-  /// 发丝线左右缩进，默认 `16`。
+  /// 发丝线左右缩进，默认 [AppSpacing.lg]。
   final double dividerInset;
 
   @override
@@ -767,7 +854,7 @@ class PaperGroupContainer extends StatelessWidget {
   }
 }
 
-/// 青瓷淡底圆徽章：图标在玻璃 / 纸面上有自己的落点。
+/// 主色淡底圆徽章：图标在玻璃 / 纸面上有自己的落点。
 class GlassIconBadge extends StatelessWidget {
   /// 创建图标徽章。
   const GlassIconBadge({
@@ -781,7 +868,7 @@ class GlassIconBadge extends StatelessWidget {
   /// 徽章图标。
   final IconData icon;
 
-  /// 徽章主色，默认青瓷（亮色 [AppTheme.primaryColor] / 暗色
+  /// 徽章主色，默认主色（亮色 [AppTheme.primaryColor] / 暗色
   /// [AppTheme.primaryLightColor]）。
   final Color? color;
 
@@ -814,8 +901,8 @@ class GlassIconBadge extends StatelessWidget {
 /// 手绘光学玻璃圆钮。
 ///
 /// 30dp 的小圆片上倒角折射几乎不可见，却要为 `liquid_glass_renderer` 多付
-/// 一次整屏背景采样，所以这里用同一套光学语言（半透底 + 发丝描边 + 顶部
-/// 高光）手绘，视觉上仍读作一颗玻璃钮。
+/// 一次整屏背景采样，所以这里用同一套光学语言（半透水晶底 + 1px 极细
+/// 138° 镜面描边）手绘，不画任何 2007 径向高光球。
 class GlassCircleButton extends StatelessWidget {
   /// 创建玻璃圆钮。
   const GlassCircleButton({
@@ -855,15 +942,9 @@ class GlassCircleButton extends StatelessWidget {
         : (isDark
             ? AppTheme.darkTextTertiaryColor
             : AppTheme.textTertiaryColor);
-    final fillTop = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.14)
-        : const Color(0xFFFFFFFF).withValues(alpha: 0.66);
-    final fillBottom = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.05)
-        : const Color(0xFFFFFFFF).withValues(alpha: 0.30);
-    final borderColor = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.16)
-        : AppTheme.hairlineColor(isDark);
+    final fill = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : AppTheme.surfaceColor.withValues(alpha: 0.72);
 
     return Semantics(
       key: semanticsKey,
@@ -873,31 +954,29 @@ class GlassCircleButton extends StatelessWidget {
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: size,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[fillTop, fillBottom],
+        child: GlassSpecularBorder(
+          shape: const CircleBorder(),
+          isDark: isDark,
+          opacity: enabled ? 1 : 0.35,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: fill,
             ),
-            border: Border.all(
-              color:
-                  enabled ? borderColor : borderColor.withValues(alpha: 0.35),
-              width: 0.75,
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(size / 2),
+              clipBehavior: Clip.antiAlias,
+              // 置灰按钮仍要吃掉这次点击：InkWell 没有 onTap 时不会进入手势竞技
+              // 场，指针会穿透到下层卡片，把当前卡片的展开状态误切换掉。
+              child: enabled
+                  ? _buildTapTarget(foreground)
+                  : GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _swallowTap,
+                      child: _buildTapTarget(foreground),
+                    ),
             ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            // 置灰按钮仍要吃掉这次点击：InkWell 没有 onTap 时不会进入手势竞技
-            // 场，指针会穿透到下层卡片，把当前卡片的展开状态误切换掉。
-            child: enabled
-                ? _buildTapTarget(foreground)
-                : GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _swallowTap,
-                    child: _buildTapTarget(foreground),
-                  ),
           ),
         ),
       ),
@@ -908,17 +987,21 @@ class GlassCircleButton extends StatelessWidget {
 
   Widget _buildTapTarget(Color foreground) {
     return InkWell(
+      borderRadius: BorderRadius.circular(size / 2),
       customBorder: const CircleBorder(),
       canRequestFocus: false,
       focusColor: Colors.transparent,
       hoverColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: foreground.withValues(alpha: 0.08),
       onTap: onTap,
       child: Icon(icon, size: iconSize, color: foreground),
     );
   }
 }
 
-/// 青瓷印泥胶囊主按钮（对齐「开始洞察」按钮）。
+/// 主色胶囊主按钮（对齐「开始洞察」按钮）。
 class GlassPrimaryButton extends StatelessWidget {
   /// 创建主按钮。
   const GlassPrimaryButton({
@@ -947,33 +1030,37 @@ class GlassPrimaryButton extends StatelessWidget {
     final accent = isDark ? AppTheme.primaryLightColor : AppTheme.primaryColor;
     final foreground = isDark ? AppTheme.darkBackgroundColor : Colors.white;
     final iconData = icon;
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor: accent,
-        foregroundColor: foreground,
-        disabledBackgroundColor: accent.withValues(alpha: 0.35),
-        disabledForegroundColor: foreground.withValues(alpha: 0.7),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        minimumSize: minimumSize,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: const StadiumBorder(),
-        textStyle: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.1,
+    return GlassSpecularBorder(
+      shape: const StadiumBorder(),
+      isDark: isDark,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: foreground,
+          disabledBackgroundColor: accent.withValues(alpha: 0.35),
+          disabledForegroundColor: foreground.withValues(alpha: 0.7),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          minimumSize: minimumSize,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+          ),
         ),
+        child: iconData == null
+            ? Text(label)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(iconData, size: 16),
+                  const SizedBox(width: 6),
+                  Text(label),
+                ],
+              ),
       ),
-      child: iconData == null
-          ? Text(label)
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(iconData, size: 16),
-                const SizedBox(width: 6),
-                Text(label),
-              ],
-            ),
     );
   }
 }
@@ -984,7 +1071,12 @@ class GlassSectionHeader extends StatelessWidget {
   const GlassSectionHeader({
     required this.title,
     super.key,
-    this.padding = const EdgeInsets.fromLTRB(8, 0, 8, 8),
+    this.padding = const EdgeInsets.fromLTRB(
+      AppSpacing.sm,
+      0,
+      AppSpacing.sm,
+      AppSpacing.sm,
+    ),
   });
 
   /// 标题文案。
@@ -1010,14 +1102,14 @@ class GlassSectionHeader extends StatelessWidget {
   }
 }
 
-/// 素纸弹窗外壳：模糊底 + 半透纸面 + 顶部圆角 + 发丝描边 + 拖手。
+/// 纯净弹窗外壳：模糊底 + 半透纸面 + 顶部圆角 + 发丝描边 + 拖手。
 class GlassSheetSurface extends StatelessWidget {
   /// 创建弹窗外壳。
   const GlassSheetSurface({
     required this.child,
     super.key,
     this.showHandle = true,
-    this.borderRadius = 24,
+    this.borderRadius = AppRadius.sheet,
     this.blurSigma = 18,
   });
 
@@ -1027,7 +1119,7 @@ class GlassSheetSurface extends StatelessWidget {
   /// 是否绘制顶部居中拖手。
   final bool showHandle;
 
-  /// 顶部圆角，默认 `24`。
+  /// 顶部圆角，默认 [AppRadius.sheet]。
   final double borderRadius;
 
   /// 背景模糊强度，默认 `18`。
@@ -1041,37 +1133,44 @@ class GlassSheetSurface extends StatelessWidget {
       borderRadius: radius,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: (isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor)
-                .withValues(alpha: 0.92),
-            borderRadius: radius,
-            border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (showHandle)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 4),
-                  child: Center(
-                    child: SizedBox(
-                      width: 36,
-                      height: 4,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: (isDark
-                                  ? AppTheme.darkTextTertiaryColor
-                                  : AppTheme.textTertiaryColor)
-                              .withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(2),
+        child: GlassSpecularBorder(
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          isDark: isDark,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (isDark ? AppTheme.darkCardColor : AppTheme.surfaceColor)
+                  .withValues(alpha: 0.92),
+              borderRadius: radius,
+              border: Border.fromBorderSide(AppTheme.hairlineBorder(isDark)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (showHandle)
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      top: AppSpacing.sm,
+                      bottom: AppSpacing.xs,
+                    ),
+                    child: Center(
+                      child: SizedBox(
+                        width: 36,
+                        height: 4,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: (isDark
+                                    ? AppTheme.darkTextTertiaryColor
+                                    : AppTheme.textTertiaryColor)
+                                .withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              Flexible(child: child),
-            ],
+                Flexible(child: child),
+              ],
+            ),
           ),
         ),
       ),
@@ -1129,7 +1228,7 @@ Future<T?> showGlassDialog<T>({
         data: theme.copyWith(
           dialogTheme: theme.dialogTheme.copyWith(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(AppRadius.xl),
               side: AppTheme.hairlineBorder(isDark),
             ),
           ),
@@ -1140,7 +1239,7 @@ Future<T?> showGlassDialog<T>({
   );
 }
 
-/// 把整个页面铺在素纸底纹上的脚手架。
+/// 把整个页面铺在纯净画布上的脚手架。
 ///
 /// `Scaffold` 背景透明、AppBar 透明且零 elevation，页面底纹从状态栏一直
 /// 透到导航栏，消除 AppBar 与内容之间的硬切缝。
@@ -1195,12 +1294,12 @@ class GlassScaffold extends StatelessWidget {
   /// 是否绘制底纹网格线。默认 `false`。
   final bool showGrid;
 
-  /// 是否渲染水墨晕染。
+  /// 兼容旧调用保留；纯净画布不再渲染水墨晕染。
   final bool showAccents;
 
   /// 构建统一材质的透明 AppBar。
   ///
-  /// 标题居中 `18sp w600`，导航按钮统一青瓷色：抽屉入口用
+  /// 标题居中 `18sp w600`，导航按钮统一主色：抽屉入口用
   /// [Icons.menu_rounded]，返回用 [Icons.arrow_back_ios_new_rounded]。不传
   /// [leading] 时，有上级路由才自动给返回键，避免顶层页凭空多一个返回。
   static AppBar buildGlassAppBar(
@@ -1263,6 +1362,7 @@ class GlassScaffold extends StatelessWidget {
         color: ink,
         fontSize: 18,
         fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
       ),
       iconTheme: IconThemeData(color: accent, size: 22),
       actions: actions,
