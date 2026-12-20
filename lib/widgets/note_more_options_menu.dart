@@ -256,6 +256,7 @@ class NoteMoreOptionsMenu {
     bool showAiSummary = false,
   }) {
     final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
     final secondaryText = theme.colorScheme.onSurface.withValues(alpha: 0.62);
     // 原则笔记自己不能再「提炼为原则」（避免自我引用的套娃）。
     final isPrinciple = PrincipleDecisionHelper.isPrincipleNote(note);
@@ -268,25 +269,33 @@ class NoteMoreOptionsMenu {
         children: [
           // 顶部独立操作块：分享 / 编辑 / 复制
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.xs,
+            ),
             child: Row(
               children: [
                 _buildQuickAction(
                   icon: Icons.ios_share_rounded,
                   label: localizations?.share ?? '分享',
                   labelColor: theme.colorScheme.onSurface,
+                  isDark: isDarkMode,
                   onTap: () => select('share'),
                 ),
                 _buildQuickAction(
                   icon: Icons.edit_rounded,
                   label: localizations?.edit ?? '编辑',
                   labelColor: theme.colorScheme.onSurface,
+                  isDark: isDarkMode,
                   onTap: () => select('edit'),
                 ),
                 _buildQuickAction(
                   icon: Icons.copy_rounded,
                   label: localizations?.copyNote ?? '复制',
                   labelColor: theme.colorScheme.onSurface,
+                  isDark: isDarkMode,
                   onTap: () => select('copy'),
                 ),
               ],
@@ -296,8 +305,12 @@ class NoteMoreOptionsMenu {
           // 其它操作（超高时只让这一块滚动）
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
               child: Column(
+                spacing: AppSpacing.xs,
                 children: [
                   _buildSheetAction(
                     icon: note.isPinned
@@ -350,6 +363,20 @@ class NoteMoreOptionsMenu {
                     label: localizations?.noteHistory ?? '历史版本',
                     onTap: () => select('history'),
                   ),
+                  // 破坏性操作与高频操作之间加发丝线与额外间距，避免单手误触
+                  const SizedBox(height: AppSpacing.xs),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
+                    child: SizedBox(
+                      height: 0.75,
+                      child: ColoredBox(
+                        color: AppTheme.hairlineColor(isDarkMode),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
                   _buildSheetAction(
                     icon: Icons.delete_rounded,
                     label: localizations?.delete ?? '删除',
@@ -363,7 +390,12 @@ class NoteMoreOptionsMenu {
           const NoteActionCardDivider(),
           // 元信息固定在卡片最下面
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -395,18 +427,25 @@ class NoteMoreOptionsMenu {
     required IconData icon,
     required String label,
     required Color labelColor,
+    required bool isDark,
     required VoidCallback onTap,
   }) =>
       Expanded(
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          canRequestFocus: false,
+          hoverColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Column(
               children: [
                 GlassIconBadge(icon: icon, size: 40, iconSize: 19),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   label,
                   style: TextStyle(fontSize: 12, color: labelColor),
@@ -420,12 +459,12 @@ class NoteMoreOptionsMenu {
   /// 元信息行（次要墨色小字，左侧标签右侧值）。
   static Widget _buildMetaRow(String label, String value, Color? color) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 2),
+        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label, style: TextStyle(fontSize: 12, color: color)),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Text(
                 value,
@@ -448,7 +487,7 @@ class NoteMoreOptionsMenu {
     bool isDanger = false,
     Widget? trailing,
   }) =>
-      NoteActionCardRow(
+      _MenuActionRow(
         icon: icon,
         label: label,
         onTap: onTap,
@@ -498,7 +537,7 @@ class NoteMoreOptionsMenu {
           data: Theme.of(context).copyWith(
             dialogTheme: DialogThemeData(
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(AppRadius.xl),
                 side: AppTheme.hairlineBorder(isDark),
               ),
             ),
@@ -526,7 +565,7 @@ class NoteMoreOptionsMenu {
         data: Theme.of(context).copyWith(
           dialogTheme: DialogThemeData(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(AppRadius.xl),
               side: AppTheme.hairlineBorder(
                 Theme.of(context).brightness == Brightness.dark,
               ),
@@ -593,6 +632,84 @@ class NoteMoreOptionsMenu {
         );
       }
     }
+  }
+}
+
+/// 菜单操作行：AppRadius.md 圆角 + 48dp 触控高度，危险项用语义红淡底隔离。
+class _MenuActionRow extends StatelessWidget {
+  const _MenuActionRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.isDanger = false,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool isDanger;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final radius = BorderRadius.circular(AppRadius.md);
+    final textColor = isDanger ? AppTheme.errorColor : onSurface;
+    final iconColor =
+        isDanger ? AppTheme.errorColor : onSurface.withValues(alpha: 0.62);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: radius,
+      canRequestFocus: false,
+      hoverColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: isDark
+          ? Colors.white.withValues(alpha: 0.08)
+          : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
+      child: Ink(
+        decoration: BoxDecoration(
+          color: isDanger
+              ? AppTheme.errorColor.withValues(alpha: isDark ? 0.14 : 0.08)
+              : Colors.transparent,
+          borderRadius: radius,
+          border: isDanger
+              ? Border.all(
+                  color: AppTheme.errorColor.withValues(alpha: 0.22),
+                  width: 0.75,
+                )
+              : null,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: iconColor),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: isDanger ? FontWeight.w600 : FontWeight.w400,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+                if (trailing != null) trailing!,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

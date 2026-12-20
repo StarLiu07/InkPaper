@@ -23,6 +23,7 @@ import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/utils/todo_parser.dart';
 import 'package:inkpaper/widgets/decision_review_sheet.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
+import 'package:inkpaper/widgets/note_actions_ui.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/note_image_grid.dart';
 import 'package:inkpaper/widgets/note_more_options_menu.dart';
@@ -344,6 +345,15 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     );
   }
 
+  /// 元信息卡里的引用入口：与三点菜单「引用详情」走同一个弹层。
+  void _openReferences() {
+    final note = _note;
+    if (note == null) {
+      return;
+    }
+    unawaited(NoteActionsUi.showReferences(context: context, note: note));
+  }
+
   /// 决策横幅的「立即复盘」：拉起复盘表单，保存后刷新正文与状态徽标。
   Future<void> _startDecisionReview() async {
     final note = _note;
@@ -529,6 +539,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
           _buildDetailHeader(
             textColor: textColor,
             secondaryTextColor: secondaryTextColor,
+            timestampColor: timestampColor,
             accentColor: iconColor,
           ),
 
@@ -586,10 +597,9 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                             onTap: _enterEditor,
                             onLongPress: _copyNoteContent,
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                // AI 摘要卡片：暖纸底 + 发丝描边的轻量纸卡，
-                                // 与正文同一张纸，不再另起一块灰底方框。
+                                // AI 摘要卡片：纯中性纸卡 + 发丝描边，不引入玻璃层
                                 _buildSummarySection(
                                   label: aiSummaryLabel,
                                   iconColor: iconColor,
@@ -597,76 +607,86 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                                   secondaryTextColor: secondaryTextColor,
                                 ),
 
-                                // 原有的笔记内容：与首页卡片同源（NotePreviewText
-                                // 轻量渲染），图片单独走九宫格
-                                Builder(
-                                  builder: (context) {
-                                    // 末尾纯标签行抽成胶囊行，正文只留要读的内容
-                                    final split = tag_utils.extractTrailingTags(
-                                      _note!.content,
-                                    );
-                                    final bodyContent = split.bodyContent;
-                                    final trailingTags = split.trailingTags;
-                                    final hasBody =
-                                        bodyContent.trim().isNotEmpty;
-                                    return Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        // 这里刻意不用 SelectableText /
-                                        // SelectionArea：两者都会把单击吞进选区逻辑，
-                                        // 正文就再也点不进编辑态了（实测 SelectionArea
-                                        // 同样吃单击）。想复制片段就点进编辑态复制
-                                        NotePreviewText(
-                                          content: bodyContent,
-                                          trimTrailingWhitespace: hasMedia,
-                                          style: AppTextStyles.bodyLarge(
-                                            context,
-                                            height: 1.6,
-                                            color: textColor,
-                                          ),
-                                          // 空行按完整行高走：编辑页是普通 TextField，
-                                          // 空行占满一行，这里压成 8px 会显得比编辑态紧
-                                          compactBlankLines: false,
-                                          // 详情页要看全文：卡片预览的 2400 字上限会把
-                                          // 长笔记从中间截断，而编辑页是完整内容
-                                          parseLimit: bodyContent.length,
-                                          accentColor: isDarkMode
-                                              ? AppTheme.primaryLightColor
-                                              : AppTheme.primaryColor,
-                                          onCheckboxTap: _toggleTodoInNote,
-                                          onTagTap: _openTagNotes,
-                                          onLinkTap: _handleLinkTap,
-                                        ),
-                                        if (hasMedia)
-                                          const SizedBox(height: 10),
-                                        // 视频与图片互斥：有视频就只显示视频卡片，
-                                        // 点开走全屏播放器
-                                        if (_renderVideoPaths.isNotEmpty)
-                                          NoteVideoCard(
-                                            videoPath: _renderVideoPaths.first,
-                                          )
-                                        // 图片统一走九宫格，长按弹保存菜单
-                                        else if (_renderImagePaths.isNotEmpty)
-                                          NoteImageGrid(
-                                            imagePaths: _renderImagePaths,
-                                            onLongPress:
-                                                _showGridImageSaveDialog,
-                                          ),
-                                        if (trailingTags.isNotEmpty)
-                                          Padding(
-                                            // 纯标签笔记既无正文也无媒体：胶囊从顶端开始
-                                            padding: EdgeInsets.only(
-                                              top: hasBody || hasMedia ? 12 : 0,
+                                // 正文阅读卡：与首页同一档 AppRadius.xl 纸面，
+                                // 内部留白舒展，正文、媒体与末尾标签同落一张卡
+                                PaperSurfaceCard(
+                                  padding: const EdgeInsets.all(AppSpacing.xl),
+                                  child: Builder(
+                                    builder: (context) {
+                                      // 末尾纯标签行抽成胶囊行，正文只留要读的内容
+                                      final split =
+                                          tag_utils.extractTrailingTags(
+                                        _note!.content,
+                                      );
+                                      final bodyContent = split.bodyContent;
+                                      final trailingTags = split.trailingTags;
+                                      final hasBody =
+                                          bodyContent.trim().isNotEmpty;
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          // 这里刻意不用 SelectableText /
+                                          // SelectionArea：两者都会把单击吞进选区逻辑，
+                                          // 正文就再也点不进编辑态了（实测 SelectionArea
+                                          // 同样吃单击）。想复制片段就点进编辑态复制
+                                          NotePreviewText(
+                                            content: bodyContent,
+                                            trimTrailingWhitespace: hasMedia,
+                                            style: AppTextStyles.bodyLarge(
+                                              context,
+                                              height: 1.66,
+                                              color: textColor,
                                             ),
-                                            child: NoteTagWrap(
-                                              tags: trailingTags,
-                                              onTagTap: _openTagNotes,
-                                            ),
+                                            // 空行按完整行高走：编辑页是普通 TextField，
+                                            // 空行占满一行，这里压成 8px 会显得比编辑态紧
+                                            compactBlankLines: false,
+                                            // 详情页要看全文：卡片预览的 2400 字上限会把
+                                            // 长笔记从中间截断，而编辑页是完整内容
+                                            parseLimit: bodyContent.length,
+                                            accentColor: isDarkMode
+                                                ? AppTheme.primaryLightColor
+                                                : AppTheme.primaryColor,
+                                            onCheckboxTap: _toggleTodoInNote,
+                                            onTagTap: _openTagNotes,
+                                            onLinkTap: _handleLinkTap,
                                           ),
-                                      ],
-                                    );
-                                  },
+                                          if (hasMedia)
+                                            const SizedBox(height: 10),
+                                          // 视频与图片互斥：有视频就只显示视频卡片，
+                                          // 点开走全屏播放器
+                                          if (_renderVideoPaths.isNotEmpty)
+                                            NoteVideoCard(
+                                              videoPath:
+                                                  _renderVideoPaths.first,
+                                              borderRadius: AppRadius.md,
+                                            )
+                                          // 图片统一走九宫格，长按弹保存菜单
+                                          else if (_renderImagePaths.isNotEmpty)
+                                            NoteImageGrid(
+                                              imagePaths: _renderImagePaths,
+                                              borderRadius: AppRadius.md,
+                                              onLongPress:
+                                                  _showGridImageSaveDialog,
+                                            ),
+                                          if (trailingTags.isNotEmpty)
+                                            Padding(
+                                              // 纯标签笔记既无正文也无媒体：
+                                              // 胶囊从顶端开始
+                                              padding: EdgeInsets.only(
+                                                top: hasBody || hasMedia
+                                                    ? AppSpacing.md
+                                                    : 0,
+                                              ),
+                                              child: NoteTagWrap(
+                                                tags: trailingTags,
+                                                onTagTap: _openTagNotes,
+                                              ),
+                                            ),
+                                        ],
+                                      );
+                                    },
+                                  ),
                                 ),
                               ],
                             ),
@@ -745,7 +765,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
             : const SizedBox.shrink();
 
     final card = Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: PaperSurfaceCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -818,46 +838,87 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     );
   }
 
-  /// 顶栏：与全屏编辑器的「取消 / 编辑笔记 / 完成」同构——左「返回」、
-  /// 中标题、右「更多」。高度、按钮内边距逐项对齐 note_editor.dart 的
-  /// _buildFullScreenHeader；两者都不画分隔线，直接融进素纸底纹。
+  /// 顶栏：透明融进素纸画布。左「返回」、右「更多」，中间标题下方用
+  /// tabular 数位展示创建 / 更新时间，与首页时间戳同一档口径。
   Widget _buildDetailHeader({
     required Color textColor,
     required Color secondaryTextColor,
+    required Color timestampColor,
     required Color accentColor,
   }) {
     final l10n = AppLocalizationsSimple.of(context);
+    final note = _note!;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final created = DateFormat('MM-dd HH:mm').format(note.createdAt);
+    final updated = DateFormat('MM-dd HH:mm').format(note.updatedAt);
+    final timeLabel = isZh
+        ? '创建 $created · 更新 $updated'
+        : 'Created $created · Updated $updated';
     return SizedBox(
-      height: 50,
+      height: 56,
       child: Row(
         children: [
-          IconButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-            tooltip: l10n?.back ?? '返回',
-            icon: Icon(
-              Icons.arrow_back_ios_new_rounded,
-              size: 18,
-              color: accentColor,
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              tooltip: l10n?.back ?? '返回',
+              icon: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                size: 18,
+                color: accentColor,
+              ),
+              padding: EdgeInsets.zero,
             ),
           ),
           Expanded(
-            child: Text(
-              l10n?.noteDetail ?? '笔记详情',
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: textColor,
-              ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  l10n?.noteDetail ?? '笔记详情',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    height: 1.2,
+                    color: textColor,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  timeLabel,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.tabular(
+                    TextStyle(
+                      fontSize: 11,
+                      height: 1.3,
+                      color: timestampColor,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          Builder(
-            builder: (btnContext) => IconButton(
-              onPressed: () => _showMoreOptions(btnContext),
-              tooltip: AppLocalizationsSimple.of(context)?.more ?? '更多',
-              icon: Icon(Icons.more_vert, size: 22, color: secondaryTextColor),
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: Builder(
+              builder: (btnContext) => IconButton(
+                onPressed: () => _showMoreOptions(btnContext),
+                tooltip: AppLocalizationsSimple.of(context)?.more ?? '更多',
+                icon: Icon(
+                  Icons.more_vert,
+                  size: 22,
+                  color: secondaryTextColor,
+                ),
+                padding: EdgeInsets.zero,
+              ),
             ),
           ),
         ],
@@ -865,15 +926,16 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     );
   }
 
-  /// 底部信息条：时间（创建，按当前显示口径）在左、「|」分隔、字数在右
-  /// 同一套字体字号；设了提醒就排在行尾。整条落在轻量纸卡上，与正文
-  /// 共用同一层暖纸底 + 发丝描边，不再用一条实线分割屏幕。
+  /// 底部元信息卡：创建时间与字数沿用首页口径，下方给出「编辑历史 / 引用」
+  /// 两个轻量入口。整块走纯中性纸卡（AppRadius.lg），滚动正文里不出现玻璃。
   Widget _buildBottomInfo({
     required Color timestampColor,
     required Color iconColor,
     required Color dividerColor,
   }) {
     final note = _note!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final infoStyle = AppTextStyles.tabular(
       TextStyle(fontSize: 12, height: 1.4, color: timestampColor),
     );
@@ -882,74 +944,142 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: PaperSurfaceCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: SizedBox(
-              height: 46,
-              child: Row(
-                children: [
-                  Expanded(
-                    // 详情页展示创建时间：最后编辑时间会随待办等操作不断变化，
-                    // 不便于定位这条笔记是什么时候记下的。显示口径与首页卡片一致。
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
+            borderRadius: AppRadius.lg,
+            padding: EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        // 详情页展示创建时间：最后编辑时间会随待办等操作不断变化，
+                        // 不便于定位这条笔记是什么时候记下的。显示口径与首页卡片一致。
+                        child: Text.rich(
                           TextSpan(
-                            text: formatNoteTimestamp(note.createdAt),
-                            style: infoStyle,
+                            children: [
+                              TextSpan(
+                                text: formatNoteTimestamp(note.createdAt),
+                                style: infoStyle,
+                              ),
+                              TextSpan(
+                                text: ' | ',
+                                style: infoStyle.copyWith(
+                                  color: dividerColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              TextSpan(
+                                text: '$_wordCount 字',
+                                style: infoStyle,
+                              ),
+                              if (_renderImagePaths.isNotEmpty)
+                                TextSpan(
+                                  text: ' · ${_renderImagePaths.length} 张图',
+                                  style: infoStyle,
+                                ),
+                              if (_renderVideoPaths.isNotEmpty)
+                                TextSpan(
+                                  text: ' · 1 段视频',
+                                  style: infoStyle,
+                                ),
+                            ],
                           ),
-                          TextSpan(
-                            text: ' | ',
-                            style: infoStyle.copyWith(
-                              color: dividerColor,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          TextSpan(
-                            text: '$_wordCount 字',
-                            style: infoStyle,
-                          ),
-                          if (_renderImagePaths.isNotEmpty)
-                            TextSpan(
-                              text: ' · ${_renderImagePaths.length} 张图',
-                              style: infoStyle,
-                            ),
-                          if (_renderVideoPaths.isNotEmpty)
-                            TextSpan(
-                              text: ' · 1 段视频',
-                              style: infoStyle,
-                            ),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (note.reminderTime != null) ...[
-                    const SizedBox(width: 12),
-                    Icon(Icons.alarm, size: 14, color: iconColor),
-                    const SizedBox(width: 4),
-                    Text(
-                      DateFormat('MM-dd HH:mm').format(note.reminderTime!),
-                      style: AppTextStyles.tabular(
-                        TextStyle(
-                          fontSize: 12,
-                          height: 1.4,
-                          color: iconColor,
-                          fontWeight: FontWeight.w500,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    ),
-                  ],
-                ],
-              ),
+                      if (note.reminderTime != null) ...[
+                        const SizedBox(width: 12),
+                        Icon(Icons.alarm, size: 14, color: iconColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          DateFormat('MM-dd HH:mm').format(note.reminderTime!),
+                          style: AppTextStyles.tabular(
+                            TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: iconColor,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: SizedBox(
+                    height: 0.75,
+                    child: ColoredBox(color: AppTheme.hairlineColor(isDark)),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xs),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _buildMetaAction(
+                          icon: Icons.history_rounded,
+                          label: isZh ? '编辑历史' : 'History',
+                          color: iconColor,
+                          onPressed: _openHistory,
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildMetaAction(
+                          icon: Icons.account_tree_outlined,
+                          label: isZh ? '引用' : 'References',
+                          color: iconColor,
+                          onPressed: _openReferences,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
         // 手势条高度自己让开：外层是自绘 Column，没有 Scaffold/SafeArea 帮垫
         SizedBox(height: MediaQuery.of(context).padding.bottom),
       ],
+    );
+  }
+
+  /// 元信息卡里的轻量入口：中性纸面 + AppRadius.md 圆角，不抢正文视觉。
+  Widget _buildMetaAction({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onPressed,
+  }) {
+    return TextButton.icon(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.sm,
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        textStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+        ),
+      ),
+      icon: Icon(icon, size: 16),
+      label: Text(label),
     );
   }
 
