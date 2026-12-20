@@ -26,16 +26,16 @@ import 'package:provider/provider.dart';
 /// 结果图标比其它项右移 8dp、圆角只有一半、行间距还大 3dp。两处都从这里取，
 /// 不允许再各写一套 —— 加新菜单项时也一样，否则肉眼一看就是错位。
 const EdgeInsets _sidebarRowMargin = EdgeInsets.symmetric(
-  horizontal: 12,
+  horizontal: AppSpacing.md,
   vertical: 2,
 );
 const EdgeInsets _sidebarRowPadding = EdgeInsets.symmetric(
-  horizontal: 12,
-  vertical: 8,
+  horizontal: AppSpacing.md,
+  vertical: AppSpacing.sm,
 );
-const double _sidebarRowRadius = 8;
+const double _sidebarRowRadius = AppRadius.md;
 const double _sidebarIconSize = 20;
-const double _sidebarIconGap = 12;
+const double _sidebarIconGap = AppSpacing.md;
 
 class _SidebarTagRow {
   const _SidebarTagRow({
@@ -288,38 +288,27 @@ class _SidebarState extends State<Sidebar> {
       BoxDecoration(
         color: _selectedRowColor(isDarkMode),
         borderRadius: radius,
-      );
-
-  /// 抽屉的素纸底：亮色 `surface → background`、暗色 `darkSurface → darkBackground`。
-  BoxDecoration _paperBackground(bool isDarkMode) => BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDarkMode
-              ? <Color>[AppTheme.darkSurfaceColor, AppTheme.darkBackgroundColor]
-              : <Color>[AppTheme.surfaceColor, AppTheme.backgroundColor],
+        border: Border.all(
+          color: AppTheme.hairlineColor(isDarkMode),
+          width: 0.75,
         ),
       );
 
-  /// 左上角极淡的青瓷晕染：与主页 [GlassPaperBackdrop] 同一束光，抽屉拉出
-  /// 来时两页的纸面气息是连着的。
+  /// 抽屉底：纯中性画布（亮色 `#F5F5F7` / 暗色 `#0C0C0E`），
+  /// 右侧一条发丝分隔线。
   ///
   /// 这里**不能**换成 `LiquidGlassLayer`：抽屉拉开时它采到的是抽屉后面的
   /// 暗幕，真机上整片侧栏会发灰（LESSONS §5.5）。
-  BoxDecoration _paperWash(bool isDarkMode) {
-    final celadon =
-        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    return BoxDecoration(
-      gradient: RadialGradient(
-        center: const Alignment(-0.85, -0.9),
-        radius: 1.2,
-        colors: <Color>[
-          celadon.withValues(alpha: isDarkMode ? 0.10 : 0.07),
-          celadon.withValues(alpha: 0),
-        ],
-      ),
-    );
-  }
+  BoxDecoration _paperBackground(bool isDarkMode) => BoxDecoration(
+        color:
+            isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.backgroundColor,
+        border: Border(
+          right: BorderSide(
+            color: AppTheme.hairlineColor(isDarkMode),
+            width: 0.75,
+          ),
+        ),
+      );
 
   // 构建菜单项
   Widget _buildMenuItem({
@@ -652,7 +641,7 @@ class _SidebarState extends State<Sidebar> {
             color: Colors.transparent,
             child: InkWell(
               key: const ValueKey('sidebarMediaFilterToggle'),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(_sidebarRowRadius),
               onTap: () => setState(
                 () => _mediaFilterExpanded = !_mediaFilterExpanded,
               ),
@@ -772,11 +761,15 @@ class _SidebarState extends State<Sidebar> {
           splashColor: accentColor.withValues(alpha: 0.08),
           highlightColor: Colors.transparent,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: _sidebarRowPadding,
             child: Row(
               children: [
-                Icon(item.icon as IconData, size: 16, color: color),
-                const SizedBox(width: 12),
+                Icon(
+                  item.icon as IconData,
+                  size: _sidebarIconSize,
+                  color: color,
+                ),
+                const SizedBox(width: _sidebarIconGap),
                 Text(
                   item.getLocalizedLabel(context),
                   style: AppTextStyles.titleSmall(
@@ -958,11 +951,12 @@ class _SidebarState extends State<Sidebar> {
       child: Container(
         height: 34,
         padding: const EdgeInsets.only(left: 4, right: 8),
-        decoration: BoxDecoration(
-          color:
-              isSelected ? _selectedRowColor(isDarkMode) : Colors.transparent,
-          borderRadius: BorderRadius.circular(_sidebarRowRadius),
-        ),
+        decoration: isSelected
+            ? _selectedRowDecoration(
+                isDarkMode,
+                BorderRadius.circular(_sidebarRowRadius),
+              )
+            : null,
         child: Row(
           children: [
             SizedBox(
@@ -1428,11 +1422,10 @@ class _SidebarState extends State<Sidebar> {
   }
 
   Color _selectedForeground(bool isDarkMode) =>
-      isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryDarkColor;
+      isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
 
-  Color _selectedRowColor(bool isDarkMode) => isDarkMode
-      ? AppTheme.primaryLightColor.withValues(alpha: 0.14)
-      : AppTheme.primaryColor.withValues(alpha: 0.10);
+  Color _selectedRowColor(bool isDarkMode) =>
+      isDarkMode ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceColor;
 
   String _localizedText(
     BuildContext context, {
@@ -1756,10 +1749,12 @@ class _SidebarState extends State<Sidebar> {
       height: 36,
       margin: const EdgeInsets.only(bottom: 2),
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: isSelected ? _selectedRowColor(isDarkMode) : Colors.transparent,
-        borderRadius: BorderRadius.circular(_sidebarRowRadius),
-      ),
+      decoration: isSelected
+          ? _selectedRowDecoration(
+              isDarkMode,
+              BorderRadius.circular(_sidebarRowRadius),
+            )
+          : null,
       child: Row(
         children: [
           SizedBox(
@@ -1857,31 +1852,30 @@ class _SidebarState extends State<Sidebar> {
       // - 手机：屏幕宽度的 80%
       // - 最大不超过 360dp（Material Design 3 规范）
       width: min(MediaQuery.of(context).size.width * 0.8, 360),
-      // 底色交给下面两层渐变：Drawer 自己那层实色会把素纸水墨盖掉。
+      // 底色由下方纯中性画布 DecoratedBox 绘制。
       backgroundColor: Colors.transparent,
       elevation: 0,
       shape: const RoundedRectangleBorder(),
       child: DecoratedBox(
         decoration: _paperBackground(isDarkMode),
-        child: DecoratedBox(
-          decoration: _paperWash(isDarkMode),
-          child: ClipRRect(
-            child: SafeArea(
-              child: RepaintBoundary(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
-                      if (!_isLoading && sidebarConfig.showHeatmap)
-                        Padding(
-                          // flomo 风格：热力图不再套卡片方框，直接铺在抽屉背景上
-                          // 没有个人中心卡片时顶部留一点呼吸空间，否则贴着状态栏
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+        child: ClipRRect(
+          child: SafeArea(
+            child: RepaintBoundary(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
+                    if (!_isLoading && sidebarConfig.showHeatmap)
+                      Padding(
+                        // 卡片左右 12dp 与菜单行选中胶囊对齐，顶部留呼吸空间
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                              child: Row(
                                 children: [
                                   const GlassIconBadge(
                                     icon: Icons.insights_rounded,
@@ -1906,55 +1900,54 @@ class _SidebarState extends State<Sidebar> {
                                   ),
                                 ],
                               ),
-                              // 热力图
-                              const SizedBox(height: 8),
-                              RepaintBoundary(
-                                child: Heatmap(
-                                  notes: notes,
-                                  totalNotes: totalNotes,
-                                  activeColor: isDarkMode
-                                      ? AppTheme.primaryLightColor
-                                          .withValues(alpha: 0.9)
-                                      : AppTheme.primaryColor
-                                          .withValues(alpha: 0.9),
-                                ),
+                            ),
+                            // 热力图（自带 AppRadius.xl 中性卡片容器）
+                            RepaintBoundary(
+                              child: Heatmap(
+                                notes: notes,
+                                totalNotes: totalNotes,
+                                activeColor: isDarkMode
+                                    ? AppTheme.primaryLightColor
+                                        .withValues(alpha: 0.9)
+                                    : AppTheme.primaryColor
+                                        .withValues(alpha: 0.9),
                               ),
-                            ],
-                          ),
-                        ),
-
-                      // 分类标题
-                      Padding(
-                        // 与菜单块内容左对齐（margin 12 + 内边距 12）
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          AppLocalizationsSimple.of(context)?.functionMenu ??
-                              '功能菜单',
-                          style: AppTextStyles.bodyMedium(
-                            context,
-                            fontWeight: FontWeight.w600,
-                            color: isDarkMode
-                                ? AppTheme.darkTextPrimaryColor
-                                    .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
-                                : AppTheme.textSecondaryColor,
-                            letterSpacing: 0,
-                          ),
+                            ),
+                          ],
                         ),
                       ),
 
-                      // 🎯 动态菜单区（根据用户配置生成）
-                      // 参考Apple/Notion：允许用户自定义侧边栏显示
-                      ..._buildDynamicMenuItems(
-                        context,
-                        currentPath,
-                        sidebarConfig,
-                        notes,
+                    // 分类标题
+                    Padding(
+                      // 与菜单块内容左对齐（margin 12 + 内边距 12）
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 8,
                       ),
-                    ],
-                  ),
+                      child: Text(
+                        AppLocalizationsSimple.of(context)?.functionMenu ??
+                            '功能菜单',
+                        style: AppTextStyles.bodyMedium(
+                          context,
+                          fontWeight: FontWeight.w600,
+                          color: isDarkMode
+                              ? AppTheme.darkTextPrimaryColor
+                                  .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
+                              : AppTheme.textSecondaryColor,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    ),
+
+                    // 🎯 动态菜单区（根据用户配置生成）
+                    // 参考Apple/Notion：允许用户自定义侧边栏显示
+                    ..._buildDynamicMenuItems(
+                      context,
+                      currentPath,
+                      sidebarConfig,
+                      notes,
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/sidebar.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,7 +33,7 @@ const _mediaToggle = ValueKey('sidebarMediaFilterToggle');
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('SBG-01 只有选中项带浅绿平面底色', (tester) async {
+  testWidgets('SBG-01 只有选中项带纯中性高亮胶囊，抽屉内无液态玻璃', (tester) async {
     await tester.pumpWidget(_wrap('/'));
     // 侧栏已不再播逐项入场动画，推一帧让首帧布局稳定即可
     await tester.pump(const Duration(milliseconds: 1200));
@@ -55,13 +56,13 @@ void main() {
 
     final row = tester.widget<Container>(find.byKey(_selectedRow));
     final decoration = row.decoration! as BoxDecoration;
-    expect(
-      decoration.color,
-      AppTheme.primaryColor.withValues(alpha: 0.10),
-    );
-    expect(decoration.borderRadius, BorderRadius.circular(8));
+    expect(decoration.color, AppTheme.surfaceColor);
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadius.md));
     expect(decoration.gradient, isNull);
     expect(decoration.boxShadow, isNull);
+
+    // 抽屉长滚动容器内绝不允许出现 LiquidGlassLayer。
+    expect(find.byType(LiquidGlassLayer), findsNothing);
 
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/tag_path_utils.dart';
+import 'package:inkpaper/utils/text_style_helper.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 
 /// 标签树节点
@@ -174,7 +175,6 @@ class _TagTreeItemState extends State<TagTreeItem> {
     final hasChildren = widget.node.children.isNotEmpty;
     final isSelected = widget.node.fullPath == widget.selectedTag;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final accent = AppTheme.buttonBackgroundColor(isDark: isDarkMode);
     final ink =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     final secondary = isDarkMode
@@ -183,8 +183,11 @@ class _TagTreeItemState extends State<TagTreeItem> {
     final tertiary = isDarkMode
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
-    final radius = BorderRadius.circular(12);
+    final radius = BorderRadius.circular(AppRadius.md);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final selectedFill =
+        isDarkMode ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceColor;
+    final selectedBorder = AppTheme.hairlineColor(isDarkMode);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,20 +201,15 @@ class _TagTreeItemState extends State<TagTreeItem> {
               onTap: _openTag,
               borderRadius: radius,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? accent.withValues(alpha: isDarkMode ? 0.16 : 0.08)
-                      : Colors.transparent,
+                  color: isSelected ? selectedFill : Colors.transparent,
                   borderRadius: radius,
                   border: isSelected
-                      ? Border.all(
-                          color: accent.withValues(
-                            alpha: isDarkMode ? 0.34 : 0.20,
-                          ),
-                          width: 0.75,
-                        )
+                      ? Border.all(color: selectedBorder, width: 0.75)
                       : null,
                 ),
                 child: Row(
@@ -232,7 +230,7 @@ class _TagTreeItemState extends State<TagTreeItem> {
                             child: Icon(
                               Icons.keyboard_arrow_right_rounded,
                               size: 22,
-                              color: accent,
+                              color: isSelected ? ink : tertiary,
                             ),
                           ),
                         ),
@@ -255,31 +253,33 @@ class _TagTreeItemState extends State<TagTreeItem> {
                         widget.node.name,
                         style: TextStyle(
                           fontSize: 15,
-                          color: isSelected ? accent : ink,
+                          color: isSelected ? ink : ink.withValues(alpha: 0.88),
                           fontWeight: isSelected || hasChildren
                               ? FontWeight.w600
                               : FontWeight.w500,
-                          letterSpacing: 0.2,
+                          letterSpacing: 0,
                         ),
                       ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: AppSpacing.sm,
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
                         color: isDarkMode
                             ? AppTheme.darkSurfaceRaisedColor
                             : AppTheme.surfaceSubtleColor,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
                         '${widget.node.noteCount}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: isSelected ? accent : secondary,
-                          fontWeight: FontWeight.w600,
+                        style: AppTextStyles.tabular(
+                          TextStyle(
+                            fontSize: 11.5,
+                            color: isSelected ? ink : secondary,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ),
@@ -295,7 +295,7 @@ class _TagTreeItemState extends State<TagTreeItem> {
                           child: Icon(
                             Icons.chevron_right_rounded,
                             size: 17,
-                            color: isSelected ? accent : tertiary,
+                            color: isSelected ? ink : tertiary,
                           ),
                         ),
                       ),
@@ -311,7 +311,8 @@ class _TagTreeItemState extends State<TagTreeItem> {
           _TagTreeFoldBody(
             expanded: _isExpanded,
             child: Padding(
-              padding: const EdgeInsets.only(left: 24),
+              // 与侧边栏标签树一致的 14dp 层级缩进
+              padding: const EdgeInsets.only(left: 14),
               child: Column(
                 children: widget.node.children
                     .map(

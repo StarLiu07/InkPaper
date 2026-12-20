@@ -191,22 +191,22 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
     return isZh ? _zhFullDateFormat : _enFullDateFormat;
   }
 
-  // 青瓷印泥色阶：素纸底 → 青瓷主色，5 档（0 = 无活动）。
+  // 纯净中性灰 → 清透翡翠绿 5 档色阶（0 = 无活动）。
   static const List<Color> lightModeColors = [
-    Color(0xFFEAE7DE), // 纸墨灰 - 无活动
-    Color(0xFFD0ECE2), // 青瓷印泥 1 档
-    Color(0xFF96D4BF), // 青瓷印泥 2 档
-    Color(0xFF54B396), // 青瓷印泥 3 档
-    Color(0xFF2C9678), // 青瓷主色 - 最深
+    Color(0xFFEBEBEF), // 中性浅灰 - 无活动
+    Color(0xFFD3F0E0), // 翡翠绿 1 档
+    Color(0xFF95DAB5), // 翡翠绿 2 档
+    Color(0xFF56C08A), // 翡翠绿 3 档
+    Color(0xFF268E5B), // 翡翠绿 - 最深
   ];
 
-  // 深色模式下的青瓷印泥色阶（深墨底上逐档提亮）
+  // 深色模式下的翡翠绿阶（纯黑 OLED 底上逐档提亮）
   static const List<Color> darkModeColors = [
-    Color(0xFF232927), // 墨炭灰 - 无活动
-    Color(0xFF1A3A30), // 青瓷印泥 1 档
-    Color(0xFF225747), // 青瓷印泥 2 档
-    Color(0xFF2E7E66), // 青瓷印泥 3 档
-    Color(0xFF5DB79F), // 青瓷浅色 - 最深
+    Color(0xFF1F1F22), // 抬升中性灰 - 无活动
+    Color(0xFF123322), // 翡翠绿 1 档
+    Color(0xFF195236), // 翡翠绿 2 档
+    Color(0xFF24784E), // 翡翠绿 3 档
+    Color(0xFF38B274), // 翡翠绿 - 最深
   ];
 
   // 区间末尾（含）：最近一页是今天，往前翻按整页（3 个自然月）回退
@@ -444,122 +444,134 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
       'heatmap-${widget.notes.length}-${stats.latestUpdatedMs}',
     );
 
-    return Column(
+    return Container(
       key: uniqueKey,
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 第一层：通透编辑式全局指标（大号等宽数字 + 发丝竖线）
-        Row(
-          children: [
-            _StatCardWidget(
-              label: l10n?.totalWords ?? '总字数',
-              value: _formatNumber(stats.totalWords),
-              valueColor: textColor,
-              labelColor: secondaryTextColor.withValues(alpha: 0.85),
-              valueFontSize: 17,
-            ),
-            _HairlineDivider(color: AppTheme.hairlineColor(isDarkMode)),
-            _StatCardWidget(
-              label: l10n?.totalNotes ?? '笔记数',
-              value: _formatNumber(widget.totalNotes ?? widget.notes.length),
-              valueColor: textColor,
-              labelColor: secondaryTextColor.withValues(alpha: 0.85),
-              valueFontSize: 17,
-            ),
-            _HairlineDivider(color: AppTheme.hairlineColor(isDarkMode)),
-            _StatCardWidget(
-              label: l10n?.totalDays ?? '记录天数',
-              value: _formatNumber(stats.totalDays),
-              valueColor: textColor,
-              labelColor: secondaryTextColor.withValues(alpha: 0.85),
-              valueFontSize: 17,
-            ),
-          ],
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        // 纯中性卡片（亮 #FFFFFF / 暗 #161618）+ 发丝描边
+        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(
+          color: AppTheme.hairlineColor(isDarkMode),
+          width: 0.75,
         ),
-        const SizedBox(height: 10),
-
-        // 区间标题与翻页控件
-        Row(
-          children: [
-            _PressScale(
-              child: GlassCircleButton(
-                icon: Icons.chevron_left,
-                size: 26,
-                iconSize: 16,
-                onTap: _previousPage,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 第一层：通透编辑式全局指标（大号等宽数字 + 发丝竖线）
+          Row(
+            children: [
+              _StatCardWidget(
+                label: l10n?.totalWords ?? '总字数',
+                value: _formatNumber(stats.totalWords),
+                valueColor: textColor,
+                labelColor: secondaryTextColor.withValues(alpha: 0.85),
+                valueFontSize: 17,
               ),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // 区间标题（三个月窗口，例如「2026年5月 - 2026年10月」）
-                  Flexible(
-                    child: Text(
-                      _rangeLabel(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.labelSmall(
-                        context,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
+              _HairlineDivider(color: AppTheme.hairlineColor(isDarkMode)),
+              _StatCardWidget(
+                label: l10n?.totalNotes ?? '笔记数',
+                value: _formatNumber(widget.totalNotes ?? widget.notes.length),
+                valueColor: textColor,
+                labelColor: secondaryTextColor.withValues(alpha: 0.85),
+                valueFontSize: 17,
+              ),
+              _HairlineDivider(color: AppTheme.hairlineColor(isDarkMode)),
+              _StatCardWidget(
+                label: l10n?.totalDays ?? '记录天数',
+                value: _formatNumber(stats.totalDays),
+                valueColor: textColor,
+                labelColor: secondaryTextColor.withValues(alpha: 0.85),
+                valueFontSize: 17,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // 区间标题与翻页控件
+          Row(
+            children: [
+              _PressScale(
+                child: GlassCircleButton(
+                  icon: Icons.chevron_left,
+                  size: 26,
+                  iconSize: 16,
+                  onTap: _previousPage,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // 区间标题（三个月窗口，例如「2026年5月 - 2026年10月」）
+                    Flexible(
+                      child: Text(
+                        _rangeLabel(context),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.labelSmall(
+                          context,
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
+                        ),
                       ),
                     ),
-                  ),
-                  if (_pageOffset > 0) ...[
-                    const SizedBox(width: 6),
-                    _buildTodayCapsule(context, isDarkMode: isDarkMode),
+                    if (_pageOffset > 0) ...[
+                      const SizedBox(width: 6),
+                      _buildTodayCapsule(context, isDarkMode: isDarkMode),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            _PressScale(
-              child: GlassCircleButton(
-                icon: Icons.chevron_right,
-                size: 26,
-                iconSize: 16,
-                onTap: _canGoNext ? _nextPage : null,
+              const SizedBox(width: 4),
+              _PressScale(
+                child: GlassCircleButton(
+                  icon: Icons.chevron_right,
+                  size: 26,
+                  iconSize: 16,
+                  onTap: _canGoNext ? _nextPage : null,
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
+            ],
+          ),
+          const SizedBox(height: 8),
 
-        // 第二层：轻透素纸日历面板
-        _buildCalendarPanel(
-          context,
-          dailyCounts: stats.dailyCounts,
-          maxCount: maxCount,
-          fullDateFormat: fullDateFormat,
-          isDarkMode: isDarkMode,
-          secondaryTextColor: secondaryTextColor,
-        ),
-        const SizedBox(height: 8),
+          // 第二层：轻透素纸日历面板
+          _buildCalendarPanel(
+            context,
+            dailyCounts: stats.dailyCounts,
+            maxCount: maxCount,
+            fullDateFormat: fullDateFormat,
+            isDarkMode: isDarkMode,
+            secondaryTextColor: secondaryTextColor,
+          ),
+          const SizedBox(height: 8),
 
-        // 图例 / 当日详情胶囊（AnimatedSwitcher 平滑切换）
-        _buildFooter(
-          context,
-          isDarkMode: isDarkMode,
-          dailyCounts: stats.dailyCounts,
-          maxCount: maxCount,
-          fullDateFormat: fullDateFormat,
-          secondaryTextColor: secondaryTextColor,
-        ),
-        const SizedBox(height: 8),
+          // 图例 / 当日详情胶囊（AnimatedSwitcher 平滑切换）
+          _buildFooter(
+            context,
+            isDarkMode: isDarkMode,
+            dailyCounts: stats.dailyCounts,
+            maxCount: maxCount,
+            fullDateFormat: fullDateFormat,
+            secondaryTextColor: secondaryTextColor,
+          ),
+          const SizedBox(height: 8),
 
-        // 第三层：今日脉搏摘要条
-        _buildTodayPulse(
-          context,
-          stats: stats,
-          isDarkMode: isDarkMode,
-          primaryColor: primaryColor,
-          secondaryTextColor: secondaryTextColor,
-        ),
-      ],
+          // 第三层：今日脉搏摘要条
+          _buildTodayPulse(
+            context,
+            stats: stats,
+            isDarkMode: isDarkMode,
+            primaryColor: primaryColor,
+            secondaryTextColor: secondaryTextColor,
+          ),
+        ],
+      ),
     );
   }
 
@@ -575,13 +587,15 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
     final capsule = Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        borderRadius: const BorderRadius.all(Radius.circular(AppRadius.pill)),
         onTap: _backToLatestPage,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
           decoration: BoxDecoration(
             color: accent.withValues(alpha: isDarkMode ? 0.16 : 0.10),
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            borderRadius: const BorderRadius.all(
+              Radius.circular(AppRadius.pill),
+            ),
             border: Border.all(
               color: accent.withValues(alpha: 0.35),
               width: 0.75,
@@ -622,9 +636,12 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        // 亮色一层薄纸、暗色一层极淡提亮，都不带阴影。
-        color: Colors.white.withValues(alpha: isDarkMode ? 0.04 : 0.42),
-        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        // 卡片内的轻量中性内嵌面板，不带阴影。
+        color:
+            isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.backgroundColor,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(AppRadius.md),
+        ),
         border: Border.all(
           color: AppTheme.hairlineColor(isDarkMode),
           width: 0.75,
@@ -905,8 +922,12 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
         Container(
           padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: isDarkMode ? 0.06 : 0.55),
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            color: isDarkMode
+                ? AppTheme.darkSurfaceRaisedColor
+                : AppTheme.backgroundColor,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(AppRadius.pill),
+            ),
             border: Border.all(color: hairline, width: 0.75),
           ),
           child: Row(
@@ -952,7 +973,9 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
               ),
               const SizedBox(width: 2),
               InkWell(
-                borderRadius: const BorderRadius.all(Radius.circular(12)),
+                borderRadius: const BorderRadius.all(
+                  Radius.circular(AppRadius.pill),
+                ),
                 onTap: _clearSelection,
                 child: Padding(
                   padding: const EdgeInsets.all(3),
@@ -970,7 +993,7 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
     );
   }
 
-  /// 第三层：今日脉搏摘要条（今日有产出 → 青瓷主色，0 → 柔和墨灰）。
+  /// 第三层：今日脉搏摘要条（今日有产出 → 主墨，0 → 柔和墨灰）。
   Widget _buildTodayPulse(
     BuildContext context, {
     required _HeatmapStats stats,
@@ -988,8 +1011,11 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: isDarkMode ? 0.03 : 0.30),
-        borderRadius: const BorderRadius.all(Radius.circular(10)),
+        color:
+            isDarkMode ? AppTheme.darkSurfaceColor : AppTheme.backgroundColor,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(AppRadius.md),
+        ),
         border: Border.all(color: hairline, width: 0.75),
       ),
       child: Column(
@@ -1089,7 +1115,7 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
         ? _getHeatmapColor(count, maxCount, isDarkMode)
         : (widget.cellColor ?? palette[0]).withValues(alpha: 0.28);
 
-    // Level 3–4 只在青瓷底色上方叠一层极轻白色柔光；柔光必须落在
+    // Level 3–4 只在活跃底色上方叠一层极轻白色柔光；柔光必须落在
     // 不透明的底色渐变里，否则格子会被透明渐变冲成纸白。
     final hasSheen = inRange && level >= 3;
     final sheenColor = hasSheen
@@ -1130,7 +1156,7 @@ class _HeatmapState extends State<Heatmap> with SingleTickerProviderStateMixin {
           child: DecoratedBox(
             decoration: BoxDecoration(
               // 同时设置 `color` 与 `gradient` 时 Flutter 会忽略 `color`：
-              // 有渐变就只给渐变，避免透明渐变吃掉青瓷底色。
+              // 有渐变就只给渐变，避免透明渐变吃掉活跃底色。
               color: hasSheen ? null : baseColor,
               borderRadius: BorderRadius.all(Radius.circular(radius)),
               border: borderWidth == 0
