@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T15:25:00+08:00",
+  "title": "Design System: InkPaper+",
+  "extensions": {
+    "colorMeta": {
+      "primary-ink": {
+        "role": "primary",
+        "displayName": "Pure Ink",
+        "canonical": "#1c1c1e",
+        "tonalRamp": ["#000000", "#161618", "#1c1c1e", "#2c2c2e", "#48484a", "#6e6e73", "#aeaeb2", "#f5f5f7"]
+      },
+      "light-bg": {
+        "role": "neutral",
+        "displayName": "Light Neutral Ground",
+        "canonical": "#f5f5f7",
+        "tonalRamp": ["#1c1c1e", "#3a3a3c", "#6e6e73", "#8e8e93", "#c7c7cc", "#e5e5ea", "#f5f5f7", "#ffffff"]
+      },
+      "dark-bg": {
+        "role": "neutral",
+        "displayName": "OLED Obsidian Black",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#0c0c0e", "#161618", "#242426", "#2c2c2e", "#48484a", "#7c7c82", "#f5f5f7"]
+      },
+      "semantic-success": {
+        "role": "semantic",
+        "displayName": "Emerald Success",
+        "canonical": "#30a46c",
+        "tonalRamp": ["#123322", "#195236", "#24784e", "#268e5b", "#30a46c", "#56c08a", "#95dab5", "#d3f0e0"]
+      },
+      "semantic-warning": {
+        "role": "semantic",
+        "displayName": "Warm Amber Warning",
+        "canonical": "#e59400",
+        "tonalRamp": ["#422600", "#6e4200", "#9c6000", "#c77c00", "#e59400", "#f5ad2e", "#fbd07c", "#fef0d2"]
+      },
+      "semantic-error": {
+        "role": "semantic",
+        "displayName": "Apple Crimson Error",
+        "canonical": "#e5484d",
+        "tonalRamp": ["#4a1014", "#7a1b20", "#a8242b", "#c9343a", "#e5484d", "#f27478", "#f9b1b4", "#fde4e5"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Large headings and empty-state titles." },
+      "headline": { "displayName": "Headline", "purpose": "AppBar titles and top-level section headers." },
+      "title": { "displayName": "Title", "purpose": "Card headings, sheet titles, and drawer groups." },
+      "body": { "displayName": "Body", "purpose": "Primary CJK/Latin note body copy in feed and detail views." },
+      "body-secondary": { "displayName": "Body Secondary", "purpose": "Drawer items, summaries, and helper text." },
+      "label": { "displayName": "Label", "purpose": "Tag pills, metadata badges, and tabular timestamps." }
+    },
+    "shadows": [
+      {
+        "name": "paper-card-light",
+        "value": "0 1px 4px rgba(0, 0, 0, 0.04)",
+        "purpose": "Whisper-light ambient shadow on light note cards; omitted in OLED dark mode."
+      },
+      {
+        "name": "floating-glass-light",
+        "value": "0 6px 20px rgba(0, 0, 0, 0.15)",
+        "purpose": "Soft elevation shadow under the floating bottom Liquid Glass input bar in light mode."
+      },
+      {
+        "name": "floating-glass-dark",
+        "value": "0 6px 20px rgba(0, 0, 0, 0.50)",
+        "purpose": "Deep separation shadow under floating smoked crystal glass chrome in OLED dark mode."
+      }
+    ],
+    "motion": [
+      { "name": "motion-curve", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Unified Curves.easeOutCubic motion curve." },
+      { "name": "motion-fast", "value": "160ms", "purpose": "Press feedback, send push, and micro state changes." },
+      { "name": "motion-normal", "value": "220ms", "purpose": "Sheet reveals, search swaps, and toolbar transitions." },
+      { "name": "motion-slow", "value": "320ms", "purpose": "Page transitions and note settle glow." }
+    ],
+    "breakpoints": [
+      { "name": "compact-phone", "value": "390px" },
+      { "name": "large-phone", "value": "430px" },
+      { "name": "expanded-tablet", "value": "600px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Capsule Button",
+      "kind": "button",
+      "refersTo": "button-primary-light",
+      "description": "High-contrast monochrome pill button for primary commit actions.",
+      "html": "<button class=\"ds-btn-primary\">保存笔记</button>",
+      "css": ".ds-btn-primary { background: #1c1c1e; color: #ffffff; border: none; border-radius: 999px; padding: 10px 18px; min-height: 40px; font-size: 14px; font-weight: 600; cursor: pointer; transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { opacity: 0.9; } .ds-btn-primary:focus-visible { outline: 2px solid #1c1c1e; outline-offset: 2px; }"
+    },
+    {
+      "name": "Note Stream Card",
+      "kind": "card",
+      "refersTo": "card-note-light",
+      "description": "Pure box-model 20dp note card safe for 120fps scrolling.",
+      "html": "<article class=\"ds-note-card\"><div class=\"ds-note-meta\"><span class=\"ds-tag-pill\">产品/体验</span><span class=\"ds-note-time\">今天 14:18</span></div><p class=\"ds-note-body\">纯净中性卡片表面与 1.60 中文行高，让文字成为唯一主角。</p></article>",
+      "css": ".ds-note-card { background: #ffffff; border: 0.75px solid rgba(28, 28, 30, 0.08); border-radius: 20px; padding: 14px 16px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04); } .ds-note-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; } .ds-note-time { font-size: 11px; color: #8e8e93; font-variant-numeric: tabular-nums; } .ds-note-body { margin: 0; font-size: 15px; line-height: 1.6; color: #1c1c1e; }"
+    },
+    {
+      "name": "Note Tag Pill",
+      "kind": "chip",
+      "refersTo": "tag-pill-light",
+      "description": "Quiet neutral tag pill with a 5px indicator dot.",
+      "html": "<button class=\"ds-tag-pill\"><span class=\"ds-tag-dot\"></span>设计系统</button>",
+      "css": ".ds-tag-pill { display: inline-flex; align-items: center; gap: 5px; background: #f0f0f3; color: #6e6e73; border: 0.75px solid rgba(28, 28, 30, 0.065); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; cursor: pointer; } .ds-tag-dot { width: 5px; height: 5px; border-radius: 50%; background: rgba(28, 28, 30, 0.45); } .ds-tag-pill:focus-visible { outline: 2px solid #1c1c1e; outline-offset: 2px; }"
+    },
+    {
+      "name": "Floating Liquid Glass Input Bar",
+      "kind": "input",
+      "refersTo": "composer-bar",
+      "description": "Full-width 58dp floating crystal Liquid Glass quick-capture trigger on HomeScreen.",
+      "html": "<button class=\"ds-composer-bar\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg><span>记点什么…</span></button>",
+      "css": ".ds-composer-bar { width: 100%; height: 58px; border-radius: 26px; padding: 0 18px; display: flex; align-items: center; gap: 12px; background: linear-gradient(180deg, rgba(255,255,255,0.52), rgba(255,255,255,0.28)); backdrop-filter: blur(16px) saturate(1.9); border: 1px solid rgba(255,255,255,0.85); box-shadow: inset 0 1px 0 rgba(255,255,255,0.92), 0 6px 20px rgba(0,0,0,0.12); color: #1c1c1e; font-size: 15px; cursor: pointer; } .ds-composer-bar:hover { background: linear-gradient(180deg, rgba(255,255,255,0.65), rgba(255,255,255,0.38)); } .ds-composer-bar:focus-visible { outline: 2px solid #1c1c1e; outline-offset: 2px; }"
+    },
+    {
+      "name": "Drawer Navigation Item",
+      "kind": "nav",
+      "refersTo": "input-field-light",
+      "description": "Unified 14dp active row shared by Sidebar menu entries and nested TagTreeItem rows.",
+      "html": "<button class=\"ds-nav-row ds-nav-active\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"><path d=\"M4 6h16M4 12h16M4 18h10\"/></svg><span>全部笔记</span></button>",
+      "css": ".ds-nav-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: none; background: transparent; color: #6e6e73; font-size: 14px; font-weight: 500; cursor: pointer; } .ds-nav-active { background: #ffffff; color: #1c1c1e; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.05); } .ds-nav-row:focus-visible { outline: 2px solid #1c1c1e; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Pure Crystal Glass over Calm Neutral Paper",
+    "overview": "InkPaper+ is a local-first Android fleeting-note application designed for effortless one-handed capture and long-term daily scanning. Its visual language pairs a zero-cast neutral surface ladder with genuine GPU optical Liquid Glass reserved strictly for non-scrolling floating chrome.",
+    "keyCharacteristics": [
+      "Pure neutral light (#F5F5F7 / #FFFFFF) and true OLED dark (#000000 / #161618) with zero beige, green, or navy cast.",
+      "Single authoritative radius (6 / 10 / 14 / 18 / 20 / 26 / 999dp) and 4dp spacing (4 / 8 / 12 / 16 / 20 / 24dp) ladder in AppRadius and AppSpacing.",
+      "True GPU LiquidGlass strictly on non-scrolling floating chrome; lightweight pure box-model cards inside every scroll view for 120fps scrolling.",
+      "Calm CJK-first reading rhythm (15sp / 1.60 stream body, 1.65-1.68 detail body) with tabular figures for timestamps and counters."
+    ],
+    "rules": [
+      {
+        "name": "The Zero-Cast Neutral Rule",
+        "body": "Canvas, cards, and liquid glass tint must stay optically neutral (pure white/charcoal/OLED black). Never tint global surfaces or glass with green, beige, or navy washes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Semantic-Only Color Rule",
+        "body": "Chromatic hues appear exclusively on meaningful states (success/todo, pin/warning, destructive error, heatmap activity, or user-chosen tag colors), never as decorative chrome.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Time Rule",
+        "body": "Every timestamp, note counter, heatmap stat, and todo ratio must enable tabular figures so numbers align vertically while scanning.",
+        "section": "typography"
+      },
+      {
+        "name": "The Scroll-Safe Material Rule",
+        "body": "Never place LiquidGlass or LiquidGlassLayer inside a scrollable container. Scrollable items must use pure box-model surfaces.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Clean Glass Ink Rule",
+        "body": "Every InkWell inside a LiquidGlass surface must configure matching borderRadius, canRequestFocus: false, transparent focus/hover/splash, NoSplash.splashFactory, and highlightColor <= 0.10 alpha with Clip.antiAlias.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do source every corner radius from AppRadius and every spacing interval from AppSpacing (4dp grid) instead of writing ad-hoc pixel literals.",
+      "Do keep light mode pure neutral (#F5F5F7 / #FFFFFF) and dark mode pure OLED (#000000 / #161618) with GlassMaterial.crystalTint on floating glass layers.",
+      "Do isolate destructive actions visually with spacing and semantic crimson (#e5484d).",
+      "Do use a single unified InkWell with NoSplash.splashFactory and Clip.antiAlias for multi-part glass bar targets."
+    ],
+    "donts": [
+      "Don't place LiquidGlass, LiquidGlassLayer, GlassPanel, or GlassPill inside any scrollable list or drawer scroll view (LESSONS.md).",
+      "Don't add radial glossy plastic highlights, neon purple/pink gradients, or murky beige/green washes to buttons or glass capsules.",
+      "Don't split the bottom quick-capture + icon and hint text into adjacent InkWell widgets inside LiquidGlass.",
+      "Don't replace the home bottom floating input bar with a multi-tab bottom navigation bar unless explicitly requested."
+    ]
+  }
+}
