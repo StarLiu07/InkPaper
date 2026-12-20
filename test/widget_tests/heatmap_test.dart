@@ -146,23 +146,23 @@ Finder _cellTooltip(String dayLabel, String countText) =>
 
 DateTime _day(DateTime date) => DateTime(date.year, date.month, date.day);
 
-/// 区间内各活跃档位的青瓷印泥配色（与 `heatmap.dart` 色阶保持一致）。
+/// 区间内各活跃档位的翡翠绿配色（与 `heatmap.dart` 色阶保持一致）。
 /// 档位由「当日条数 / 区间内单日峰值」决定，这里固定峰值 = 8：
 /// 0 条 → 档 0，1 条 → 档 1，2 条 → 档 2，4 条 → 档 3，8 条 → 档 4。
 const _lightLevelColors = <Color>[
-  Color(0xFFEAE7DE),
-  Color(0xFFD0ECE2),
-  Color(0xFF96D4BF),
-  Color(0xFF54B396),
-  Color(0xFF2C9678),
+  Color(0xFFEBEBEF),
+  Color(0xFFD3F0E0),
+  Color(0xFF95DAB5),
+  Color(0xFF56C08A),
+  Color(0xFF268E5B),
 ];
 
 const _darkLevelColors = <Color>[
-  Color(0xFF232927),
-  Color(0xFF1A3A30),
-  Color(0xFF225747),
-  Color(0xFF2E7E66),
-  Color(0xFF5DB79F),
+  Color(0xFF1F1F22),
+  Color(0xFF123322),
+  Color(0xFF195236),
+  Color(0xFF24784E),
+  Color(0xFF38B274),
 ];
 
 /// 取指定日期热力格的底色装饰；格子最外层的 DecoratedBox 才是填充本体。
