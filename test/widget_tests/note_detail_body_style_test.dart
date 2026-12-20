@@ -1,22 +1,29 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inkpaper/models/app_config_model.dart';
+import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/screens/note_detail_screen.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/utils/note_preview_builder.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
+import 'package:provider/provider.dart';
 
-/// 详情页正文与编辑页输入框必须是同一套排版。
-///
-/// 编辑页正文就是一个普通 `TextField`：字号 15、行高 1.6（行高 24），
-/// 段落之间的空行占满一整行。详情页如果沿用卡片预览的「压到 8px」，
-/// 同一条笔记在浏览态会比编辑态紧一截，点进编辑像被重新排版了一次。
+/// 详情页正文与卡片预览共用 NotePreviewText，但阅读态的排版口径不同：
+/// 详情页落入舒展的阅读纸卡，中文长文行高保持 1.66（约 15 × 1.66），
+/// 段落之间的空行仍占满一整行，不在阅读态被压成 8px 紧凑块；
+/// 卡片预览继续走紧凑空行。
 const TextStyle _bodyStyle = TextStyle(
   fontSize: 15,
-  height: 1.6,
-  letterSpacing: 0.15,
+  height: 1.66,
+  letterSpacing: 0,
 );
 
-/// 单行高：15 × 1.6。
-const double _lineHeight = 24;
+/// 单行高：15 × 1.66 ≈ 24.9，行盒按字型度量取整为 25。
+const double _lineHeight = 25;
 
 Widget _wrap(Widget child) => MaterialApp(
       home: Scaffold(
@@ -27,6 +34,18 @@ Widget _wrap(Widget child) => MaterialApp(
       ),
     );
 
+class _DetailProvider extends AppProvider {
+  _DetailProvider(this.note) : appConfig = AppConfig();
+
+  final Note note;
+
+  @override
+  final AppConfig appConfig;
+
+  @override
+  Note? getNoteById(String noteId) => note.id == noteId ? note : null;
+}
+
 Future<double> _heightOf(WidgetTester tester, Widget child) async {
   await tester.pumpWidget(_wrap(child));
   await tester.pumpAndSettle();
@@ -34,7 +53,7 @@ Future<double> _heightOf(WidgetTester tester, Widget child) async {
 }
 
 void main() {
-  testWidgets('详情页的段落空行占满一整行，与编辑页一致', (tester) async {
+  testWidgets('详情页的段落空行占满一整行，不被卡片预览压紧', (tester) async {
     const content = '第一段。\n\n第二段。';
 
     final detailHeight = await _heightOf(
@@ -158,5 +177,49 @@ void main() {
     )..layout(maxWidth: tester.getSize(find.byType(NotePreviewText)).width);
     addTearDown(painter.dispose);
     expect(tester.getSize(find.byType(NotePreviewText)).height, painter.height);
+  });
+
+  testWidgets('详情页实际渲染采用 15sp × 1.66 阅读行高并落在纯中性 xl 纸卡上', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final note = Note(
+      id: 'detail-body-style',
+      content: '第一段。\n\n第二段。',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>(
+        create: (_) => _DetailProvider(note),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: NoteDetailScreen(noteId: note.id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final bodyText = tester.widget<Text>(
+      find
+          .descendant(
+            of: find.byType(NotePreviewText),
+            matching: find.byType(Text),
+          )
+          .first,
+    );
+    expect(bodyText.style?.fontSize, 15);
+    expect(bodyText.style?.height, closeTo(1.66, 0.001));
+
+    final readingCard = tester.widget<PaperSurfaceCard>(
+      find.ancestor(
+        of: find.byType(NotePreviewText),
+        matching: find.byType(PaperSurfaceCard),
+      ),
+    );
+    expect(readingCard.borderRadius, AppRadius.xl);
+    // 滚动正文内只用纯盒模型纸卡，不出现捕获式液态玻璃。
+    expect(find.byType(LiquidGlass), findsNothing);
+    expect(find.byType(LiquidGlassLayer), findsNothing);
   });
 }

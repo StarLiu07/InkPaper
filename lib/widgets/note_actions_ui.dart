@@ -180,7 +180,7 @@ class NoteActionsUi {
       barrierDismissible: true,
       barrierLabel: 'delete-note-confirm',
       barrierColor: Colors.black.withValues(alpha: 0.2),
-      transitionDuration: const Duration(milliseconds: 160),
+      transitionDuration: AppTheme.motionFast,
       pageBuilder: (dialogContext, _, __) => Center(
         child: Padding(
           // 左右 44：窄屏也能留出边，卡片本身不会被压到边缘
@@ -191,14 +191,16 @@ class NoteActionsUi {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: Row(
                     children: [
                       const GlassIconBadge(
                         icon: Icons.delete_outline_rounded,
                         color: NoteActionCard.danger,
+                        size: 28,
+                        iconSize: 16,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: Text(
                           l10n?.deleteNoteConfirmTitle ?? '删除笔记',
@@ -213,7 +215,7 @@ class NoteActionsUi {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   child: Text(
                     l10n?.deleteNoteConfirmBody ??
                         '是否确认删除，删除笔记会移至回收站，30 天内可以前往回收站恢复',
@@ -225,17 +227,29 @@ class NoteActionsUi {
                   ),
                 ),
                 const NoteActionCardDivider(),
-                NoteActionCardRow(
-                  icon: Icons.delete_rounded,
-                  label: l10n?.delete ?? '删除',
-                  isDanger: true,
-                  onTap: () => Navigator.of(dialogContext).pop(true),
-                ),
-                const NoteActionCardDivider(),
-                NoteActionCardRow(
-                  icon: Icons.close_rounded,
-                  label: l10n?.cancel ?? '取消',
-                  onTap: () => Navigator.of(dialogContext).pop(false),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.sm,
+                    AppSpacing.xs,
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                  ),
+                  child: Column(
+                    children: [
+                      _ConfirmActionRow(
+                        icon: Icons.delete_rounded,
+                        label: l10n?.delete ?? '删除',
+                        isDanger: true,
+                        onTap: () => Navigator.of(dialogContext).pop(true),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _ConfirmActionRow(
+                        icon: Icons.close_rounded,
+                        label: l10n?.cancel ?? '取消',
+                        onTap: () => Navigator.of(dialogContext).pop(false),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -567,7 +581,7 @@ class _ShareOptionsSheet extends StatelessWidget {
               AppLocalizationsSimple.of(context)?.shareNote ?? '分享笔记',
               style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: AppSpacing.xl),
 
             // 分享选项
             Row(
@@ -586,7 +600,7 @@ class _ShareOptionsSheet extends StatelessWidget {
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: _ShareOptionTile(
                     icon: Icons.image_rounded,
@@ -611,7 +625,83 @@ class _ShareOptionsSheet extends StatelessWidget {
   }
 }
 
-/// 分享方式：一张青瓷徽章 + 标签的纸卡。
+/// 删除确认卡里的操作行：与菜单操作项共用 AppRadius.md 圆角与 48dp 触控高度。
+/// 破坏性操作铺一层语义红淡底并加发丝红描边，与取消项在视觉上明确隔离。
+class _ConfirmActionRow extends StatelessWidget {
+  const _ConfirmActionRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.isDanger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool isDanger;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final radius = BorderRadius.circular(AppRadius.md);
+    final textColor = isDanger ? AppTheme.errorColor : onSurface;
+    final iconColor =
+        isDanger ? AppTheme.errorColor : onSurface.withValues(alpha: 0.62);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: radius,
+      canRequestFocus: false,
+      hoverColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: isDark
+          ? Colors.white.withValues(alpha: 0.08)
+          : AppTheme.textPrimaryColor.withValues(alpha: 0.06),
+      child: Ink(
+        decoration: BoxDecoration(
+          color: isDanger
+              ? AppTheme.errorColor.withValues(alpha: isDark ? 0.14 : 0.08)
+              : Colors.transparent,
+          borderRadius: radius,
+          border: isDanger
+              ? Border.all(
+                  color: AppTheme.errorColor.withValues(alpha: 0.22),
+                  width: 0.75,
+                )
+              : null,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: iconColor),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: isDanger ? FontWeight.w600 : FontWeight.w400,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 分享方式：一张中性纸卡 + 标签，圆角对齐 AppRadius.xl。
 class _ShareOptionTile extends StatelessWidget {
   const _ShareOptionTile({
     required this.icon,
@@ -628,12 +718,16 @@ class _ShareOptionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PaperSurfaceCard(
-      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+      borderRadius: AppRadius.xl,
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpacing.lg,
+        horizontal: AppSpacing.md,
+      ),
       onTap: onTap,
       child: Column(
         children: [
           GlassIconBadge(icon: icon, color: accent, size: 44, iconSize: 22),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           Text(
             label,
             style: TextStyle(
