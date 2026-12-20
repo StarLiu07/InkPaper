@@ -12,6 +12,7 @@ import 'package:inkpaper/models/app_config_model.dart' show AppConfig;
 import 'package:inkpaper/models/note_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
 import 'package:inkpaper/screens/home_screen.dart';
+import 'package:inkpaper/themes/app_theme.dart';
 import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
@@ -169,6 +170,13 @@ void main() {
         reason: 'InkSparkle 的片元会和玻璃片元打架',
       );
       expect(ink.splashColor, Colors.transparent, reason: '水波会溢出圆角');
+      expect(ink.borderRadius, isNotNull, reason: '玻璃内热区必须带同形圆角');
+      expect(ink.highlightColor, isNotNull);
+      expect(
+        ink.highlightColor!.a,
+        lessThanOrEqualTo(0.10),
+        reason: '按下高光不能叠出深灰块',
+      );
     }
 
     final glass = tester.widget<LiquidGlass>(
@@ -178,6 +186,13 @@ void main() {
       glass.clipBehavior,
       Clip.antiAlias,
       reason: '不裁圆角的话 ink 会在玻璃边缘画成直角灰块',
+    );
+    final shape = glass.shape;
+    expect(shape, isA<LiquidRoundedSuperellipse>());
+    expect(
+      (shape as LiquidRoundedSuperellipse).borderRadius,
+      AppRadius.sheet,
+      reason: '输入条圆角统一走 AppRadius.sheet',
     );
 
     await _tearDown(tester);

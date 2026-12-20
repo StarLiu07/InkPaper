@@ -39,9 +39,9 @@ import 'package:provider/provider.dart';
 ///
 /// 格式化器与缩减规则抽到 `utils/note_timestamp_format.dart`，与详情页共用。
 
-/// 卡片落定后的一次性青瓷微光。
+/// 卡片落定后的一次性中性微光。
 ///
-/// [created] 是新建落纸：描边亮起、淡青瓷底晕扩散，并在时间戳左侧亮起
+/// [created] 是新建落纸：描边亮起、淡中性底晕扩散，并在时间戳左侧亮起
 /// 一枚印点与涟漪；[edited] 是编辑保存：只做一次安静的描边微光。
 enum NoteCardHighlightKind { created, edited }
 
@@ -117,7 +117,7 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
   final GlobalKey _expansionButtonKey = GlobalKey();
   Note? _optimisticNote;
 
-  /// 青瓷微光总时长：新建态把印点与涟漪算满 620ms，编辑态只留 480ms。
+  /// 落定微光总时长：新建态把印点与涟漪算满 620ms，编辑态只留 480ms。
   static const Duration _createdHighlightDuration = Duration(milliseconds: 620);
   static const Duration _editedHighlightDuration = Duration(milliseconds: 480);
 
@@ -904,67 +904,57 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final pinnedColor =
         isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
-    // 纸卡圆角对齐 Glass-Paper 底座（r16），图片格子仍是 r8
-    final cardRadius = BorderRadius.circular(16);
-    // 置顶靠左侧青瓷强调条 + 淡青瓷描边，普通卡片只用发丝边分组
+    // 纸卡圆角对齐新 Token 底座（r20），图片格子仍是 r8
+    final cardRadius = BorderRadius.circular(AppRadius.xl);
+    // 纯中性纸卡：置顶只用更清晰的中性发丝描边，普通卡片用常规 hairline
     final borderColor = widget.isPinned
-        ? pinnedColor.withValues(alpha: isDarkMode ? 0.5 : 0.32)
+        ? pinnedColor.withValues(alpha: isDarkMode ? 0.30 : 0.22)
         : AppTheme.hairlineColor(isDarkMode);
 
-    final card = DecoratedBox(
-      // 投影必须画在裁剪层外面：下一层 ClipRRect 的裁剪区域与卡片同大小，
-      // 会把落在圆角外的阴影整个裁掉。
-      decoration: BoxDecoration(
-        borderRadius: cardRadius,
-        boxShadow: AppTheme.paperCardShadow(isDark: isDarkMode),
-      ),
-      child: ClipRRect(
-        borderRadius: cardRadius,
-        child: Slidable(
-          key: ValueKey(widget.id),
-          dragStartBehavior: DragStartBehavior.start,
-          // flomo 式滑出：小圆图标 + 文字，底色透明，不糊一大块颜色
-          endActionPane: ActionPane(
-            motion: const DrawerMotion(),
-            extentRatio: 0.23,
-            children: [
-              _buildSlideAction(
-                icon: Icons.hub_outlined,
-                label:
-                    AppLocalizationsSimple.of(context)?.relatedNotes ?? '相关笔记',
-                color: AppTheme.primaryColor,
-                onPressed: () => NoteActionsUi.showRelatedNotes(
-                  context: context,
-                  note: widget.note,
-                ),
+    final card = ClipRRect(
+      borderRadius: cardRadius,
+      child: Slidable(
+        key: ValueKey(widget.id),
+        dragStartBehavior: DragStartBehavior.start,
+        // flomo 式滑出：小圆图标 + 文字，底色透明，不糊一大块颜色
+        endActionPane: ActionPane(
+          motion: const DrawerMotion(),
+          extentRatio: 0.23,
+          children: [
+            _buildSlideAction(
+              icon: Icons.hub_outlined,
+              label: AppLocalizationsSimple.of(context)?.relatedNotes ?? '相关笔记',
+              color: AppTheme.primaryColor,
+              onPressed: () => NoteActionsUi.showRelatedNotes(
+                context: context,
+                note: widget.note,
               ),
-            ],
-          ),
-          child: AnimatedBuilder(
-            animation: _controller,
-            // 静态子树交给 child。否则按下时的缩放动画会按帧重建整棵卡片
-            // 子树：正文预览、待办 span 切分、图片网格全部重跑一遍。
-            child: _buildCardBody(
-              cardRadius: cardRadius,
-              borderColor: borderColor,
-              pinnedColor: pinnedColor,
-              isDarkMode: isDarkMode,
             ),
-            builder: (context, child) => Transform.scale(
-              scale: 1.0 - (_scaleAnimation.value * 0.03),
-              child: child,
-            ),
+          ],
+        ),
+        child: AnimatedBuilder(
+          animation: _controller,
+          // 静态子树交给 child。否则按下时的缩放动画会按帧重建整棵卡片
+          // 子树：正文预览、待办 span 切分、图片网格全部重跑一遍。
+          child: _buildCardBody(
+            cardRadius: cardRadius,
+            borderColor: borderColor,
+            isDarkMode: isDarkMode,
           ),
-        ), // 🔥 Slidable 结束
-      ), // 🔥 ClipRRect 结束
-    ); // 🔥 DecoratedBox 结束
+          builder: (context, child) => Transform.scale(
+            scale: 1.0 - (_scaleAnimation.value * 0.03),
+            child: child,
+          ),
+        ),
+      ), // 🔥 Slidable 结束
+    ); // 🔥 ClipRRect 结束
 
     // 恒定单一树形：高光起止只增删最后一层画笔，卡片主体的 element 槽位
     // 全程不变。若按 _highlighting 在「只有卡片」与「卡片 + Stack」两套树间
     // 切换，ClipRRect / Slidable / 图片缩略图会被卸载重建，真机上表现为闪一下。
     return Container(
-      // 间距对齐 flomo：左右 12dp，卡片之间 8dp（flomo 的卡片是紧贴的窄缝）
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      // 外边距落在 4dp 节奏：左右 12dp、卡片之间 10dp
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       child: Stack(
         // 把父级约束原样交给卡片，保持与未加高光层时完全一致的布局。
         fit: StackFit.passthrough,
@@ -978,7 +968,7 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
                   builder: (context, _) => CustomPaint(
                     key: ValueKey<String>('note_card_highlight_${widget.id}'),
                     painter: _NoteCardHighlightPainter(
-                      radius: 16,
+                      radius: AppRadius.xl,
                       color: _highlightColor(isDarkMode: isDarkMode),
                       glow: _glowRemaining,
                       halo: _glowRemaining,
@@ -1017,7 +1007,7 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
     );
   }
 
-  /// 时间戳行：新建落纸时在左侧长出一枚青瓷印点，时间戳轻轻右让再回来。
+  /// 时间戳行：新建落纸时在左侧长出一枚中性印点，时间戳轻轻右让再回来。
   ///
   /// 只有 `created` 微光期间才多包一层 [AnimatedBuilder]；普通卡片与
   /// 编辑保存态都直接返回原来的 Text，没有额外布局开销。
@@ -1075,6 +1065,39 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
     );
   }
 
+  /// 元信息行里的置顶标记：中性浅灰小徽章 + 图钉。
+  Widget _buildPinnedBadge({required bool isDarkMode}) {
+    final color = isDarkMode
+        ? AppTheme.darkTextSecondaryColor
+        : AppTheme.textSecondaryColor;
+    final background = isDarkMode
+        ? AppTheme.darkSurfaceRaisedColor
+        : AppTheme.surfaceSubtleColor;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.push_pin_rounded, size: 10, color: color),
+          const SizedBox(width: 3),
+          Text(
+            AppLocalizationsSimple.of(context)?.pinned ?? '置顶',
+            style: TextStyle(
+              fontSize: 10,
+              height: 1.1,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 卡片静态内容。
   ///
   /// 从 build 抽出是为了让 `AnimatedBuilder` 通过 `child` 复用：按下缩放的
@@ -1082,7 +1105,6 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
   Widget _buildCardBody({
     required BorderRadius cardRadius,
     required Color borderColor,
-    required Color pinnedColor,
     required bool isDarkMode,
   }) {
     final body = GestureDetector(
@@ -1094,29 +1116,22 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
       behavior: HitTestBehavior.translucent,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          // 与 PaperSurfaceCard 同档：半透暖纸底 + 发丝描边。投影在更外层
-          // （ClipRRect 之外）绘制，否则会被圆角裁剪掉。
+          // 纯白（亮）/ #161618 哑炭灰（暗）+ 发丝描边，无阴影。
           // 注意这里不能用 LiquidGlassLayer / BackdropFilter：长列表滚动
           // 每一行都要读回整屏背景，帧率守不住 120fps。
-          color: isDarkMode
-              ? AppTheme.darkCardColor.withValues(alpha: 0.84)
-              : AppTheme.surfaceColor.withValues(alpha: 0.88),
+          color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
           borderRadius: cardRadius,
-          border: Border.all(
-            color: borderColor,
-            width: widget.isPinned ? 1 : 0.75,
-          ),
+          border: Border.all(color: borderColor, width: 0.75),
         ),
         child: ClipRRect(
           borderRadius: cardRadius,
           child: Stack(
-            // passthrough：把父级的宽度约束原样交给正文列，
-            // 置顶竖线只做叠加，不改变卡片原有的换行宽度。
+            // passthrough：把父级的宽度约束原样交给正文列。
             fit: StackFit.passthrough,
             children: [
               Padding(
-                // 顶部收窄：时间行本身很薄，12 的留白已经够把正文托住
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                // 内边距落在 4dp 节奏：左右 16、上下 14
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -1124,7 +1139,22 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _buildTimestamp(isDarkMode: isDarkMode),
+                        Expanded(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: _buildTimestamp(
+                                  isDarkMode: isDarkMode,
+                                ),
+                              ),
+                              if (widget.isPinned) ...[
+                                const SizedBox(width: AppSpacing.sm),
+                                _buildPinnedBadge(isDarkMode: isDarkMode),
+                              ],
+                            ],
+                          ),
+                        ),
                         Builder(
                           builder: (btnContext) => SizedBox(
                             // 头部做薄：32 → 28，按钮不再决定整行高度
@@ -1165,21 +1195,6 @@ class _NoteCardState extends State<NoteCard> with TickerProviderStateMixin {
                   ],
                 ),
               ),
-              // 置顶只借既有品牌绿：左边一条短竖线，滚动时比整圈描边更快认出来；
-              // 位置避开圆角，也不占正文的缩进。
-              if (widget.isPinned)
-                Positioned(
-                  left: 0,
-                  top: 14,
-                  bottom: 14,
-                  child: Container(
-                    width: 2.5,
-                    decoration: BoxDecoration(
-                      color: pinnedColor,
-                      borderRadius: BorderRadius.circular(2.5),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -1409,7 +1424,7 @@ class _DeferredThumbnailState extends State<_DeferredThumbnail> {
       _ready ? widget.builder() : widget.placeholder;
 }
 
-/// 落定时的青瓷描边 + 极淡纸晕。
+/// 落定时的主色描边 + 极淡中性底晕。
 ///
 /// 只画一层不参与命中的圆角矩形：不叠阴影，暗色模式靠颜色本身表达。
 class _NoteCardHighlightPainter extends CustomPainter {

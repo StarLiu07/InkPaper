@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/note_model.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/on_this_day_card.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 
 Note _note(String id, int year, {String? content}) => Note(
       id: id,
@@ -122,10 +125,36 @@ void main() {
       );
 
       final style = tester.widget<Text>(find.text('2024-10-27 09:30')).style!;
-      // 对齐 NoteCard 里的时间行：10sp、细字重、次级灰
+      // 对齐 NoteCard 里的时间行：10sp、细字重、次级灰 + 等宽数位
       expect(style.fontSize, 10);
       expect(style.fontWeight, FontWeight.w300);
-      expect(style.color, const Color(0xFF949494));
+      expect(style.color, AppTheme.timestampColor);
+      expect(style.letterSpacing, 0);
+      expect(
+        style.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+      );
+    });
+
+    testWidgets('OTD-08 卡片采用 AppRadius.xl 纯中性纸卡，滚动流内无真玻璃', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          OnThisDayCard(
+            notes: [_note('a', 2024)],
+            onClose: () {},
+            onOpenNote: (_) {},
+          ),
+        ),
+      );
+
+      final card = tester.widget<PaperSurfaceCard>(
+        find.byType(PaperSurfaceCard),
+      );
+      expect(card.borderRadius, AppRadius.xl);
+      expect(find.byType(LiquidGlass), findsNothing);
+      expect(find.byType(LiquidGlassLayer), findsNothing);
     });
 
     testWidgets('OTD-05 无笔记时不渲染任何内容', (tester) async {

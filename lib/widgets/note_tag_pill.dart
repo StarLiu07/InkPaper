@@ -1,10 +1,10 @@
 // ============================================================
 // 沉墨静囊 · 标签胶囊
 //
-// 正文是视觉焦点，标签只做安静的注脚：素纸底 + 发丝描边 + 次级墨色文字，
-// 左侧留一颗 5px 的青瓷圆点代替 `#`。层级标签（`AI/产品`）把 `/` 压淡，
-// 让层级透气；点按进对应标签的笔记列表，且不向父级冒泡（卡片打开、详情页
-// 进编辑态都不该被一次标签点击触发）。
+// 正文是视觉焦点，标签只做安静的注脚：柔和浅灰胶囊 + 发丝描边 + 次级墨色
+// 文字，左侧留一颗 5px 的中性微圆点代替 `#`。层级标签（`AI/产品`）把 `/`
+// 压淡，让层级透气；点按进对应标签的笔记列表，且不向父级冒泡（卡片打开、
+// 详情页进编辑态都不该被一次标签点击触发）。
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -41,14 +41,12 @@ class NoteTagPill extends StatelessWidget {
         isDark ? AppTheme.darkTextSecondaryColor : AppTheme.textSecondaryColor;
     final background =
         isDark ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceSubtleColor;
-    final borderColor = isDark
-        ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.07)
-        : AppTheme.textPrimaryColor.withValues(alpha: 0.065);
+    final borderColor = AppTheme.hairlineColor(isDark);
     final dot = dotColor ??
         (isDark
-            ? AppTheme.primaryLightColor.withValues(alpha: 0.90)
-            : AppTheme.primaryColor.withValues(alpha: 0.85));
-    final radius = BorderRadius.circular(999);
+            ? AppTheme.darkTextTertiaryColor.withValues(alpha: 0.85)
+            : AppTheme.textTertiaryColor.withValues(alpha: 0.72));
+    final radius = BorderRadius.circular(AppRadius.pill);
     final baseStyle = AppTextStyles.custom(
       context,
       12,

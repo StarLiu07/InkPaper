@@ -210,7 +210,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 同值，NoteCard 会当成重复触发把编辑微光静默吞掉。
   int _highlightSequence = 0;
 
-  /// 编辑保存后要亮一次青瓷微光的笔记，token 用来区分重复触发。
+  /// 编辑保存后要亮一次中性微光的笔记，token 用来区分重复触发。
   final Map<String, int> _editedNoteTokens = <String, int>{};
   final Map<String, Timer> _editedNoteClearTimers = <String, Timer>{};
 
@@ -2059,9 +2059,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       icon: Icon(
                         Icons.menu_rounded,
                         size: 22,
-                        color: isDarkMode
-                            ? AppTheme.primaryLightColor
-                            : AppTheme.primaryColor,
+                        color: textColor,
                       ),
                       tooltip: '菜单',
                       onPressed: _openDrawer,
@@ -2080,7 +2078,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   child: _isSearchActive
                       ? PaperSurfaceCard(
                           key: const ValueKey('home_search_field'),
-                          borderRadius: 12,
+                          borderRadius: AppRadius.md,
                           padding: EdgeInsets.zero,
                           child: TextField(
                             controller: _searchController,
@@ -2135,9 +2133,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           key: const ValueKey('home_title'),
                           // 文字与列表内容左边缘对齐，不再额外缩进
                           padding: const EdgeInsets.only(
-                            right: 8,
-                            top: 8,
-                            bottom: 8,
+                            right: AppSpacing.sm,
+                            top: AppSpacing.sm,
+                            bottom: AppSpacing.sm,
                           ),
                           // 标题就是当前视图的名字：筛选态显示「有图片 / 有视频」，
                           // 否则保持品牌名。用 Selector 只订阅筛选值，其他首页
@@ -2596,12 +2594,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// 玻璃才采样得到真实内容。
   Widget _buildBottomComposerBar(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    // 玻璃条上的浮动控件：浅色用墨色、深色用白字（深底上唯一能读清的两档）
-    final iconColor = isDarkMode ? Colors.white : AppTheme.textPrimaryColor;
+    // 玻璃条上的浮动控件：浅色用墨色、深色用亮白（深底上唯一能读清的两档）
+    final iconColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     // 占位文案：玻璃上要能读清，浅色用黑字、深色用白字
-    final hintColor = isDarkMode ? Colors.white : AppTheme.textPrimaryColor;
+    final hintColor = iconColor;
     const barHeight = 58.0;
-    const shapeRadius = 26.0;
+    const shapeRadius = AppRadius.sheet;
+    const shape = LiquidRoundedSuperellipse(borderRadius: shapeRadius);
     final radius = BorderRadius.circular(shapeRadius);
     // 语音入口只在「设置里开启 + 讯飞密钥填全」后出现：默认配置下不展示，
     // 避免用户点了麦克风却没有任何可用识别引擎（历史 VOICE-001）。
@@ -2616,103 +2616,104 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: SizedBox(
           height: barHeight,
           child: LiquidGlassLayer(
-            // 与全站玻璃同一套预设：58dp 高的条用 floating 档（tint 0.35）
-            // 兼顾通透与文字可读性，倒角折射收窄到 14/40 避免把正文糊成
-            // 放大镜。
+            // 与全站玻璃同一套预设：58dp 高的条用 floating 档，
+            // 纯净水晶 tint + 收窄的倒角折射，避免把正文糊成放大镜。
             settings: GlassMaterial.settings(
               isDark: isDarkMode,
               floating: true,
             ),
             defaultAppearance: GlassMaterial.appearance(isDark: isDarkMode),
-            child: LiquidGlass(
-              shape: const LiquidRoundedSuperellipse(
-                borderRadius: shapeRadius,
-              ),
-              // 不裁的话按下的 ink / 高亮会溢出圆角，在玻璃边缘留下直角灰块
-              clipBehavior: Clip.antiAlias,
-              shadows: [
-                BoxShadow(
-                  color: isDarkMode
-                      ? const Color(0x80000000)
-                      : const Color(0x26000000),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-              child: Material(
-                color: Colors.transparent,
-                child: Row(
-                  children: [
-                    // 左 `+` 与中间文案做的是同一件事（都进新建），合成一颗
-                    // InkWell：拆成两块时中间那块没有圆角、会走 M3 默认的
-                    // InkSparkle，片元叠在玻璃片元上，按下后从 `+` 右缘留
-                    // 下一道硬切的深灰矩形。
-                    Expanded(
-                      child: InkWell(
-                        onTap: _showAddNoteForm,
-                        borderRadius: radius,
-                        canRequestFocus: false,
-                        focusColor: Colors.transparent,
-                        hoverColor: Colors.transparent,
-                        splashFactory: NoSplash.splashFactory,
-                        splashColor: Colors.transparent,
-                        highlightColor: iconColor.withValues(alpha: 0.06),
-                        child: Row(
-                          children: [
-                            // 左：加号 → 新建笔记
-                            SizedBox(
-                              width: barHeight,
-                              height: barHeight,
-                              child: Icon(
-                                Icons.add_rounded,
-                                color: iconColor,
-                                size: 26,
-                              ),
-                            ),
-                            // 中：点击进入编辑
-                            Expanded(
-                              child: Container(
+            child: GlassSpecularBorder(
+              shape: shape,
+              isDark: isDarkMode,
+              child: LiquidGlass(
+                shape: shape,
+                // 不裁的话按下的 ink / 高亮会溢出圆角，在玻璃边缘留下直角灰块
+                clipBehavior: Clip.antiAlias,
+                shadows: [
+                  BoxShadow(
+                    color: isDarkMode
+                        ? const Color(0x80000000)
+                        : const Color(0x26000000),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+                child: Material(
+                  color: Colors.transparent,
+                  child: Row(
+                    children: [
+                      // 左 `+` 与中间文案做的是同一件事（都进新建），合成一颗
+                      // InkWell：拆成两块时中间那块没有圆角、会走 M3 默认的
+                      // InkSparkle，片元叠在玻璃片元上，按下后从 `+` 右缘留
+                      // 下一道硬切的深灰矩形。
+                      Expanded(
+                        child: InkWell(
+                          onTap: _showAddNoteForm,
+                          borderRadius: radius,
+                          canRequestFocus: false,
+                          focusColor: Colors.transparent,
+                          hoverColor: Colors.transparent,
+                          splashFactory: NoSplash.splashFactory,
+                          splashColor: Colors.transparent,
+                          highlightColor: iconColor.withValues(alpha: 0.06),
+                          child: Row(
+                            children: [
+                              // 左：加号 → 新建笔记
+                              SizedBox(
+                                width: barHeight,
                                 height: barHeight,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  AppLocalizationsSimple.of(context)
-                                          ?.noteComposerHint ??
-                                      '记点什么…',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: hintColor,
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  color: iconColor,
+                                  size: 26,
+                                ),
+                              ),
+                              // 中：点击进入编辑
+                              Expanded(
+                                child: Container(
+                                  height: barHeight,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    AppLocalizationsSimple.of(context)
+                                            ?.noteComposerHint ??
+                                        '记点什么…',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color: hintColor,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    // 右：语音（关闭语音输入时不渲染该入口）
-                    if (speechEnabled)
-                      InkWell(
-                        onTap: () => _showAddNoteForm(startWithSpeech: true),
-                        borderRadius: radius,
-                        canRequestFocus: false,
-                        focusColor: Colors.transparent,
-                        hoverColor: Colors.transparent,
-                        splashFactory: NoSplash.splashFactory,
-                        splashColor: Colors.transparent,
-                        highlightColor: iconColor.withValues(alpha: 0.06),
-                        child: SizedBox(
-                          width: barHeight,
-                          height: barHeight,
-                          child: Icon(
-                            Icons.mic_none_rounded,
-                            color: iconColor.withValues(alpha: 0.75),
-                            size: 22,
+                            ],
                           ),
                         ),
                       ),
-                  ],
+                      // 右：语音（关闭语音输入时不渲染该入口）
+                      if (speechEnabled)
+                        InkWell(
+                          onTap: () => _showAddNoteForm(startWithSpeech: true),
+                          borderRadius: radius,
+                          canRequestFocus: false,
+                          focusColor: Colors.transparent,
+                          hoverColor: Colors.transparent,
+                          splashFactory: NoSplash.splashFactory,
+                          splashColor: Colors.transparent,
+                          highlightColor: iconColor.withValues(alpha: 0.06),
+                          child: SizedBox(
+                            width: barHeight,
+                            height: barHeight,
+                            child: Icon(
+                              Icons.mic_none_rounded,
+                              color: iconColor.withValues(alpha: 0.75),
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -150,7 +150,7 @@ TextStyle _pillBaseStyle(WidgetTester tester) {
 
 void main() {
   group('NoteTagPill 视觉', () {
-    testWidgets('NTP-01 亮色：素纸底 + 发丝描边 + 次级墨字 + 青瓷圆点', (tester) async {
+    testWidgets('NTP-01 亮色：柔和浅灰胶囊 + 发丝描边 + 次级墨字 + 中性微圆点', (tester) async {
       _usePhoneViewport(tester);
       await tester.pumpWidget(
         _pillHost(const NoteTagPill(tag: '读书')),
@@ -158,13 +158,10 @@ void main() {
 
       final decoration = _pillDecoration(tester);
       expect(decoration.color, AppTheme.surfaceSubtleColor);
-      expect(decoration.borderRadius, BorderRadius.circular(999));
+      expect(decoration.borderRadius, BorderRadius.circular(AppRadius.pill));
       final border = decoration.border! as Border;
       expect(border.top.width, 0.75);
-      expect(
-        border.top.color,
-        AppTheme.textPrimaryColor.withValues(alpha: 0.065),
-      );
+      expect(border.top.color, AppTheme.hairlineColor(false));
 
       final style = _pillBaseStyle(tester);
       expect(style.color, AppTheme.textSecondaryColor);
@@ -174,11 +171,11 @@ void main() {
 
       expect(
         _dotColor(tester),
-        AppTheme.primaryColor.withValues(alpha: 0.85),
+        AppTheme.textTertiaryColor.withValues(alpha: 0.72),
       );
     });
 
-    testWidgets('NTP-02 深色：炭纸底 + 更淡的描边 + 浅墨字 + 浅青瓷圆点', (tester) async {
+    testWidgets('NTP-02 深色：炭纸底 + 更淡的描边 + 浅墨字 + 浅中性圆点', (tester) async {
       _usePhoneViewport(tester);
       await tester.pumpWidget(
         _pillHost(const NoteTagPill(tag: '读书'), dark: true),
@@ -188,16 +185,24 @@ void main() {
       expect(decoration.color, AppTheme.darkSurfaceRaisedColor);
       final border = decoration.border! as Border;
       expect(border.top.width, 0.75);
-      expect(
-        border.top.color,
-        AppTheme.darkTextPrimaryColor.withValues(alpha: 0.07),
-      );
+      expect(border.top.color, AppTheme.hairlineColor(true));
 
       expect(_pillBaseStyle(tester).color, AppTheme.darkTextSecondaryColor);
       expect(
         _dotColor(tester),
-        AppTheme.primaryLightColor.withValues(alpha: 0.90),
+        AppTheme.darkTextTertiaryColor.withValues(alpha: 0.85),
       );
+    });
+
+    testWidgets('NTP-02b dotColor 仍可覆盖自定义标签色', (tester) async {
+      _usePhoneViewport(tester);
+      await tester.pumpWidget(
+        _pillHost(
+          const NoteTagPill(tag: '读书', dotColor: Color(0xFF7C3AED)),
+        ),
+      );
+
+      expect(_dotColor(tester), const Color(0xFF7C3AED));
     });
 
     testWidgets('NTP-03 层级标签把 `/` 压淡成透气分隔符', (tester) async {
@@ -334,6 +339,41 @@ void main() {
       expect(find.text('标签页：读书'), findsNothing);
       expect(find.text('笔记详情页'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('NTP-13 卡片统一到 AppRadius.xl 纯白纸卡与 12/0/12/10 外边距', (
+      tester,
+    ) async {
+      _usePhoneViewport(tester);
+      await _pumpCard(tester, _note('今天读完一本好书'));
+
+      final cardContainer = tester
+          .widgetList<Container>(find.byType(Container))
+          .firstWhere(
+            (container) =>
+                container.margin == const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          );
+      expect(cardContainer.margin, const EdgeInsets.fromLTRB(12, 0, 12, 10));
+
+      final cardSurface = tester
+          .widgetList<DecoratedBox>(
+        find.descendant(
+          of: find.byType(NoteCard),
+          matching: find.byType(DecoratedBox),
+        ),
+      )
+          .firstWhere((box) {
+        final decoration = box.decoration;
+        return decoration is BoxDecoration &&
+            decoration.borderRadius == BorderRadius.circular(AppRadius.xl);
+      });
+      final decoration = cardSurface.decoration as BoxDecoration;
+      expect(decoration.color, AppTheme.surfaceColor);
+      expect(decoration.borderRadius, BorderRadius.circular(AppRadius.xl));
+      final border = decoration.border! as Border;
+      expect(border.top.width, 0.75);
+      expect(border.top.color, AppTheme.hairlineColor(false));
+      expect(decoration.boxShadow, isNull);
     });
   });
 
