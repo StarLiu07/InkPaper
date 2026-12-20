@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -37,12 +36,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 /// 编辑器底部工具栏的上浮子条。三者互斥，同一时间最多展开一个。
-enum _ToolbarDrawer {
-  none,
-  media,
-  format,
-  ai,
-}
+enum _ToolbarDrawer { none, media, format, ai }
 
 class NoteEditor extends StatefulWidget {
   // 当前编辑的笔记ID，用于建立引用关系
@@ -122,8 +116,9 @@ class _NoteEditorState extends State<NoteEditor>
   ///
   /// 键盘 inset 由系统逐帧送进 build，卡片位移和高度都按当前 inset 直接落位；
   /// 这条时长只留给「松手回边界」这一个独立动画，与键盘几何无关。
-  static const Duration _imageSectionSnapAnimationDuration =
-      Duration(milliseconds: 240);
+  static const Duration _imageSectionSnapAnimationDuration = Duration(
+    milliseconds: 240,
+  );
 
   /// 图片区高度的动画时长，只由全屏图片区的松手吸附写入，`onEnd` 归零。
   ///
@@ -342,7 +337,7 @@ class _NoteEditorState extends State<NoteEditor>
     // 🎯 显示最多8个建议，横向滚动
     final displaySuggestions = suggestions.take(8).toList();
 
-    // 🎨 参考小红书/抖音 - 紧凑的标签卡片，在工具栏上方
+    // 🎨 紧凑的标签联想条，停在工具栏正上方
     //
     // 高度交给内容自己算。这里曾经写死 `height: 36`：扣掉外框 0.75×2、条内
     // 6+6、卡片边框 0.5×2 和卡片内 4+4，13px 的字只剩 13.5px 高——真机
@@ -358,12 +353,12 @@ class _NoteEditorState extends State<NoteEditor>
         child: Material(
           color: Colors.transparent,
           child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 8),
+            margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
             decoration: BoxDecoration(
               color: isDarkMode
                   ? AppTheme.darkSurfaceRaisedColor
                   : AppTheme.surfaceColor,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               border: Border.fromBorderSide(
                 AppTheme.hairlineBorder(isDarkMode),
               ),
@@ -371,13 +366,16 @@ class _NoteEditorState extends State<NoteEditor>
             ),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal, // 横向滚动
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: 6,
+              ),
               child: Row(
                 children: <Widget>[
                   for (var index = 0;
                       index < displaySuggestions.length;
                       index++) ...<Widget>[
-                    if (index > 0) const SizedBox(width: 6),
+                    if (index > 0) const SizedBox(width: AppSpacing.xs),
                     _buildTagSuggestionChip(
                       tag: displaySuggestions[index],
                       isDarkMode: isDarkMode,
@@ -394,46 +392,47 @@ class _NoteEditorState extends State<NoteEditor>
     Overlay.of(context).insert(_tagSuggestionOverlay!);
   }
 
-  /// 候选条里的单个标签卡片：字号、配色、内边距都与改造前一致，
-  /// 只是不再被固定高度压扁。
+  /// 候选条里的单个标签胶囊：字号与自然行高不变，圆角走 pill Token。
   Widget _buildTagSuggestionChip({
     required String tag,
     required bool isDarkMode,
   }) {
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final textColor =
+        isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
     return InkWell(
       onTap: () => _insertTag(tag),
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(AppRadius.pill),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs,
+        ),
         decoration: BoxDecoration(
-          color: AppTheme.primaryColor.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: AppTheme.primaryColor.withValues(alpha: 0.15),
-            width: 0.5,
-          ),
+          color: accent.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: accent.withValues(alpha: 0.15), width: 0.5),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             // 话题图标
-            const Text(
+            Text(
               '#',
               style: TextStyle(
                 fontSize: 13,
-                color: AppTheme.primaryColor,
+                color: accent,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: AppSpacing.xs),
             // 标签文字
             Text(
               tag,
               style: TextStyle(
                 fontSize: 13,
-                color: isDarkMode
-                    ? AppTheme.darkTextPrimaryColor.withValues(alpha: 0.9)
-                    : AppTheme.textPrimaryColor,
+                color: textColor,
                 fontWeight: FontWeight.w400,
               ),
             ),
@@ -830,9 +829,8 @@ class _NoteEditorState extends State<NoteEditor>
     final motionPhoto = LivePhotoUtils.extractMotionPhoto(bytes);
     if (motionPhoto != null) {
       try {
-        await File(
-          LivePhotoUtils.videoPathFor(localImagePath),
-        ).writeAsBytes(motionPhoto.videoBytes, flush: true);
+        await File(LivePhotoUtils.videoPathFor(localImagePath))
+            .writeAsBytes(motionPhoto.videoBytes, flush: true);
         bytes = bytes.sublist(0, motionPhoto.imageLength);
       } on Object catch (e) {
         debugPrint('保存 Live 图视频片段失败: $e');
@@ -1141,17 +1139,26 @@ class _NoteEditorState extends State<NoteEditor>
     required Color secondaryTextColor,
   }) =>
       Container(
-        margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-        padding: const EdgeInsets.only(left: 12, right: 4),
+        margin: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.xs,
+          AppSpacing.md,
+          AppSpacing.xs,
+        ),
+        padding:
+            const EdgeInsets.only(left: AppSpacing.md, right: AppSpacing.xs),
         decoration: BoxDecoration(
           color: accentColor.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: accentColor.withValues(alpha: 0.25)),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(
+            color: accentColor.withValues(alpha: 0.25),
+            width: 0.75,
+          ),
         ),
         child: Row(
           children: [
-            Icon(Icons.history, size: 16, color: accentColor),
-            const SizedBox(width: 8),
+            Icon(Icons.history, size: 18, color: accentColor),
+            const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Text(
                 '已恢复上次未保存的草稿',
@@ -1162,7 +1169,7 @@ class _NoteEditorState extends State<NoteEditor>
               onPressed: _dismissDraftRecovered,
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
@@ -1174,7 +1181,7 @@ class _NoteEditorState extends State<NoteEditor>
               onPressed: _revertDraftRecovery,
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
@@ -1216,14 +1223,15 @@ class _NoteEditorState extends State<NoteEditor>
   /// 提示，不收键盘两个动画会打架；保存成功后编辑器 pop，正好退回上面那层
   /// 详情页，详情页监听到返回就刷新成编辑后的内容。
   ///
-  /// 整条栏不画分隔线、不铺底色：底纹从状态栏一路透到工具栏，「完成」是唯一
-  /// 的实心控件（青瓷印泥胶囊），视线自然落在这里。
+  /// 整条栏不画分隔线、不铺底色：画布从状态栏一路透到工具栏，「完成」是唯一
+  /// 的实心控件（纯墨 / 纯白胶囊），视线自然落在这里。
   Widget _buildFullScreenHeader(
     BuildContext context, {
     required Color textColor,
     required Color secondaryTextColor,
   }) {
     final l10n = AppLocalizationsSimple.of(context);
+    final textTheme = Theme.of(context).textTheme;
     return SizedBox(
       height: _fullScreenHeaderHeight,
       child: Row(
@@ -1232,9 +1240,15 @@ class _NoteEditorState extends State<NoteEditor>
             onPressed: _isSaving ? null : _requestCloseEditor,
             style: TextButton.styleFrom(
               foregroundColor: secondaryTextColor,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             ),
-            child: Text(l10n?.cancel ?? '取消'),
+            child: Text(
+              l10n?.cancel ?? '取消',
+              style: textTheme.bodyLarge?.copyWith(
+                color: secondaryTextColor,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
           Expanded(
             child: Text(
@@ -1242,15 +1256,11 @@ class _NoteEditorState extends State<NoteEditor>
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: textColor,
-              ),
+              style: textTheme.titleMedium?.copyWith(color: textColor),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
             child: GlassPrimaryButton(
               label: l10n?.done ?? '完成',
               onPressed: _isSaving
@@ -1346,7 +1356,9 @@ class _NoteEditorState extends State<NoteEditor>
 
     // 获取当前主题模式
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor =
+    final canvasColor =
+        isDarkMode ? AppTheme.darkBackgroundColor : AppTheme.backgroundColor;
+    final surfaceColor =
         isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor;
     final textColor =
         isDarkMode ? AppTheme.darkTextPrimaryColor : AppTheme.textPrimaryColor;
@@ -1360,35 +1372,27 @@ class _NoteEditorState extends State<NoteEditor>
     final hintTextColor = isDarkMode
         ? AppTheme.darkTextTertiaryColor
         : AppTheme.textTertiaryColor;
+    final speechPreviewStyle =
+        Theme.of(context).textTheme.titleMedium?.copyWith(color: textColor) ??
+            TextStyle(
+              color: textColor,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            );
+    final dragHandleColor = (isDarkMode
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor)
+        .withValues(alpha: 0.55);
 
-    // 全屏与底部卡片只差一层「容器」：圆角、投影、玻璃在全屏下都没有意义，
-    // 全屏直接铺在外层 GlassPaperBackdrop 的素纸上，不再自己盖一层实色
+    // 全屏与底部卡片只差一层「容器」：圆角、投影与实色底只在底部弹层出现；
+    // 全屏直接铺在外层 GlassPaperBackdrop 的纯中性画布上。
     final cardRadius = widget.fullScreen
         ? BorderRadius.zero
-        : const BorderRadius.only(
-            topLeft: Radius.circular(24),
-            topRight: Radius.circular(24),
-          );
-    // 底部卡片与 GlassSheetSurface 对齐：半透暖纸底 + 发丝描边。
-    final surfaceColor =
-        (isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor)
-            .withValues(alpha: 0.92);
-
-    Widget withGlass(Widget child) {
-      if (widget.fullScreen) {
-        // 全屏：底纹由外层 GlassPaperBackdrop 负责，这里再盖实色会把纸纹和
-        // 水墨晕染全部挡掉。
-        return child;
-      }
-      return BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: ColoredBox(color: surfaceColor, child: child),
-      );
-    }
-
-    // 全屏的面板全部透明，纸纹一路透到工具栏；卡片是浮在首页上的弹层，
-    // 需要自己的实色面板托住内容。
-    final panelColor = widget.fullScreen ? Colors.transparent : backgroundColor;
+        : const BorderRadius.vertical(top: Radius.circular(AppRadius.sheet));
+    // 弹出层统一同一条胶囊悬浮面板；全屏画布下展开时也用它托住内容。
+    final panelColor =
+        isDarkMode ? AppTheme.darkSurfaceRaisedColor : AppTheme.surfaceColor;
 
     // 确保即使只有图片也能保存
     // 注意：发送按钮的可用状态不能在这里算。本方法只在行数变化（或 setState）
@@ -1397,8 +1401,8 @@ class _NoteEditorState extends State<NoteEditor>
     // 输入内容，见下方「发送按钮」。
 
     final editor = Scaffold(
-      // 全屏的素纸底纹由外层 GlassPaperBackdrop 绘制；卡片模式本身是透明弹层
-      backgroundColor: Colors.transparent,
+      // 全屏画布显式落在纯中性画布上；卡片模式本身是透明弹层
+      backgroundColor: widget.fullScreen ? canvasColor : Colors.transparent,
       resizeToAvoidBottomInset: false,
       // 卡片模式下点上方空白＝关掉；全屏模式只收键盘。全屏下碰一下空白就
       // 退出编辑态，读的时候手滑一下都会莫名其妙被踢出来
@@ -1437,6 +1441,8 @@ class _NoteEditorState extends State<NoteEditor>
                     key: const ValueKey('note-editor-surface'),
                     height: editorHeight,
                     decoration: BoxDecoration(
+                      color:
+                          widget.fullScreen ? Colors.transparent : surfaceColor,
                       borderRadius: cardRadius,
                       boxShadow: widget.fullScreen
                           ? null
@@ -1452,347 +1458,346 @@ class _NoteEditorState extends State<NoteEditor>
                               AppTheme.hairlineBorder(isDarkMode),
                             ),
                           ),
-                    // flomo 式玻璃卡片：半透明底 + 自身 BackdropFilter，
-                    // 卡片边缘后面也是模糊背景，而不是一整块实心白
+                    // 纯白 / 纯哑炭灰弹层：去掉模糊与半透明叠层，
+                    // 圆角内直接铺实色，顶缘发丝描边由前景描边提供。
                     child: ClipRRect(
                       borderRadius: cardRadius,
-                      child: withGlass(
-                        Column(
-                          children: [
-                            // 顶部：卡片模式是「关闭 + 拖动条」，全屏模式是
-                            // 「取消 / 编辑笔记 / 完成」——全屏没有拖拽语义，
-                            // 留个拖动条只会让人去拉
-                            if (widget.fullScreen)
-                              _buildFullScreenHeader(
-                                context,
-                                textColor: textColor,
-                                secondaryTextColor: secondaryTextColor,
-                              )
-                            else
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
-                                child: Row(
-                                  children: [
-                                    IconButton(
-                                      onPressed: _requestCloseEditor,
-                                      tooltip:
-                                          AppLocalizationsSimple.of(context)
-                                                  ?.cancel ??
-                                              '关闭',
-                                      icon: Icon(
-                                        Icons.close,
-                                        size: 20,
-                                        color: secondaryTextColor,
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Container(
-                                      width: 36,
-                                      height: 4,
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.warmStoneColor
-                                            .withValues(alpha: 0.7),
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    const SizedBox(width: 40),
-                                  ],
-                                ),
+                      child: Column(
+                        children: [
+                          // 顶部：卡片模式是「关闭 + 拖动条」，全屏模式是
+                          // 「取消 / 编辑笔记 / 完成」——全屏没有拖拽语义，
+                          // 留个拖动条只会让人去拉
+                          if (widget.fullScreen)
+                            _buildFullScreenHeader(
+                              context,
+                              textColor: textColor,
+                              secondaryTextColor: secondaryTextColor,
+                            )
+                          else
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.xs,
+                                AppSpacing.xs,
+                                AppSpacing.xs,
+                                0,
                               ),
-
-                            // 自动恢复草稿后给一条可撤销的提示
-                            if (_showDraftRecovered)
-                              _buildDraftBanner(
-                                accentColor: iconColor,
-                                textColor: textColor,
-                                secondaryTextColor: secondaryTextColor,
-                              ),
-
-                            // 编辑区域 - 高度自适应，支持滚动
-                            Expanded(
-                              child: Stack(
+                              child: Row(
                                 children: [
-                                  // 正文输入框的高度只跟着文字走，文字下面的空白在
-                                  // 它自己的矩形之外，双击那儿不会触发 Flutter 的
-                                  // 双击选词，系统工具栏也就弹不出来。这里在最底层
-                                  // 铺一层兜底手势：文字和浮层先吃事件，剩下的空白
-                                  // 由它接住 —— 单击落光标，双击选中该处最近的词并
-                                  // 弹出复制/粘贴工具栏。
-                                  Positioned.fill(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTapDown: _handleBlankAreaTapDown,
-                                      onDoubleTapDown:
-                                          _handleBlankAreaDoubleTapDown,
-                                      child: const SizedBox.expand(),
+                                  IconButton(
+                                    onPressed: _requestCloseEditor,
+                                    tooltip: AppLocalizationsSimple.of(context)
+                                            ?.cancel ??
+                                        '关闭',
+                                    icon: Icon(
+                                      Icons.close,
+                                      size: 20,
+                                      color: secondaryTextColor,
                                     ),
                                   ),
+                                  const Spacer(),
                                   Container(
-                                    padding: EdgeInsets.only(
-                                      left: 16,
-                                      // 语音按钮固定在文字区右上角，开了语音
-                                      // 才需要给右边留出它的位置；不开时与
-                                      // 详情页同样留 16，两边切换正文不换行跳动。
-                                      right: _speechEnabled ? 56 : 16,
-                                      top: 8,
-                                      bottom: 8,
-                                    ),
-                                    child: CompositedTransformTarget(
-                                      link: _textFieldLayerLink, // 🎯 用于跟踪光标位置
-                                      // 只旁听，不抢手势：TextField 自身的落点、
-                                      // 选词、双击判定全部照旧。
-                                      child: Listener(
-                                        onPointerUp: _handleBodyPointerUp,
-                                        child: TextField(
-                                          controller: _textController,
-                                          focusNode: _textFocusNode,
-                                          scrollController: _scrollController,
-                                          keyboardType: TextInputType.multiline,
-                                          maxLines: null, // 允许无限行
-                                          autofocus: true,
-                                          decoration: InputDecoration(
-                                            hintText: AppLocalizationsSimple.of(
-                                                  context,
-                                                )?.editorPlaceholder ??
-                                                '现在的想法是...',
-                                            // 全局主题给输入框设了 filled:true,
-                                            // 玻璃卡片上会糊出一块实心白，这里关掉
-                                            filled: false,
-                                            border: InputBorder.none,
-                                            contentPadding: EdgeInsets.zero,
-                                            hintStyle: AppTextStyles.bodyLarge(
-                                              context,
-                                              height: 1.6,
-                                              color: hintTextColor,
-                                            ),
-                                            enabledBorder: InputBorder.none,
-                                            focusedBorder: InputBorder.none,
-                                            disabledBorder: InputBorder.none,
-                                            errorBorder: InputBorder.none,
-                                            focusedErrorBorder:
-                                                InputBorder.none,
-                                          ),
-                                          cursorColor: iconColor,
-                                          // 选中文字的复制/粘贴菜单换成
-                                          // 仿系统的胶囊横条，尺寸参考
-                                          // HyperOS 的 ActionMode 悬浮条。
-                                          contextMenuBuilder:
-                                              (context, editableTextState) {
-                                            final anchors = editableTextState
-                                                .contextMenuAnchors;
-                                            return CapsuleTextSelectionToolbar(
-                                              anchorAbove:
-                                                  anchors.primaryAnchor,
-                                              anchorBelow:
-                                                  anchors.secondaryAnchor ??
-                                                      anchors.primaryAnchor,
-                                              buttonItems: editableTextState
-                                                  .contextMenuButtonItems,
-                                            );
-                                          },
-                                          // 正文样式与详情页 NotePreviewText
-                                          // 同一套 bodyLarge：编辑态与浏览态
-                                          // 字号、行高、字距完全一致，否则切换
-                                          // 时整段文本重排、肉眼看是闪一下。
-                                          style: AppTextStyles.withNoteBodyFont(
-                                            context,
-                                            AppTextStyles.bodyLarge(
-                                              context,
-                                              height: 1.6,
-                                              color: textColor,
-                                            ),
-                                          ),
-                                        ),
+                                    width: 36,
+                                    height: 4,
+                                    decoration: BoxDecoration(
+                                      color: dragHandleColor,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
                                       ),
                                     ),
                                   ),
-
-                                  // 语音识别按钮 - 固定在右上角；语音未开启时不渲染
-                                  if (_speechEnabled)
-                                    Positioned(
-                                      top: 4,
-                                      right: 12,
-                                      child: _buildSpeechButton(
-                                        iconColor,
-                                        secondaryTextColor,
-                                      ),
-                                    ),
-
-                                  // 实时识别文本提示 - 大厂级别的炫酷动效
-                                  if (_isSpeechListening)
-                                    Positioned(
-                                      bottom: 8,
-                                      left: 16,
-                                      right: 56,
-                                      child: GestureDetector(
-                                        onTap:
-                                            _toggleSpeechRecognition, // 点击整个识别框停止
-                                        behavior:
-                                            HitTestBehavior.opaque, // 确保整个区域可点击
-                                        child: AnimatedContainer(
-                                          duration: AppTheme.motionNormal,
-                                          curve: AppTheme.motionCurve,
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: isDarkMode
-                                                ? AppTheme.darkCardColor
-                                                : AppTheme.surfaceColor,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            border: Border.all(
-                                              color: AppTheme.primaryColor
-                                                  .withValues(alpha: 0.35),
-                                            ),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  // 录音中的实时脉动指示
-                                                  _buildListeningDot(iconColor),
-                                                  const SizedBox(width: 12),
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        // 状态文字
-                                                        Text(
-                                                          _partialSpeechText
-                                                                  .isEmpty
-                                                              ? (AppLocalizationsSimple
-                                                                          .of(
-                                                                    context,
-                                                                  )
-                                                                      ?.voiceListening ??
-                                                                  '正在聆听...')
-                                                              : (AppLocalizationsSimple
-                                                                      .of(
-                                                                    context,
-                                                                  )?.voiceRecognizing ??
-                                                                  '识别中'),
-                                                          style: TextStyle(
-                                                            color: iconColor,
-                                                            fontSize: 12,
-                                                            fontWeight:
-                                                                FontWeight.w500,
-                                                          ),
-                                                        ),
-                                                        if (_partialSpeechText
-                                                            .isNotEmpty) ...[
-                                                          const SizedBox(
-                                                            height: 8,
-                                                          ),
-                                                          // 识别文字 - 带打字机效果
-                                                          AnimatedDefaultTextStyle(
-                                                            duration:
-                                                                const Duration(
-                                                              milliseconds: 150,
-                                                            ),
-                                                            style: TextStyle(
-                                                              color: textColor,
-                                                              fontSize: 16,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              height: 1.4,
-                                                            ),
-                                                            child: Text(
-                                                              _partialSpeechText,
-                                                              maxLines: 3,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  // 点击停止提示
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 4,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          iconColor.withValues(
-                                                        alpha: 0.15,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                        8,
-                                                      ),
-                                                    ),
-                                                    child: Text(
-                                                      AppLocalizationsSimple.of(
-                                                            context,
-                                                          )?.clickToStop ??
-                                                          '点击停止',
-                                                      style: TextStyle(
-                                                        color: iconColor,
-                                                        fontSize: 11,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                                  const Spacer(),
+                                  const SizedBox(width: 48),
                                 ],
                               ),
                             ),
 
-                            // 图片预览区域：九宫格（长按拖动排序）；全屏下
-                            // 默认一行，上滑展开，可展开时给外层套上滑/下滑手势
-                            if (_imageList.isNotEmpty)
-                              _buildImageSection(
-                                dividerColor,
-                                imageSectionHeight,
-                                expandable: widget.fullScreen &&
-                                    !_hasVideo &&
-                                    _imageGridContentHeight(screenSize.width) >
-                                        _imageGridHeaderHeight +
-                                            _imageGridTopPadding +
-                                            _imageGridTileSize(
-                                              screenSize.width,
-                                            ) +
-                                            _imageGridBottomPadding,
-                              ),
-
-                            // 媒体 / 排版 / AI 子条：三者共用同一条上浮胶囊，
-                            // 同一时间只展开一个，避免叠成两层把正文挤没。
-                            // 常驻在树上（收起时高度为 0）：AnimatedSize 只在自身
-                            // 尺寸变化时才动，整块从树上摘掉的话展开会直接跳全高。
-                            _buildToolbarDrawer(
-                              isDarkMode: isDarkMode,
-                              panelColor: panelColor,
-                              iconColor: iconColor,
+                          // 自动恢复草稿后给一条可撤销的提示
+                          if (_showDraftRecovered)
+                            _buildDraftBanner(
+                              accentColor: iconColor,
+                              textColor: textColor,
                               secondaryTextColor: secondaryTextColor,
                             ),
 
-                            // 底部悬浮岛：左侧功能胶囊 + 右侧青瓷印章发送钮。
-                            // 高度仍是 _editorToolbarHeight，`#` 候选条 Overlay
-                            // 与图片九宫格的高度预算都不受影响。
-                            _buildEditorToolbar(
-                              isDarkMode: isDarkMode,
-                              iconColor: iconColor,
-                              secondaryTextColor: secondaryTextColor,
+                          // 编辑区域 - 高度自适应，支持滚动
+                          Expanded(
+                            child: Stack(
+                              children: [
+                                // 正文输入框的高度只跟着文字走，文字下面的空白在
+                                // 它自己的矩形之外，双击那儿不会触发 Flutter 的
+                                // 双击选词，系统工具栏也就弹不出来。这里在最底层
+                                // 铺一层兜底手势：文字和浮层先吃事件，剩下的空白
+                                // 由它接住 —— 单击落光标，双击选中该处最近的词并
+                                // 弹出复制/粘贴工具栏。
+                                Positioned.fill(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTapDown: _handleBlankAreaTapDown,
+                                    onDoubleTapDown:
+                                        _handleBlankAreaDoubleTapDown,
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                                Container(
+                                  padding: EdgeInsets.only(
+                                    left: AppSpacing.lg,
+                                    // 语音按钮固定在文字区右上角，开了语音
+                                    // 才需要给右边留出它的位置；不开时与
+                                    // 详情页同样留 16，两边切换正文不换行跳动。
+                                    right: _speechEnabled ? 56 : AppSpacing.lg,
+                                    top: AppSpacing.sm,
+                                    bottom: AppSpacing.sm,
+                                  ),
+                                  child: CompositedTransformTarget(
+                                    link: _textFieldLayerLink, // 🎯 用于跟踪光标位置
+                                    // 只旁听，不抢手势：TextField 自身的落点、
+                                    // 选词、双击判定全部照旧。
+                                    child: Listener(
+                                      onPointerUp: _handleBodyPointerUp,
+                                      child: TextField(
+                                        controller: _textController,
+                                        focusNode: _textFocusNode,
+                                        scrollController: _scrollController,
+                                        keyboardType: TextInputType.multiline,
+                                        maxLines: null, // 允许无限行
+                                        autofocus: true,
+                                        decoration: InputDecoration(
+                                          hintText:
+                                              AppLocalizationsSimple.of(context)
+                                                      ?.editorPlaceholder ??
+                                                  '现在的想法是...',
+                                          // 全局主题给输入框设了 filled:true，
+                                          // 编辑器内由正文区自己控制留白，这里关掉
+                                          filled: false,
+                                          border: InputBorder.none,
+                                          contentPadding: EdgeInsets.zero,
+                                          hintStyle: AppTextStyles.bodyLarge(
+                                            context,
+                                            height: 1.6,
+                                            color: hintTextColor,
+                                          ),
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
+                                          disabledBorder: InputBorder.none,
+                                          errorBorder: InputBorder.none,
+                                          focusedErrorBorder: InputBorder.none,
+                                        ),
+                                        cursorColor: iconColor,
+                                        // 选中文字的复制/粘贴菜单换成
+                                        // 仿系统的胶囊横条，尺寸参考
+                                        // HyperOS 的 ActionMode 悬浮条。
+                                        contextMenuBuilder:
+                                            (context, editableTextState) {
+                                          final anchors = editableTextState
+                                              .contextMenuAnchors;
+                                          return CapsuleTextSelectionToolbar(
+                                            anchorAbove: anchors.primaryAnchor,
+                                            anchorBelow:
+                                                anchors.secondaryAnchor ??
+                                                    anchors.primaryAnchor,
+                                            buttonItems: editableTextState
+                                                .contextMenuButtonItems,
+                                          );
+                                        },
+                                        // 正文样式与详情页 NotePreviewText
+                                        // 同一套 bodyLarge：编辑态与浏览态
+                                        // 字号、行高、字距完全一致，否则切换
+                                        // 时整段文本重排、肉眼看是闪一下。
+                                        style: AppTextStyles.withNoteBodyFont(
+                                          context,
+                                          AppTextStyles.bodyLarge(
+                                            context,
+                                            height: 1.6,
+                                            color: textColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                // 语音识别按钮 - 固定在右上角；语音未开启时不渲染
+                                if (_speechEnabled)
+                                  Positioned(
+                                    top: AppSpacing.xs,
+                                    right: AppSpacing.md,
+                                    child: _buildSpeechButton(
+                                      iconColor,
+                                      secondaryTextColor,
+                                    ),
+                                  ),
+
+                                // 实时识别文本提示 - 大厂级别的炫酷动效
+                                if (_isSpeechListening)
+                                  Positioned(
+                                    bottom: AppSpacing.sm,
+                                    left: AppSpacing.lg,
+                                    right: 56,
+                                    child: GestureDetector(
+                                      onTap:
+                                          _toggleSpeechRecognition, // 点击整个识别框停止
+                                      behavior:
+                                          HitTestBehavior.opaque, // 确保整个区域可点击
+                                      child: AnimatedContainer(
+                                        duration: AppTheme.motionNormal,
+                                        curve: AppTheme.motionCurve,
+                                        padding: const EdgeInsets.all(
+                                          AppSpacing.md,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isDarkMode
+                                              ? AppTheme.darkSurfaceRaisedColor
+                                              : AppTheme.surfaceSubtleColor,
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.md,
+                                          ),
+                                          border: Border.all(
+                                            color: iconColor.withValues(
+                                              alpha: 0.28,
+                                            ),
+                                            width: 0.75,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                // 录音中的实时脉动指示
+                                                _buildListeningDot(iconColor),
+                                                const SizedBox(
+                                                  width: AppSpacing.md,
+                                                ),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      // 状态文字
+                                                      Text(
+                                                        _partialSpeechText
+                                                                .isEmpty
+                                                            ? (AppLocalizationsSimple
+                                                                        .of(
+                                                                  context,
+                                                                )
+                                                                    ?.voiceListening ??
+                                                                '正在聆听...')
+                                                            : (AppLocalizationsSimple
+                                                                    .of(
+                                                                  context,
+                                                                )?.voiceRecognizing ??
+                                                                '识别中'),
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .labelMedium
+                                                            ?.copyWith(
+                                                              color: iconColor,
+                                                            ),
+                                                      ),
+                                                      if (_partialSpeechText
+                                                          .isNotEmpty) ...[
+                                                        const SizedBox(
+                                                          height: AppSpacing.sm,
+                                                        ),
+                                                        // 识别文字 - 带打字机效果
+                                                        AnimatedDefaultTextStyle(
+                                                          duration:
+                                                              const Duration(
+                                                            milliseconds: 150,
+                                                          ),
+                                                          style:
+                                                              speechPreviewStyle,
+                                                          child: Text(
+                                                            _partialSpeechText,
+                                                            maxLines: 3,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
+                                                ),
+                                                // 点击停止提示
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: AppSpacing.sm,
+                                                    vertical: AppSpacing.xs,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: iconColor.withValues(
+                                                      alpha: 0.15,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      AppRadius.pill,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    AppLocalizationsSimple.of(
+                                                          context,
+                                                        )?.clickToStop ??
+                                                        '点击停止',
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                          color: iconColor,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+
+                          // 图片预览区域：九宫格（长按拖动排序）；全屏下
+                          // 默认一行，上滑展开，可展开时给外层套上滑/下滑手势
+                          if (_imageList.isNotEmpty)
+                            _buildImageSection(
+                              dividerColor,
+                              imageSectionHeight,
+                              expandable: widget.fullScreen &&
+                                  !_hasVideo &&
+                                  _imageGridContentHeight(screenSize.width) >
+                                      _imageGridHeaderHeight +
+                                          _imageGridTopPadding +
+                                          _imageGridTileSize(screenSize.width) +
+                                          _imageGridBottomPadding,
+                            ),
+
+                          // 媒体 / 排版 / AI 子条：三者共用同一条上浮胶囊，
+                          // 同一时间只展开一个，避免叠成两层把正文挤没。
+                          // 常驻在树上（收起时高度为 0）：AnimatedSize 只在自身
+                          // 尺寸变化时才动，整块从树上摘掉的话展开会直接跳全高。
+                          _buildToolbarDrawer(
+                            isDarkMode: isDarkMode,
+                            panelColor: panelColor,
+                            iconColor: iconColor,
+                            secondaryTextColor: secondaryTextColor,
+                          ),
+
+                          // 底部悬浮岛：左侧功能胶囊 + 右侧纯墨 / 纯白发送钮。
+                          // 高度仍是 _editorToolbarHeight，`#` 候选条 Overlay
+                          // 与图片九宫格的高度预算都不受影响。
+                          _buildEditorToolbar(
+                            isDarkMode: isDarkMode,
+                            iconColor: iconColor,
+                            secondaryTextColor: secondaryTextColor,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1804,20 +1809,31 @@ class _NoteEditorState extends State<NoteEditor>
       ),
     );
 
-    // 全屏编辑：整页铺在同一张素纸上（无网格线），顶栏、正文、工具栏都直接
-    // 落在纸纹上；卡片模式自己就是弹层，不再多包一层底纹。
+    final themedEditor = Theme(
+      data: Theme.of(context).copyWith(
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: iconColor,
+          selectionColor: iconColor.withValues(alpha: isDarkMode ? 0.32 : 0.20),
+          selectionHandleColor: iconColor,
+        ),
+      ),
+      child: editor,
+    );
+
+    // 全屏编辑：整页铺在纯中性画布上，顶栏、正文、工具栏都直接落在画布
+    // （亮色 #F5F5F7 / 暗色纯黑 #000000）；卡片模式自己就是弹层。
     if (widget.fullScreen) {
-      return GlassPaperBackdrop(child: editor);
+      return GlassPaperBackdrop(child: themedEditor);
     }
-    return editor;
+    return themedEditor;
   }
 
   // 九宫格布局参数（拖动排序的坐标反算依赖这几个值，别只改 GridView）
   static const int _imageGridColumns = 3;
-  static const double _imageGridSpacing = 8;
-  static const double _imageGridHPadding = 16;
-  static const double _imageGridTopPadding = 4;
-  static const double _imageGridBottomPadding = 16;
+  static const double _imageGridSpacing = AppSpacing.sm;
+  static const double _imageGridHPadding = AppSpacing.lg;
+  static const double _imageGridTopPadding = AppSpacing.xs;
+  static const double _imageGridBottomPadding = AppSpacing.lg;
 
   /// 标题行（「N 张图片 · 长按拖动排序」）的高度。
   ///
@@ -1925,9 +1941,7 @@ class _NoteEditorState extends State<NoteEditor>
       height: height,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: dividerColor, width: 0.5),
-          ),
+          border: Border(top: BorderSide(color: dividerColor, width: 0.75)),
         ),
         child: ClipRect(
           child: _buildImageGrid(
@@ -1993,8 +2007,10 @@ class _NoteEditorState extends State<NoteEditor>
     if (bounds == null) {
       return;
     }
-    final next = (_imageSectionDragBaseHeight - _imageSectionDragDelta)
-        .clamp(bounds.$1, bounds.$2);
+    final next = (_imageSectionDragBaseHeight - _imageSectionDragDelta).clamp(
+      bounds.$1,
+      bounds.$2,
+    );
     if ((next - _imageSectionDragHeight!).abs() > 0.01) {
       setState(() => _imageSectionDragHeight = next);
     }
@@ -2134,8 +2150,11 @@ class _NoteEditorState extends State<NoteEditor>
     double availableHeight,
     double toolbarHeight,
   ) {
-    final (collapsed, expanded) =
-        _fullscreenImageSectionBounds(width, availableHeight, toolbarHeight);
+    final (collapsed, expanded) = _fullscreenImageSectionBounds(
+      width,
+      availableHeight,
+      toolbarHeight,
+    );
     if (_imageSectionDragHeight != null) {
       return _imageSectionDragHeight!.clamp(collapsed, expanded);
     }
@@ -2151,7 +2170,8 @@ class _NoteEditorState extends State<NoteEditor>
 
   /// 视频区：一张封面卡片，不参与九宫格与拖动排序。
   Widget _buildVideoSection(Color dividerColor) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
@@ -2162,9 +2182,7 @@ class _NoteEditorState extends State<NoteEditor>
       key: const ValueKey('note-editor-video-section'),
       width: double.infinity,
       decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: dividerColor, width: 0.5),
-        ),
+        border: Border(top: BorderSide(color: dividerColor, width: 0.75)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2172,12 +2190,19 @@ class _NoteEditorState extends State<NoteEditor>
           SizedBox(
             height: _imageGridHeaderHeight,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.xs,
+                AppSpacing.lg,
+                0,
+              ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '视频 · 点击预览',
-                  style: TextStyle(fontSize: 12, color: secondaryTextColor),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: secondaryTextColor,
+                  ),
                 ),
               ),
             ),
@@ -2203,10 +2228,15 @@ class _NoteEditorState extends State<NoteEditor>
   }
 
   Widget _buildImageGrid({bool scrollable = true, bool expandable = false}) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
     final secondaryTextColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
+    final dragHandleColor = (isDarkMode
+            ? AppTheme.darkTextTertiaryColor
+            : AppTheme.textTertiaryColor)
+        .withValues(alpha: 0.55);
     final sortHint = '${_imageList.length} 张图片 · 长按拖动排序';
     final hint = expandable
         ? (scrollable ? '$sortHint · 下滑收起' : '$sortHint · 上滑展开')
@@ -2227,8 +2257,8 @@ class _NoteEditorState extends State<NoteEditor>
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppTheme.warmStoneColor.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(2),
+                    color: dragHandleColor,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                 ),
               ),
@@ -2246,12 +2276,19 @@ class _NoteEditorState extends State<NoteEditor>
                 expandable ? _handleImageSectionDragUpdate : null,
             onVerticalDragEnd: expandable ? _handleImageSectionDragEnd : null,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.xs,
+                AppSpacing.lg,
+                0,
+              ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   hint,
-                  style: TextStyle(fontSize: 12, color: secondaryTextColor),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: secondaryTextColor,
+                  ),
                 ),
               ),
             ),
@@ -2329,7 +2366,7 @@ class _NoteEditorState extends State<NoteEditor>
         feedback: Material(
           color: Colors.transparent,
           elevation: 8,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           child: SizedBox(
             width: tileSize,
             height: tileSize,
@@ -2403,16 +2440,19 @@ class _NoteEditorState extends State<NoteEditor>
 
     // 列先夹住：指针在左右边距里时 floor 会算出 -1 或 3，直接代入会把「同一行
     // 第一格」错算成「上一行最后一格」。
-    final col = ((local.dx - _imageGridHPadding) / stride)
-        .floor()
-        .clamp(0, _imageGridColumns - 1);
+    final col = ((local.dx - _imageGridHPadding) / stride).floor().clamp(
+          0,
+          _imageGridColumns - 1,
+        );
     final row =
         ((local.dy + scrolled - _imageGridTopPadding) / stride).floor().clamp(
               0,
               (_imageList.length + _imageGridColumns - 1) ~/ _imageGridColumns,
             );
-    final index =
-        (row * _imageGridColumns + col).clamp(0, _imageList.length - 1);
+    final index = (row * _imageGridColumns + col).clamp(
+      0,
+      _imageList.length - 1,
+    );
     if (index != _dragHoverIndex) {
       setState(() => _dragHoverIndex = index);
     }
@@ -2462,6 +2502,10 @@ class _NoteEditorState extends State<NoteEditor>
       ].indexWhere((item) => identical(item, image));
     }
 
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final accent =
+        isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor;
+    final radius = BorderRadius.circular(AppRadius.md);
     return GestureDetector(
       onTap: viewerIndex < 0
           ? null
@@ -2471,40 +2515,41 @@ class _NoteEditorState extends State<NoteEditor>
                 initialIndex: viewerIndex,
               ),
       child: DecoratedBox(
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: radius,
           border: Border.all(
             color: highlighted
-                ? AppTheme.primaryColor
-                : (Theme.of(context).brightness == Brightness.dark
+                ? accent
+                : (isDarkMode
                     ? AppTheme.darkDividerColor
                     : AppTheme.dividerColor),
-            width: highlighted ? 2 : 1,
+            width: highlighted ? 2 : 0.75,
           ),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: radius,
           child: Stack(
             fit: StackFit.expand,
             children: [
               _buildImageWidget(image.path),
               if (showDelete)
                 Positioned(
-                  top: 4,
-                  right: 4,
+                  top: AppSpacing.xs,
+                  right: AppSpacing.xs,
                   child: GestureDetector(
                     onTap: () => _removeImage(index),
                     child: Container(
-                      width: 22,
-                      height: 22,
+                      width: 20,
+                      height: 20,
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.5),
+                        color: Colors.black.withValues(alpha: 0.42),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
                         Icons.close,
                         color: Colors.white,
-                        size: 16,
+                        size: 14,
                       ),
                     ),
                   ),
@@ -2648,17 +2693,15 @@ class _NoteEditorState extends State<NoteEditor>
                 decoration: InputDecoration(
                   labelText:
                       AppLocalizationsSimple.of(context)?.displayText ?? '显示文字',
-                  border: const OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: urlController,
                 keyboardType: TextInputType.url,
                 decoration: InputDecoration(
                   labelText:
                       AppLocalizationsSimple.of(context)?.linkAddress ?? '链接地址',
-                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -2849,8 +2892,9 @@ class _NoteEditorState extends State<NoteEditor>
       );
       return;
     }
-    final title =
-        await _showReferenceTitle(NoteReference.defaultTitle(note.content));
+    final title = await _showReferenceTitle(
+      NoteReference.defaultTitle(note.content),
+    );
     if (mounted && title != null) {
       _textController.selection = insertionSelection;
       _textController.insertReference(note.id, title: title);
@@ -3076,9 +3120,10 @@ class _NoteEditorState extends State<NoteEditor>
   DateTime? _speechToggleStartedAt;
 
   /// 语音入口是否可见：与首页同一口径（设置里开启 + 讯飞密钥填全）。
-  bool get _speechEnabled => Provider.of<AppProvider>(context, listen: false)
-      .appConfig
-      .speechInputEnabled;
+  bool get _speechEnabled => Provider.of<AppProvider>(
+        context,
+        listen: false,
+      ).appConfig.speechInputEnabled;
 
   /// 识别"哑火"看门狗：开始后这么久既没声音也没出字，就判定识别没工作。
   static const Duration _speechSilenceTimeout = Duration(seconds: 12);
@@ -3295,13 +3340,11 @@ class _NoteEditorState extends State<NoteEditor>
     }
   }
 
-  // ── 底部悬浮岛（方案 A「素纸悬浮岛」）──────────────────────────────
+  // ── 底部悬浮岛（中性浮层）────────────────────────────────────────
   //
-  // 旧版是「全宽分割线 + 8 键横向滚动条 + 70dp 胶囊发送钮」：窄屏上最后一个
-  // 键永远在屏幕外，分割线又把纸面切成两截。现在左侧是一枚 40 高的圆角微暖
-  // 胶囊（5 键 spaceAround，不滚动、不裁切），右侧是一枚独立的 40×40 青瓷
-  // 印章发送钮。总高仍是 [_editorToolbarHeight]：`#` 候选条 Overlay 与图片
-  // 九宫格的高度预算都按这个值算，不能动。
+  // 左侧是一枚 40 高的胶囊（5 键 spaceAround，不滚动、不裁切），右侧是一枚
+  // 独立的 40×40 纯墨 / 纯白胶囊发送钮。总高仍是 [_editorToolbarHeight]：
+  // `#` 候选条 Overlay 与图片九宫格的高度预算都按这个值算，不能动。
   Widget _buildEditorToolbar({
     required bool isDarkMode,
     required Color iconColor,
@@ -3311,7 +3354,12 @@ class _NoteEditorState extends State<NoteEditor>
     return SizedBox(
       height: _editorToolbarHeight,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          2,
+          AppSpacing.md,
+          AppSpacing.sm,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -3322,9 +3370,7 @@ class _NoteEditorState extends State<NoteEditor>
                   color: isDarkMode
                       ? AppTheme.darkSurfaceRaisedColor
                       : AppTheme.surfaceSubtleColor,
-                  borderRadius: BorderRadius.circular(
-                    _toolbarIslandHeight / 2,
-                  ),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                   border: Border.fromBorderSide(
                     AppTheme.hairlineBorder(isDarkMode),
                   ),
@@ -3381,7 +3427,7 @@ class _NoteEditorState extends State<NoteEditor>
               ),
             ),
             if (!widget.fullScreen) ...[
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.sm),
               _buildSendButton(isDarkMode: isDarkMode),
             ],
           ],
@@ -3392,8 +3438,8 @@ class _NoteEditorState extends State<NoteEditor>
 
   /// 悬浮岛与子条里的单个图形按钮。
   ///
-  /// 激活时是一枚内嵌的软圆角卡片（亮色换纸面底 + 极轻投影，暗色只换底色、
-  /// 不加阴影），前景转成青瓷主色，一眼看出当前打开的是哪个子条。
+  /// 激活时是一枚内嵌的圆角卡片（亮色换纸面底 + 极轻投影，暗色只换底色、
+  /// 不加阴影），前景转成中性主色，一眼看出当前打开的是哪个子条。
   Widget _buildToolbarGlyphButton({
     required Widget glyph,
     required VoidCallback onPressed,
@@ -3409,6 +3455,7 @@ class _NoteEditorState extends State<NoteEditor>
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final foreground = isActive ? activeColor : color;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final radius = BorderRadius.circular(AppRadius.sm);
     return AnimatedContainer(
       duration: reduceMotion ? Duration.zero : AppTheme.motionFast,
       curve: AppTheme.motionCurve,
@@ -3418,18 +3465,18 @@ class _NoteEditorState extends State<NoteEditor>
         color: isActive
             ? (isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: radius,
         boxShadow:
             isActive ? AppTheme.paperCardShadow(isDark: isDarkMode) : null,
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: radius,
         child: Listener(
           onPointerDown: (_) => _preserveCurrentSelection(),
           child: InkWell(
             key: buttonKey,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: radius,
             onTap: () {
               onPressed();
               _keepEditorFocused();
@@ -3452,10 +3499,12 @@ class _NoteEditorState extends State<NoteEditor>
     );
   }
 
-  /// 青瓷印章发送钮：40×40 正圆，空态是一枚淡墨箭头，有内容时落成印泥。
+  /// 纯墨 / 纯白胶囊发送钮：40×40 正圆，空态是一枚淡墨箭头，有内容时落成主按钮。
   ///
   /// 监听输入内容而不是等外层 build：首行打字不改变行数，按钮会一直是灰的。
-  Widget _buildSendButton({required bool isDarkMode}) =>
+  Widget _buildSendButton({
+    required bool isDarkMode,
+  }) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: _textController,
         builder: (context, textValue, _) {
@@ -3466,6 +3515,7 @@ class _NoteEditorState extends State<NoteEditor>
               : (isDarkMode
                   ? AppTheme.darkTextTertiaryColor
                   : AppTheme.textTertiaryColor);
+          final radius = BorderRadius.circular(AppRadius.pill);
           return SizedBox(
             key: const Key('note_editor_send_button'),
             width: _toolbarIslandHeight,
@@ -3474,31 +3524,23 @@ class _NoteEditorState extends State<NoteEditor>
               duration: AppTheme.motionFast,
               curve: AppTheme.motionCurve,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                borderRadius: radius,
                 color: canSave
                     ? AppTheme.buttonBackgroundColor(isDark: isDarkMode)
                     : (isDarkMode
                         ? AppTheme.darkSurfaceRaisedColor
                         : AppTheme.surfaceSubtleColor),
-                border: Border.fromBorderSide(
-                  AppTheme.hairlineBorder(isDarkMode),
-                ),
+                border:
+                    Border.fromBorderSide(AppTheme.hairlineBorder(isDarkMode)),
                 // 暗色模式靠表面层级表达深度，不叠阴影
-                boxShadow: canSave && !isDarkMode
-                    ? [
-                        BoxShadow(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : null,
+                boxShadow:
+                    canSave && !isDarkMode ? AppTheme.paperCardShadow() : null,
               ),
               child: Material(
                 color: Colors.transparent,
-                shape: const CircleBorder(),
+                borderRadius: radius,
                 child: InkWell(
-                  customBorder: const CircleBorder(),
+                  borderRadius: radius,
                   onTap: (canSave && !_isSaving) ? _saveNote : null,
                   child: Center(
                     child: _isSaving && !_sendPushController.isAnimating
@@ -3507,9 +3549,8 @@ class _NoteEditorState extends State<NoteEditor>
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                foreground,
-                              ),
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(foreground),
                             ),
                           )
                         : AnimatedBuilder(
@@ -3532,7 +3573,7 @@ class _NoteEditorState extends State<NoteEditor>
         },
       );
 
-  /// 上浮子条的外框：与悬浮岛同族的纸面，只换内容那一行。
+  /// 上浮子条的外框：与悬浮岛同族的中性浮层，只换内容那一行。
   ///
   /// 展开 / 收起走「底部托起」：外层 `AnimatedSize` 把高度从 0 涨到子条高度
   /// （底对齐，看起来像从悬浮岛里升上来），`AnimatedOpacity` 同时淡入；在
@@ -3569,15 +3610,21 @@ class _NoteEditorState extends State<NoteEditor>
                     child: KeyedSubtree(
                       key: ValueKey<_ToolbarDrawer>(_toolbarDrawer),
                       child: Container(
-                        margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        margin: const EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          AppSpacing.sm,
+                          AppSpacing.md,
+                          0,
+                        ),
                         decoration: BoxDecoration(
                           color: panelColor,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(AppRadius.md),
                           border: Border.fromBorderSide(
                             AppTheme.hairlineBorder(isDarkMode),
                           ),
-                          boxShadow:
-                              AppTheme.paperCardShadow(isDark: isDarkMode),
+                          boxShadow: AppTheme.paperCardShadow(
+                            isDark: isDarkMode,
+                          ),
                         ),
                         child: SizedBox(
                           height: _toolbarDrawerHeight,
@@ -3619,7 +3666,7 @@ class _NoteEditorState extends State<NoteEditor>
     final dimmed = secondaryTextColor.withValues(alpha: 0.45);
     return Row(
       children: [
-        const SizedBox(width: 10),
+        const SizedBox(width: AppSpacing.md),
         _buildDrawerChip(
           icon: Icons.photo_outlined,
           label: '选图片',
@@ -3630,7 +3677,7 @@ class _NoteEditorState extends State<NoteEditor>
             unawaited(_pickImage());
           },
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.sm),
         _buildDrawerChip(
           icon: Icons.videocam_outlined,
           label: '选视频',
@@ -3664,70 +3711,76 @@ class _NoteEditorState extends State<NoteEditor>
           isActive: isActive,
           width: _toolbarDrawerGlyphWidth,
           height: _toolbarDrawerGlyphHeight,
-          iconSize: 19,
         );
+
+    final glyphs = <Widget>[
+      // 粗体：不收起子条，方便看着高亮连续调
+      glyph(
+        child: const Icon(Icons.format_bold_rounded),
+        isActive: _textController.isMarkActive(MemoTextMark.bold),
+        onPressed: _toggleBold,
+      ),
+      glyph(
+        child: const Icon(Icons.format_underlined),
+        onPressed: () {
+          _wrapSelectedText('<u>', '</u>');
+          _closeToolbarDrawer();
+        },
+      ),
+      glyph(
+        child: const Icon(Icons.title),
+        onPressed: () {
+          _toggleHeading();
+          _closeToolbarDrawer();
+        },
+      ),
+      glyph(
+        child: const Icon(Icons.format_list_bulleted),
+        onPressed: () {
+          _insertBulletItem();
+          _closeToolbarDrawer();
+        },
+      ),
+      glyph(
+        child: const Icon(Icons.format_quote),
+        onPressed: () {
+          _insertQuoteLine();
+          _closeToolbarDrawer();
+        },
+      ),
+      glyph(
+        child: const Icon(Icons.code),
+        onPressed: () {
+          _wrapSelectedText('`', '`');
+          _closeToolbarDrawer();
+        },
+      ),
+      glyph(
+        child: const Icon(Icons.link),
+        onPressed: () {
+          _closeToolbarDrawer();
+          unawaited(_showLinkDialog());
+        },
+      ),
+      glyph(
+        child: const Icon(Icons.alternate_email),
+        onPressed: () {
+          _closeToolbarDrawer();
+          unawaited(_showNoteReferenceDialog());
+        },
+      ),
+    ];
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          const SizedBox(width: 6),
-          // 粗体：不收起子条，方便看着高亮连续调
-          glyph(
-            child: const Icon(Icons.format_bold_rounded),
-            isActive: _textController.isMarkActive(MemoTextMark.bold),
-            onPressed: _toggleBold,
-          ),
-          glyph(
-            child: const Icon(Icons.format_underlined),
-            onPressed: () {
-              _wrapSelectedText('<u>', '</u>');
-              _closeToolbarDrawer();
-            },
-          ),
-          glyph(
-            child: const Icon(Icons.title),
-            onPressed: () {
-              _toggleHeading();
-              _closeToolbarDrawer();
-            },
-          ),
-          glyph(
-            child: const Icon(Icons.format_list_bulleted),
-            onPressed: () {
-              _insertBulletItem();
-              _closeToolbarDrawer();
-            },
-          ),
-          glyph(
-            child: const Icon(Icons.format_quote),
-            onPressed: () {
-              _insertQuoteLine();
-              _closeToolbarDrawer();
-            },
-          ),
-          glyph(
-            child: const Icon(Icons.code),
-            onPressed: () {
-              _wrapSelectedText('`', '`');
-              _closeToolbarDrawer();
-            },
-          ),
-          glyph(
-            child: const Icon(Icons.link),
-            onPressed: () {
-              _closeToolbarDrawer();
-              unawaited(_showLinkDialog());
-            },
-          ),
-          glyph(
-            child: const Icon(Icons.alternate_email),
-            onPressed: () {
-              _closeToolbarDrawer();
-              unawaited(_showNoteReferenceDialog());
-            },
-          ),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.sm),
+          for (var index = 0; index < glyphs.length; index++) ...<Widget>[
+            if (index > 0) const SizedBox(width: AppSpacing.xs),
+            glyphs[index],
+          ],
+          const SizedBox(width: AppSpacing.sm),
         ],
       ),
     );
@@ -3741,7 +3794,7 @@ class _NoteEditorState extends State<NoteEditor>
   }) =>
       Row(
         children: [
-          const SizedBox(width: 10),
+          const SizedBox(width: AppSpacing.md),
           _buildDrawerChip(
             icon: Icons.notes_rounded,
             label: 'AI 续写',
@@ -3752,7 +3805,7 @@ class _NoteEditorState extends State<NoteEditor>
               unawaited(_aiContinueWriting());
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.sm),
           _buildDrawerChip(
             icon: Icons.local_offer_outlined,
             label: '智能标签',
@@ -3767,7 +3820,7 @@ class _NoteEditorState extends State<NoteEditor>
         ],
       );
 
-  /// 子条里的纸感芯片：图标 + 中文短标签，底色与纸面同族，只靠发丝边分层。
+  /// 子条里的胶囊芯片：图标 + 中文短标签，底色与浮层同族，只靠发丝边分层。
   Widget _buildDrawerChip({
     required IconData icon,
     required String label,
@@ -3778,7 +3831,7 @@ class _NoteEditorState extends State<NoteEditor>
       Material(
         color: isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
           side: AppTheme.hairlineBorder(isDarkMode),
         ),
         clipBehavior: Clip.antiAlias,
@@ -3788,19 +3841,21 @@ class _NoteEditorState extends State<NoteEditor>
             _keepEditorFocused();
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 17, color: color),
-                const SizedBox(width: 6),
+                Icon(icon, size: 20, color: color),
+                const SizedBox(width: AppSpacing.xs),
                 Text(
                   label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: color,
-                  ),
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(color: color),
                 ),
               ],
             ),
@@ -3832,14 +3887,14 @@ class _NoteEditorState extends State<NoteEditor>
       GestureDetector(
         onTap: _toggleSpeechRecognition,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: AppTheme.motionNormal,
           width: 36,
           height: 36,
           decoration: BoxDecoration(
             color: _isSpeechListening
                 ? iconColor.withValues(alpha: 0.15)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadius.pill),
             border: _isSpeechListening
                 ? Border.all(
                     color: iconColor.withValues(alpha: 0.3),
@@ -3902,35 +3957,35 @@ class _NoteEditorState extends State<NoteEditor>
 
     setState(() => _isAIProcessing = true);
 
-    // 显示持久加载提示（使用主题色）
+    // 显示持久加载提示（使用主色反色）
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final foreground = AppTheme.buttonForegroundColor(isDark: isDarkMode);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 18,
               height: 18,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: Colors.white,
+                color: foreground,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Text(
                 AppLocalizationsSimple.of(context)
                         ?.aiContinueWritingProcessing ??
                     '✨ AI is continuing...',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
+                style: TextStyle(color: foreground, fontSize: 14),
               ),
             ),
           ],
         ),
         duration: const Duration(minutes: 2),
-        backgroundColor:
-            isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
+        backgroundColor: AppTheme.buttonBackgroundColor(isDark: isDarkMode),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -4017,34 +4072,34 @@ class _NoteEditorState extends State<NoteEditor>
 
     setState(() => _isAIProcessing = true);
 
-    // 显示持久加载提示（使用主题色）
+    // 显示持久加载提示（使用主色反色）
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final foreground = AppTheme.buttonForegroundColor(isDark: isDarkMode);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 18,
               height: 18,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: Colors.white,
+                color: foreground,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Text(
                 AppLocalizationsSimple.of(context)?.aiTagsProcessing ??
                     '🏷️ AI is generating tags...',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
+                style: TextStyle(color: foreground, fontSize: 14),
               ),
             ),
           ],
         ),
         duration: const Duration(minutes: 2),
-        backgroundColor:
-            isDarkMode ? AppTheme.primaryLightColor : AppTheme.primaryColor,
+        backgroundColor: AppTheme.buttonBackgroundColor(isDark: isDarkMode),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -4088,8 +4143,9 @@ class _NoteEditorState extends State<NoteEditor>
         final newText = '$content\n\n$tagsText';
 
         _textController.text = newText;
-        _textController.selection =
-            TextSelection.collapsed(offset: newText.length);
+        _textController.selection = TextSelection.collapsed(
+          offset: newText.length,
+        );
 
         SnackBarUtils.showSuccess(
           context,

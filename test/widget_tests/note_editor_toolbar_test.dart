@@ -6,13 +6,14 @@ import 'package:inkpaper/widgets/note_editor.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 编辑器底部工具栏（方案 A「素纸悬浮岛」）。
+/// 编辑器底部工具栏（中性胶囊悬浮岛）。
 ///
 /// 旧形态是「全宽分割线 + 8 键横向滚动条 + 70dp 胶囊发送钮」：320dp 窄屏上
-/// 最后一个键永远在屏幕外，分割线又把纸面切成两截。这里锁住新形态的三条底线：
+/// 最后一个键永远在屏幕外，分割线又把纸面切成两截。这里锁住新形态的四条底线：
 /// 1. 窄屏下 5 个胶囊键与 40×40 发送钮都完整落在屏内、互不重叠、无溢出；
 /// 2. 媒体 / 排版 / AI 三个上浮子条严格互斥，展开时不抢编辑器焦点；
-/// 3. 发送钮的空态 / 可发态样式与尺寸，以及全屏模式不渲染它。
+/// 3. 发送钮的空态 / 可发态样式与尺寸，以及全屏模式不渲染它；
+/// 4. 弹层圆角、背景、拖拽条、抽屉与胶囊标签均对齐 AppRadius / AppSpacing Token。
 
 const Key _islandKey = Key('note_editor_toolbar_island');
 const Key _sendKey = Key('note_editor_send_button');
@@ -139,16 +140,52 @@ void main() {
 
     expect(island.height, 40, reason: '悬浮胶囊高度必须是 40');
     expect(island.left, moreOrLessEquals(12, epsilon: 0.01));
-    expect(send.size, const Size(40, 40), reason: '发送钮是 40×40 正圆');
+    expect(send.size, const Size(40, 40), reason: '发送钮是 40×40 胶囊');
     expect(
       send.left - island.right,
-      moreOrLessEquals(10, epsilon: 0.01),
-      reason: '胶囊与印章之间的间距是 10',
+      moreOrLessEquals(AppSpacing.sm, epsilon: 0.01),
+      reason: '胶囊与发送钮之间的间距对齐 AppSpacing.sm',
     );
     expect(send.right, moreOrLessEquals(320 - 12, epsilon: 0.01));
     // 工具栏底部留 8、顶部留 2：50 = 2 + 40 + 8
     expect(send.bottom, moreOrLessEquals(640 - 8, epsilon: 0.01));
     expect(island.top, moreOrLessEquals(640 - 8 - 40, epsilon: 0.01));
+
+    // 弹层容器：顶部 AppRadius.sheet 圆角、纯白底、顶缘发丝描边。
+    final surface = tester.widget<Container>(
+      find.byKey(const ValueKey('note-editor-surface')),
+    );
+    final surfaceDecoration = surface.decoration! as BoxDecoration;
+    expect(surfaceDecoration.color, AppTheme.surfaceColor);
+    expect(
+      surfaceDecoration.borderRadius,
+      const BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+    );
+    expect(surface.foregroundDecoration, isA<BoxDecoration>());
+    expect(
+      (surface.foregroundDecoration! as BoxDecoration).border,
+      isNotNull,
+      reason: '弹层顶缘需要发丝描边',
+    );
+
+    // 拖动指示条：36×4，半透明中性灰，圆角 pill。
+    final handleFinder = find.byWidgetPredicate(
+      (widget) =>
+          widget is Container &&
+          widget.constraints?.maxWidth == 36 &&
+          widget.constraints?.maxHeight == 4,
+    );
+    expect(handleFinder, findsOneWidget);
+    final handleDecoration =
+        tester.widget<Container>(handleFinder).decoration! as BoxDecoration;
+    expect(
+      handleDecoration.color,
+      AppTheme.textTertiaryColor.withValues(alpha: 0.55),
+    );
+    expect(
+      handleDecoration.borderRadius,
+      BorderRadius.circular(AppRadius.pill),
+    );
 
     // 5 个键不滚动、不裁切：逐个落在胶囊内，且相邻不重叠。
     final rects = <Rect>[
@@ -199,6 +236,35 @@ void main() {
     expect(find.text('AI 续写'), findsNothing);
     expect(_editorFocused(tester), isTrue, reason: '展开媒体子条后丢了焦点');
 
+    // 抽屉外框统一 AppRadius.md，内部动作芯片统一 AppRadius.pill，图标 20dp。
+    final drawer = find.ancestor(
+      of: find.text('选图片'),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).borderRadius ==
+                BorderRadius.circular(AppRadius.md),
+      ),
+    );
+    expect(drawer, findsOneWidget, reason: '展开子抽屉圆角必须是 AppRadius.md');
+    final chipMaterial = find.ancestor(
+      of: find.text('选图片'),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Material &&
+            widget.shape is RoundedRectangleBorder &&
+            (widget.shape! as RoundedRectangleBorder).borderRadius ==
+                BorderRadius.circular(AppRadius.pill),
+      ),
+    );
+    expect(chipMaterial, findsOneWidget, reason: '抽屉动作芯片必须是 pill 胶囊');
+    final drawerIcon = find.descendant(
+      of: drawer,
+      matching: find.byIcon(Icons.photo_outlined),
+    );
+    expect(tester.widget<Icon>(drawerIcon).size, 20);
+
     await tapIsland(_formatKey);
     expect(find.text('选图片'), findsNothing);
     expect(find.text('AI 续写'), findsNothing);
@@ -244,13 +310,17 @@ void main() {
     expect(
       _sendDecoration(tester).color,
       AppTheme.surfaceSubtleColor,
-      reason: '空态是淡纸底',
+      reason: '空态是淡中性底',
+    );
+    expect(
+      _sendDecoration(tester).borderRadius,
+      BorderRadius.circular(AppRadius.pill),
     );
     expect(_sendDecoration(tester).border, isNotNull);
     expect(
       _sendIcon(tester).color,
       AppTheme.textTertiaryColor,
-      reason: '空态箭头不能是白图标，浅米底上看不见',
+      reason: '空态箭头不能是白图标，浅底上看不见',
     );
 
     await tester.tap(find.byKey(_sendKey));
@@ -264,9 +334,13 @@ void main() {
     expect(_sendOnTap(tester), isNotNull, reason: '有内容就该能发');
     expect(_sendDecoration(tester).color, AppTheme.primaryColor);
     expect(
+      _sendDecoration(tester).borderRadius,
+      BorderRadius.circular(AppRadius.pill),
+    );
+    expect(
       _sendDecoration(tester).boxShadow,
       isNotNull,
-      reason: '亮色可发态带极轻青瓷阴影',
+      reason: '亮色可发态带极轻中性阴影',
     );
     expect(
       _sendIcon(tester).color,
@@ -292,11 +366,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TB-05 深色模式：空态用深墨浮层，可发态是浅青瓷印泥且不加阴影', (
+  testWidgets('TB-05 深色模式：纯哑炭灰弹层，空态深墨浮层、可发态纯白且不加阴影', (
     tester,
   ) async {
     _useViewport(tester, const Size(412, 915));
     await _open(tester, theme: ThemeData(brightness: Brightness.dark));
+
+    final surface = tester.widget<Container>(
+      find.byKey(const ValueKey('note-editor-surface')),
+    );
+    final surfaceDecoration = surface.decoration! as BoxDecoration;
+    expect(surfaceDecoration.color, AppTheme.darkCardColor);
+    expect(
+      surfaceDecoration.borderRadius,
+      const BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+    );
 
     expect(_sendDecoration(tester).color, AppTheme.darkSurfaceRaisedColor);
     expect(_sendDecoration(tester).boxShadow, isNull);
@@ -317,6 +401,10 @@ void main() {
     expect(
       _sendIcon(tester).color,
       AppTheme.buttonForegroundColor(isDark: true),
+    );
+    expect(
+      _sendDecoration(tester).borderRadius,
+      BorderRadius.circular(AppRadius.pill),
     );
   });
 }

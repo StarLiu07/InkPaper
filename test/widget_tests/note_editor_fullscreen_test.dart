@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkpaper/models/app_config_model.dart';
 import 'package:inkpaper/providers/app_provider.dart';
+import 'package:inkpaper/themes/app_theme.dart';
+import 'package:inkpaper/widgets/glass_surface.dart';
 import 'package:inkpaper/widgets/note_editor.dart';
 import 'package:inkpaper/widgets/note_editor_page.dart';
 import 'package:inkpaper/widgets/note_preview_text.dart';
@@ -17,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 Widget _host({required bool fullScreen}) => ChangeNotifierProvider(
       create: (_) => AppProvider(),
       child: MaterialApp(
+        theme: AppTheme.lightTheme(),
         home: Scaffold(
           body: Builder(
             builder: (context) => Center(
@@ -120,6 +123,25 @@ void main() {
       expect(find.text('编辑笔记'), findsOneWidget);
       // 发送按钮是卡片专属：全屏的保存入口是右上「完成」，底部不该再来一个
       expect(find.byKey(const Key('note_editor_send_button')), findsNothing);
+
+      // 全屏画布对齐纯中性画布，顶栏字阶对齐 AppTheme。
+      final editor = find.byType(NoteEditor);
+      final scaffold = tester.widget<Scaffold>(
+        find.descendant(of: editor, matching: find.byType(Scaffold)).first,
+      );
+      expect(scaffold.backgroundColor, AppTheme.backgroundColor);
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.byType(GlassPaperBackdrop),
+        ),
+        findsOneWidget,
+      );
+      final title = tester.widget<Text>(find.text('编辑笔记'));
+      expect(title.style?.fontSize, 16);
+      expect(title.style?.fontWeight, FontWeight.w600);
+      final cancel = tester.widget<Text>(find.text('取消'));
+      expect(cancel.style?.fontSize, 15);
     });
 
     testWidgets('FS-02 卡片模式仍是发送按钮，没有完成', (tester) async {
@@ -277,6 +299,38 @@ void main() {
         lessThanOrEqualTo(2742 / 3 - 24 + 0.5),
         reason: '底部工具栏压进了手势条',
       );
+    });
+
+    testWidgets('FS-07 暗色全屏画布走纯黑 OLED，顶栏保持中性字阶', (tester) async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => AppProvider(),
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: NoteEditor(
+              initialContent: '第一行笔记',
+              fullScreen: true,
+              onSave: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scaffold = tester.widget<Scaffold>(
+        find
+            .descendant(
+              of: find.byType(NoteEditor),
+              matching: find.byType(Scaffold),
+            )
+            .first,
+      );
+      expect(scaffold.backgroundColor, AppTheme.darkBackgroundColor);
+      final title = tester.widget<Text>(find.text('编辑笔记'));
+      expect(title.style?.fontSize, 16);
+      expect(title.style?.fontWeight, FontWeight.w600);
+      expect(title.style?.color, AppTheme.darkTextPrimaryColor);
+      expect(tester.takeException(), isNull);
     });
   });
 }
